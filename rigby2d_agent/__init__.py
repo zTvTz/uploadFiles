@@ -1,1 +1,0 @@
-﻿"""Rigby2D Agent."""
