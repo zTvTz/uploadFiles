@@ -1,23 +1,3 @@
-                    )
-                    if step_ok:
-                        if persisted:
-                            state = self.task_state_store.transition_step(
-                                task_id,
-                                step.step_id,
-                                "completed",
-                                evidence={
-                                    "tool_calls": result.tool_calls,
-                                    "tool_calls_succeeded": result.tool_calls_succeeded,
-                                    "tool_calls_failed": result.tool_calls_failed,
-                                },
-                                final_message=result.final_message,
-                                tool_calls=result.tool_calls,
-                                tool_calls_succeeded=result.tool_calls_succeeded,
-                                tool_calls_failed=result.tool_calls_failed,
-                                expected_revision=state_revision,
-                            )
-                            state_revision = state.revision
-
                         step_record["status"] = "completed"
                         completed.add(step.step_id)
                         reports.append(step_record)
@@ -283,7 +263,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ______________________________________ test_replan_cannot_remove_completed_step _______________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000002401A493530>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001706B3FA960>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -769,7 +749,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________________ test_replan_cannot_repeat_identical_failed_step ___________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000002401A7CFEF0>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001706B9C2E40>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -984,7 +964,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________________________ test_max_step_limit_is_enforced ___________________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000024019CB6A20>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001706B5A3170>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -1169,7 +1149,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________ test_verifier_result_is_reported_but_acceptance_is_not_claimed ____________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000024019BE63C0>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001706B6A7C50>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = 'TestCharacter', animation_name = None, task_id = None
 
@@ -1690,7 +1670,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 __________________________________ test_report_to_dict_returns_json_compatible_data ___________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x00000240172C2780>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001706B4C99D0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -2205,8 +2185,33 @@ src\rigby2d_agent\execution_controller.py:351: in make_report
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
+____________________________________ test_tool_progress_is_persisted_incrementally ____________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-37/test_tool_progress_is_persiste0')
+
+    def test_tool_progress_is_persisted_incrementally(tmp_path):
+        store, state = make_store(tmp_path)
+
+        state = store.record_step_progress(
+            "progress-test", "inspect", "started",
+            expected_revision=state.revision,
+        )
+        assert state.tool_calls == 1
+        assert state.steps[0]["tool_calls"] == 1
+        assert state.steps[0]["tool_calls_succeeded"] == 0
+
+        state = store.record_step_progress(
+            "progress-test", "inspect", "succeeded",
+            expected_revision=state.revision,
+        )
+        assert state.tool_calls == 1
+        assert state.steps[0]["tool_calls_succeeded"] == 1
+>       assert state.revision == 7
+E       AssertionError: assert 6 == 7
+E        +  where 6 = TaskState(schema_version='1.0', task_id='progress-test', revision=6, status='executing', execution_status='executing',..., errors=(), warnings=(), created_at='2026-12-22T06:10:00.498395+00:00', updated_at='2026-12-22T06:10:00.594169+00:00').revision
+
+tests\test_v242_persistence.py:71: AssertionError
 =============================================== short test summary info ===============================================
-FAILED tests/test_v242_persistence.py::test_tool_progress_is_persisted_incrementally - AssertionError: assert 6 == 7
 FAILED tests/test_execution_controller.py::test_executes_plan_step_and_returns_needs_review - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_execution_controller.py::test_string_task_uses_task_understanding - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_execution_controller.py::test_clarification_stops_before_planning_or_tools - UnboundLocalError: cannot access local variable 'make_report' where it is not associated with a value
@@ -2221,25 +2226,47 @@ FAILED tests/test_execution_controller.py::test_replan_cannot_repeat_identical_f
 FAILED tests/test_execution_controller.py::test_max_step_limit_is_enforced - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_execution_controller.py::test_verifier_result_is_reported_but_acceptance_is_not_claimed - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_execution_controller.py::test_report_to_dict_returns_json_compatible_data - RecursionError: maximum recursion depth exceeded
-15 failed, 62 passed in 7.81s
+FAILED tests/test_v242_persistence.py::test_tool_progress_is_persisted_incrementally - AssertionError: assert 6 == 7
+15 failed, 5 passed in 5.64s
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> $ExitCode = $LASTEXITCODE
-PS D:\AIProjects\Rigby2D-Agent> if ($ExitCode -ne 0) {
->>     throw "V2.4.2 targeted tests failed. ExitCode=$ExitCode"
+PS D:\AIProjects\Rigby2D-Agent> if ($TargetExit -ne 0) {
+>>     throw "V2.4.2 定向测试失败。不要继续标记完成。备份：$Backup"
 >> }
-V2.4.2 targeted tests failed. ExitCode=1
+V2.4.2 定向测试失败。不要继续标记完成。备份：D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-repair-20261222-140954
 所在位置 行:2 字符: 5
-+     throw "V2.4.2 targeted tests failed. ExitCode=$ExitCode"
-+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (V2.4.2 targeted tests failed. ExitCode=1:String) [], RuntimeException
-    + FullyQualifiedErrorId : V2.4.2 targeted tests failed. ExitCode=1
++     throw "V2.4.2 定向测试失败。不要继续标记完成。备份：$Backup"
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (V2.4.2 定向测试失败。不...20261222-140954:String) [], RuntimeException
+    + FullyQualifiedErrorId : V2.4.2 定向测试失败。不要继续标记完成。备份：D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-r
+epair-20261222-140    954
 
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== FULL TEST SUITE ==========" -ForegroundColor Cyan
-
-========== FULL TEST SUITE ==========
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "[5/6] 定向测试通过。" -ForegroundColor Cyan
+[5/6] 定向测试通过。
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> & $Python -m pytest -q
+PS D:\AIProjects\Rigby2D-Agent> # ------------------------------------------------------------
+PS D:\AIProjects\Rigby2D-Agent> # 6. 全量测试 + diff 检查
+PS D:\AIProjects\Rigby2D-Agent> # ------------------------------------------------------------
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Push-Location $Project
+PS D:\AIProjects\Rigby2D-Agent> try {
+>>     & $Python -m pytest -q
+>>     $FullExit = $LASTEXITCODE
+>>
+>>     if ($FullExit -ne 0) {
+>>         throw "全量测试失败。"
+>>     }
+>>
+>>     git diff --check
+>>     $DiffExit = $LASTEXITCODE
+>>
+>>     if ($DiffExit -ne 0) {
+>>         throw "git diff --check 失败。"
+>>     }
+>> }
+>> finally {
+>>     Pop-Location
+>> }
 D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
 The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
 
@@ -2250,7 +2277,7 @@ The event loop scope for asynchronous fixtures will default to the fixture scope
 ====================================================== FAILURES =======================================================
 __________________________________ test_executes_plan_step_and_returns_needs_review ___________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC6F80890>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1760BC0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -2767,7 +2794,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ______________________________________ test_string_task_uses_task_understanding _______________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC70EE900>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1AA6900>
 task = 'Inspect the project.', project_path = None, animation_name = None, task_id = None
 
     async def run(
@@ -3283,7 +3310,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 __________________________________ test_clarification_stops_before_planning_or_tools __________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC754B380>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1D23740>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...='low', allowed_operations=('inspect',), clarification_required=True, clarification_questions=('Which project file?',))
 project_path = None, animation_name = None, task_id = None
 
@@ -3361,7 +3388,7 @@ C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.p
            ^^^^^^^^^^^^^^^
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC754B380>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1D23740>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...='low', allowed_operations=('inspect',), clarification_required=True, clarification_questions=('Which project file?',))
 project_path = None, animation_name = None, task_id = None
 
@@ -3847,7 +3874,7 @@ E           UnboundLocalError: cannot access local variable 'make_report' where 
 src\rigby2d_agent\execution_controller.py:730: UnboundLocalError
 _________________________________________ test_dependency_order_is_respected __________________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC75336B0>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1C53D10>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -4368,7 +4395,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 __________________________________ test_each_step_gets_fresh_tool_retrieval_and_loop __________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC74E8950>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1A968D0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -4887,7 +4914,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 _______________________________________ test_no_tool_retrieval_blocks_execution _______________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC74AEE10>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1C92D80>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -5098,7 +5125,7 @@ src\rigby2d_agent\execution_controller.py:457: NoToolsRetrievedError
 
 During handling of the above exception, another exception occurred:
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC74AEE10>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1C92D80>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -5466,7 +5493,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________ test_model_text_without_successful_tool_call_is_not_completion ____________________________
 
-self = <test_execution_controller.FakePlanner object at 0x0000020CC70EFDA0>
+self = <test_execution_controller.FakePlanner object at 0x000001D0F18CF230>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 current_plan = ExecutionPlan(schema_version='1.0', task_goal='Inspect the project.', rationale='Inspect the requested project.', step...ion result',), verification_criteria=('Tool evidence is present.',), risk_notes=()),), replan_rationale='', revision=1)
 feedback = 'Step inspect failed. Objective: Inspect inspect.. Observed result: Tool execution finished.. Do not assume the step succeeded. Propose a revised plan.'
@@ -5482,7 +5509,7 @@ tests\test_execution_controller.py:118: RuntimeError
 
 During handling of the above exception, another exception occurred:
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC70EFF50>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F18CC0E0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -5919,7 +5946,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ____________________________________ test_tool_failure_is_not_counted_as_completed ____________________________________
 
-self = <test_execution_controller.FakePlanner object at 0x0000020CC7896210>
+self = <test_execution_controller.FakePlanner object at 0x000001D0F2077170>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 current_plan = ExecutionPlan(schema_version='1.0', task_goal='Inspect the project.', rationale='Inspect the requested project.', step...ion result',), verification_criteria=('Tool evidence is present.',), risk_notes=()),), replan_rationale='', revision=1)
 feedback = 'Step inspect failed. Objective: Inspect inspect.. Observed result: Tool execution finished.. Do not assume the step succeeded. Propose a revised plan.'
@@ -5935,7 +5962,7 @@ tests\test_execution_controller.py:118: RuntimeError
 
 During handling of the above exception, another exception occurred:
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC7896660>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F2077680>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -6374,7 +6401,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________________ test_failed_step_replans_with_bounded_feedback ____________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC6F360F0>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1C9C6E0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -6914,7 +6941,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ______________________________________ test_replan_cannot_remove_completed_step _______________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC74EA390>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1A97B90>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -7400,7 +7427,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________________ test_replan_cannot_repeat_identical_failed_step ___________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC7AC7200>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F2237680>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -7615,7 +7642,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________________________ test_max_step_limit_is_enforced ___________________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC75EBC20>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F18A85F0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -7800,7 +7827,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ___________________________ test_verifier_result_is_reported_but_acceptance_is_not_claimed ____________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC75EB470>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F18A43B0>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = 'TestCharacter', animation_name = None, task_id = None
 
@@ -8321,7 +8348,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 __________________________________ test_report_to_dict_returns_json_compatible_data ___________________________________
 
-self = <rigby2d_agent.execution_controller.ExecutionController object at 0x0000020CC74EA090>
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000001D0F1C9F620>
 task = TaskDefinition(schema_version='1.0', original_request='Inspect the project.', goal='Inspect the project.', scope=('Pro...cture.',), risk_level='low', allowed_operations=('inspect',), clarification_required=False, clarification_questions=())
 project_path = None, animation_name = None, task_id = None
 
@@ -8838,7 +8865,7 @@ E   RecursionError: maximum recursion depth exceeded
 !!! Recursion detected (same locals & position)
 ____________________________________ test_tool_progress_is_persisted_incrementally ____________________________________
 
-tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-36/test_tool_progress_is_persiste0')
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-38/test_tool_progress_is_persiste0')
 
     def test_tool_progress_is_persisted_incrementally(tmp_path):
         store, state = make_store(tmp_path)
@@ -8859,7 +8886,7 @@ tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest
         assert state.steps[0]["tool_calls_succeeded"] == 1
 >       assert state.revision == 7
 E       AssertionError: assert 6 == 7
-E        +  where 6 = TaskState(schema_version='1.0', task_id='progress-test', revision=6, status='executing', execution_status='executing',..., errors=(), warnings=(), created_at='2026-12-22T06:04:41.893085+00:00', updated_at='2026-12-22T06:04:41.976826+00:00').revision
+E        +  where 6 = TaskState(schema_version='1.0', task_id='progress-test', revision=6, status='executing', execution_status='executing',..., errors=(), warnings=(), created_at='2026-12-22T06:10:11.523695+00:00', updated_at='2026-12-22T06:10:11.618183+00:00').revision
 
 tests\test_v242_persistence.py:71: AssertionError
 =============================================== short test summary info ===============================================
@@ -8878,62 +8905,36 @@ FAILED tests/test_execution_controller.py::test_max_step_limit_is_enforced - Rec
 FAILED tests/test_execution_controller.py::test_verifier_result_is_reported_but_acceptance_is_not_claimed - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_execution_controller.py::test_report_to_dict_returns_json_compatible_data - RecursionError: maximum recursion depth exceeded
 FAILED tests/test_v242_persistence.py::test_tool_progress_is_persisted_incrementally - AssertionError: assert 6 == 7
-15 failed, 244 passed, 6 subtests passed in 8.55s
+15 failed, 244 passed, 6 subtests passed in 9.85s
+全量测试失败。
+所在位置 行:6 字符: 9
++         throw "全量测试失败。"
++         ~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (全量测试失败。:String) [], RuntimeException
+    + FullyQualifiedErrorId : 全量测试失败。
+
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> $ExitCode = $LASTEXITCODE
-PS D:\AIProjects\Rigby2D-Agent> if ($ExitCode -ne 0) {
->>     throw "Full test suite failed. ExitCode=$ExitCode"
+PS D:\AIProjects\Rigby2D-Agent> if ($FullExit -ne 0 -or $DiffExit -ne 0) {
+>>     throw "最终验证未通过。备份：$Backup"
 >> }
-Full test suite failed. ExitCode=1
+最终验证未通过。备份：D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-repair-20261222-140954
 所在位置 行:2 字符: 5
-+     throw "Full test suite failed. ExitCode=$ExitCode"
-+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (Full test suite failed. ExitCode=1:String) [], RuntimeException
-    + FullyQualifiedErrorId : Full test suite failed. ExitCode=1
++     throw "最终验证未通过。备份：$Backup"
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (最终验证未通过。备份：D:\A...20261222-140954:String) [], RuntimeExcept
+ion
+    + FullyQualifiedErrorId : 最终验证未通过。备份：D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-repair-20261222-140954
 
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== GIT DIFF CHECK ==========" -ForegroundColor Cyan
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`nV2.4.2 REPAIR AND VALIDATION PASS" -ForegroundColor Green
 
-========== GIT DIFF CHECK ==========
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> git diff --check
-warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'src/rigby2d_agent/task_state.py', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'tests/test_task_state.py', LF will be replaced by CRLF the next time Git touches it
-PS D:\AIProjects\Rigby2D-Agent> $ExitCode = $LASTEXITCODE
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> if ($ExitCode -ne 0) {
->>     throw "git diff --check failed. ExitCode=$ExitCode"
->> }
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== GIT STATUS ==========" -ForegroundColor Cyan
-
-========== GIT STATUS ==========
-PS D:\AIProjects\Rigby2D-Agent> git status --short
- M src/rigby2d_agent/execution_controller.py
- M src/rigby2d_agent/task_state.py
- M src/rigby2d_agent/tool_execution_loop.py
- M tests/test_task_state.py
-?? .v2_4_2_implement.py
-?? backups/v2.4.0-recovery-manager-20261222-125145/
-?? backups/v2.4.1-20261222-123309/
-?? backups/v2.4.1-eof-fix-20261222-131009/
-?? backups/v2.4.1-replan-20261222-125849/
-?? backups/v2.4.2-execution-persistence-20261222-140423/
-?? rigby2d_v242_compat_audit.py
-?? rigby2d_v242_compatibility_audit2.py
-?? rigby2d_v242_final_audit.py
-?? rigby2d_v242_source_extract.py
-?? rigby2d_v242_state_audit.py
-?? rigby2d_v242_test_audit.py
-?? src/rigby2d_agent/recovery_manager.py
-?? tests/test_recovery_manager.py
-?? tests/test_v242_persistence.py
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`nV2.4.2 IMPLEMENTATION AND VALIDATION PASS" -ForegroundColor Green
-
-V2.4.2 IMPLEMENTATION AND VALIDATION PASS
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "Backup: $Backup"
-Backup: D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-execution-persistence-20261222-140418
+V2.4.2 REPAIR AND VALIDATION PASS
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "备份目录：$Backup"
+备份目录：D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-repair-20261222-140954
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "定向测试：PASS"
+定向测试：PASS
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "全量测试：PASS"
+全量测试：PASS
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "git diff --check：PASS"
+git diff --check：PASS
 PS D:\AIProjects\Rigby2D-Agent>
