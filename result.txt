@@ -1,209 +1,139 @@
 PS D:\AIProjects\Rigby2D-Agent> & {
 >>     $ErrorActionPreference = "Stop"
+>>
 >>     $Project = "D:\AIProjects\Rigby2D-Agent"
 >>     $Python = Join-Path $Project ".venv\Scripts\python.exe"
 >>     Set-Location $Project
+>>
+>>     if (!(Test-Path $Python -PathType Leaf)) {
+>>         throw "Project Python not found."
+>>     }
 >>
 >>     $Inspect = @'
 >> import ast
 >> import hashlib
 >> from pathlib import Path
 >>
->> targets = [
->>     Path("src/rigby2d_agent/local_model_provider.py"),
->>     Path("src/rigby2d_agent/provider_factory.py"),
->>     Path("src/rigby2d_agent/model_router.py"),
->>     Path("src/rigby2d_agent/model_tier_coordinator.py"),
->>     Path("src/rigby2d_agent/llama_cpp_provider.py"),
->> ]
+>> targets = {
+>>     "src/rigby2d_agent/provider_factory.py": [
+>>         ("build_model_router_from_env", 1),
+>>     ],
+>>     "src/rigby2d_agent/model_tier_coordinator.py": [
+>>         ("ModelTierEndpoint", 1),
+>>         ("ModelTierCoordinator", 1),
+>>     ],
+>>     "src/rigby2d_agent/llama_cpp_provider.py": [
+>>         ("LlamaCppProvider", 1),
+>>     ],
+>>     "src/rigby2d_agent/openai_compatible.py": [
+>>         ("OpenAICompatibleClient", 1),
+>>     ],
+>>     "tests/test_provider_factory.py": [
+>>         ("", 1),
+>>     ],
+>>     "tests/test_local_model_provider.py": [
+>>         ("", 1),
+>>     ],
+>> }
 >>
->> for path in targets:
->>     print(f"\n========== {path} ==========")
->>     data = path.read_bytes()
->>     print(f"SHA256={hashlib.sha256(data).hexdigest()}")
+>> for name, selections in targets.items():
+>>     path = Path(name)
+>>     print(f"\n========== {name} ==========")
 >>
->>     # utf-8-sig handles an optional UTF-8 BOM without changing the file.
->>     source = data.decode("utf-8-sig")
+>>     if not path.exists():
+>>         print("FILE NOT FOUND")
+>>         continue
+>>
+>>     raw = path.read_bytes()
+>>     print("SHA256 =", hashlib.sha256(raw).hexdigest())
+>>
+>>     source = raw.decode("utf-8-sig")
 >>     lines = source.splitlines()
 >>
->>     tree = ast.parse(source, filename=str(path))
->>     selected = []
+>>     if selections == [("", 1)]:
+>>         for number, line in enumerate(lines, 1):
+>>             # 避免输出任何可能包含密钥的测试数据。
+>>             if any(token in line.lower() for token in (
+>>                 "api_key", "secret", "token", "password",
+>>             )):
+>>                 print(f"{number:04d}: <sensitive-related line omitted>")
+>>             else:
+>>                 print(f"{number:04d}: {line}")
+>>         continue
 >>
->>     for node in tree.body:
->>         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
->>             selected.append(node)
+>>     tree = ast.parse(source, filename=name)
 >>
->>     for node in selected:
->>         print(f"\n--- {type(node).__name__} {node.name}, lines {node.lineno}-{node.end_lineno} ---")
->>         start = node.lineno
->>         end = min(node.end_lineno, start + 100)
->>         for number in range(start, end + 1):
->>             print(f"{number:04d}: {lines[number - 1]}")
+>>     for symbol, _ in selections:
+>>         nodes = [
+>>             node for node in tree.body
+>>             if isinstance(node, (
+>>                 ast.ClassDef,
+>>                 ast.FunctionDef,
+>>                 ast.AsyncFunctionDef,
+>>             ))
+>>             and node.name == symbol
+>>         ]
 >>
->> print("\n========== CONFIGURATION TEST FILES ==========")
->> test_root = Path("tests")
->> for path in sorted(test_root.glob("test_*model*")):
->>     print(path)
+>>         if not nodes:
+>>             print(f"\nSYMBOL NOT FOUND: {symbol}")
+>>             continue
 >>
->>     source = path.read_text(encoding="utf-8-sig")
->>     lines = source.splitlines()
+>>         for node in nodes:
+>>             print(
+>>                 f"\n--- {type(node).__name__} "
+>>                 f"{node.name}, lines {node.lineno}-{node.end_lineno} ---"
+>>             )
+>>
+>>             for number in range(node.lineno, node.end_lineno + 1):
+>>                 line = lines[number - 1]
+>>
+>>                 # 只输出结构，不输出任何硬编码凭据。
+>>                 lower = line.lower()
+>>                 if any(token in lower for token in (
+>>                     "api_key", "secret", "password", "bearer ",
+>>                 )):
+>>                     print(f"{number:04d}: <sensitive-related line omitted>")
+>>                 else:
+>>                     print(f"{number:04d}: {line}")
+>>
+>> print("\n========== TEST REFERENCES ==========")
+>>
+>> for name in (
+>>     "tests/test_model_tier_coordinator.py",
+>>     "tests/test_model_tier_integration.py",
+>> ):
+>>     path = Path(name)
+>>     if not path.exists():
+>>         continue
+>>
+>>     lines = path.read_text(encoding="utf-8-sig").splitlines()
+>>     print(f"\n--- {name} ---")
 >>
 >>     for number, line in enumerate(lines, 1):
 >>         if any(token in line for token in (
 >>             "ModelTierCoordinator(",
 >>             "ModelTierEndpoint(",
 >>             "ModelRouter(",
->>             "LocalModelConfig(",
->>             "ProviderFactory",
 >>             "request_timeout",
 >>             "usage_policy",
+>>             "set_usage_policy",
 >>         )):
->>             start = max(1, number - 3)
->>             end = min(len(lines), number + 12)
+>>             start = max(1, number - 2)
+>>             end = min(len(lines), number + 8)
 >>             print(f"\nLines {start}-{end}:")
 >>             for index in range(start, end + 1):
 >>                 print(f"{index:04d}: {lines[index - 1]}")
->>
->> print("\n========== CONFIG EXPORTS ==========")
->> init_path = Path("src/rigby2d_agent/__init__.py")
->> if init_path.exists():
->>     data = init_path.read_bytes()
->>     print(f"SHA256={hashlib.sha256(data).hexdigest()}")
->>     print(data.decode("utf-8-sig"))
 >> '@
 >>
 >>     $Inspect | & $Python -
+>>
 >>     if ($LASTEXITCODE -ne 0) {
->>         throw "Read-only configuration inspection failed."
+>>         throw "Supplementary read-only inspection failed."
 >>     }
 >> }
 
-========== src\rigby2d_agent\local_model_provider.py ==========
-SHA256=8a3ebf39296b3d1614acda2bf3bfc2fdb0b98f8e9b741fd10fd0e8bb0c02b660
-
---- ClassDef LocalModelConfig, lines 15-63 ---
-0015: class LocalModelConfig:
-0016:     """Configuration shared by local model providers."""
-0017:
-0018:     base_url: str = "http://127.0.0.1:8080/v1"
-0019:     model_id: str = "local-model"
-0020:     timeout: float = 120.0
-0021:     api_key: str | None = None
-0022:
-0023:     def __post_init__(self) -> None:
-0024:         if not isinstance(self.base_url, str) or not self.base_url.strip():
-0025:             raise ValueError("base_url must be a non-empty string.")
-0026:
-0027:         if not isinstance(self.model_id, str) or not self.model_id.strip():
-0028:             raise ValueError("model_id must be a non-empty string.")
-0029:
-0030:         if (
-0031:             not isinstance(self.timeout, (int, float))
-0032:             or isinstance(self.timeout, bool)
-0033:         ):
-0034:             raise TypeError("timeout must be a number.")
-0035:
-0036:         if not math.isfinite(self.timeout) or self.timeout <= 0:
-0037:             raise ValueError("timeout must be a finite positive number.")
-0038:
-0039:         if self.api_key is not None:
-0040:             if not isinstance(self.api_key, str) or not self.api_key.strip():
-0041:                 raise ValueError("api_key must be None or a non-empty string.")
-0042:
-0043:         normalized_url = self.base_url.strip().rstrip("/")
-0044:         parsed = urlsplit(normalized_url)
-0045:
-0046:         if parsed.scheme not in {"http", "https"}:
-0047:             raise ValueError("base_url must use HTTP or HTTPS.")
-0048:
-0049:         if not parsed.hostname:
-0050:             raise ValueError("base_url must contain a hostname.")
-0051:
-0052:         if parsed.username or parsed.password:
-0053:             raise ValueError("Credentials must not be embedded in base_url.")
-0054:
-0055:         if parsed.query or parsed.fragment:
-0056:             raise ValueError("base_url must not contain a query or fragment.")
-0057:
-0058:         object.__setattr__(self, "base_url", normalized_url)
-0059:         object.__setattr__(self, "model_id", self.model_id.strip())
-0060:         object.__setattr__(self, "timeout", float(self.timeout))
-0061:
-0062:         if self.api_key is not None:
-0063:             object.__setattr__(self, "api_key", self.api_key.strip())
-
---- ClassDef LocalModelProvider, lines 67-81 ---
-0067: class LocalModelProvider(LLMClient, Protocol):
-0068:     """Extended LLM client contract for a local inference server."""
-0069:
-0070:     @property
-0071:     def config(self) -> LocalModelConfig:
-0072:         """Return the provider configuration."""
-0073:         ...
-0074:
-0075:     async def health_check(self) -> bool:
-0076:         """Return whether the local inference server is reachable."""
-0077:         ...
-0078:
-0079:     async def model_info(self) -> Mapping[str, object]:
-0080:         """Return model/server information when supported."""
-0081:         ...
-
-========== src\rigby2d_agent\provider_factory.py ==========
-SHA256=ba95acce04495c51286a1c62a0fe278793378d9058b0d816b73fb2befa037857
-
---- ClassDef ProviderConfigurationError, lines 58-59 ---
-0058: class ProviderConfigurationError(ValueError):
-0059:     """Raised when provider configuration is incomplete or invalid."""
-
---- FunctionDef _first_value, lines 62-69 ---
-0062: def _first_value(environment, names):
-0063:     for name in names:
-0064:         value = environment.get(name)
-0065:
-0066:         if isinstance(value, str) and value.strip():
-0067:             return value.strip()
-0068:
-0069:     return None
-
---- FunctionDef _resolve_base_url, lines 72-108 ---
-0072: def _resolve_base_url(name, config, environment):
-0073:     override = environment.get(config["base_env"])
-0074:
-0075:     if isinstance(override, str) and override.strip():
-0076:         return override.strip()
-0077:
-0078:     account_id_env = config.get("account_id_env")
-0079:
-0080:     if account_id_env:
-0081:         account_id = environment.get(account_id_env)
-0082:
-0083:         if not isinstance(account_id, str) or not account_id.strip():
-0084:             raise ProviderConfigurationError(
-0085:                 f"{account_id_env} is required when the "
-0086:                 f"{name} provider is configured."
-0087:             )
-0088:
-0089:         account_id = account_id.strip()
-0090:
-0091:         if (
-0092:             len(account_id) != 32
-0093:             or not all(
-0094:                 character in "0123456789abcdefABCDEF"
-0095:                 for character in account_id
-0096:             )
-0097:         ):
-0098:             raise ProviderConfigurationError(
-0099:                 f"{account_id_env} must be a 32-character "
-0100:                 "hexadecimal Cloudflare account ID."
-0101:             )
-0102:
-0103:         return (
-0104:             f"{config['base_url_prefix']}/"
-0105:             f"{account_id}/ai/v1"
-0106:         )
-0107:
-0108:     return config["base_url"]
+========== src/rigby2d_agent/provider_factory.py ==========
+SHA256 = ba95acce04495c51286a1c62a0fe278793378d9058b0d816b73fb2befa037857
 
 --- FunctionDef build_model_router_from_env, lines 111-218 ---
 0111: def build_model_router_from_env(
@@ -264,12 +194,12 @@ SHA256=ba95acce04495c51286a1c62a0fe278793378d9058b0d816b73fb2befa037857
 0166:     for name in provider_order:
 0167:         config = PROVIDER_DEFAULTS[name]
 0168:
-0169:         api_key = _first_value(
+0169: <sensitive-related line omitted>
 0170:             environment,
 0171:             config["key_names"],
 0172:         )
 0173:
-0174:         if api_key is None:
+0174: <sensitive-related line omitted>
 0175:             continue
 0176:
 0177:         api_model_id = environment.get(config["model_env"])
@@ -290,7 +220,7 @@ SHA256=ba95acce04495c51286a1c62a0fe278793378d9058b0d816b73fb2befa037857
 0192:             provider=name,
 0193:             api_model_id=api_model_id.strip(),
 0194:             canonical_model_id=canonical_model_id,
-0195:             api_key=api_key,
+0195: <sensitive-related line omitted>
 0196:             base_url=base_url,
 0197:             timeout=request_timeout,
 0198:         )
@@ -307,247 +237,16 @@ SHA256=ba95acce04495c51286a1c62a0fe278793378d9058b0d816b73fb2befa037857
 0209:         raise ProviderConfigurationError(
 0210:             "No provider is configured. Set an API key and its "
 0211:             "RIGBY_<PROVIDER>_MODEL variable."
+0212:         )
+0213:
+0214:     return ModelRouter(
+0215:         primary=endpoints[0],
+0216:         fallbacks=endpoints[1:],
+0217:         request_timeout=request_timeout,
+0218:     )
 
-========== src\rigby2d_agent\model_router.py ==========
-SHA256=30fca41f48961ebe83fdba491949cdc028af9fea042c1eaee9fcbabbb1ff9dde
-
---- ClassDef ModelRouterError, lines 15-39 ---
-0015: class ModelRouterError(RuntimeError):
-0016:     """Raised when model routing cannot produce a valid response.
-0017:
-0018:     retryable indicates whether an outer model-tier coordinator may
-0019:     safely attempt another model tier.
-0020:     cause preserves the underlying failure.
-0021:     """
-0022:
-0023:     def __init__(
-0024:         self,
-0025:         message: str,
-0026:         attempts: Sequence[str] = (),
-0027:         *,
-0028:         retryable: bool = False,
-0029:         cause: BaseException | None = None,
-0030:     ):
-0031:         if not isinstance(retryable, bool):
-0032:             raise TypeError("retryable must be bool.")
-0033:         if cause is not None and not isinstance(cause, BaseException):
-0034:             raise TypeError("cause must be an exception or None.")
-0035:
-0036:         super().__init__(message)
-0037:         self.attempts = tuple(attempts)
-0038:         self.retryable = retryable
-0039:         self.cause = cause
-
---- ClassDef ModelProviderError, lines 42-86 ---
-0042: class ModelProviderError(RuntimeError):
-0043:     """Normalized provider error used by provider adapters."""
-0044:
-0045:     def __init__(
-0046:         self,
-0047:         message: str,
-0048:         *,
-0049:         provider: str,
-0050:         model_id: str,
-0051:         status_code: int | None = None,
-0052:         retryable: bool | None = None,
-0053:     ):
-0054:         if not isinstance(provider, str) or not provider.strip():
-0055:             raise ValueError("provider must be a non-empty string.")
-0056:
-0057:         if not isinstance(model_id, str) or not model_id.strip():
-0058:             raise ValueError("model_id must be a non-empty string.")
-0059:
-0060:         if status_code is not None:
-0061:             if (
-0062:                 not isinstance(status_code, int)
-0063:                 or isinstance(status_code, bool)
-0064:                 or not 100 <= status_code <= 599
-0065:             ):
-0066:                 raise ValueError("status_code must be an HTTP status code.")
-0067:
-0068:         if retryable is not None and not isinstance(retryable, bool):
-0069:             raise TypeError("retryable must be bool or None.")
-0070:
-0071:         super().__init__(message)
-0072:
-0073:         self.provider = provider.strip()
-0074:         self.model_id = model_id.strip()
-0075:         self.status_code = status_code
-0076:
-0077:         if retryable is None:
-0078:             self.retryable = (
-0079:                 status_code in {408, 425, 429}
-0080:                 or (
-0081:                     status_code is not None
-0082:                     and 500 <= status_code <= 599
-0083:                 )
-0084:             )
-0085:         else:
-0086:             self.retryable = retryable
-
---- ClassDef ModelEndpoint, lines 90-109 ---
-0090: class ModelEndpoint:
-0091:     """One provider endpoint configured for a canonical model identity."""
-0092:
-0093:     provider: str
-0094:     model_id: str
-0095:     client: LLMClient
-0096:     enabled: bool = True
-0097:
-0098:     def __post_init__(self) -> None:
-0099:         if not isinstance(self.provider, str) or not self.provider.strip():
-0100:             raise ValueError("provider must be a non-empty string.")
-0101:
-0102:         if not isinstance(self.model_id, str) or not self.model_id.strip():
-0103:             raise ValueError("model_id must be a non-empty string.")
-0104:
-0105:         if not callable(getattr(self.client, "complete", None)):
-0106:             raise TypeError("client must implement complete(request).")
-0107:
-0108:         if not isinstance(self.enabled, bool):
-0109:             raise TypeError("enabled must be bool.")
-
---- ClassDef ModelRouter, lines 112-272 ---
-0112: class ModelRouter:
-0113:     """Route requests across providers without changing model identity.
-0114:
-0115:     Failover is permitted only when:
-0116:     - The endpoint is enabled.
-0117:     - Its model_id exactly matches the primary model_id.
-0118:     - The preceding failure is explicitly retryable.
-0119:     """
-0120:
-0121:     def __init__(
-0122:         self,
-0123:         primary: ModelEndpoint,
-0124:         fallbacks: Sequence[ModelEndpoint] = (),
-0125:         *,
-0126:         request_timeout: float | None = 120.0,
-0127:     ):
-0128:         if not isinstance(primary, ModelEndpoint):
-0129:             raise TypeError("primary must be a ModelEndpoint.")
-0130:
-0131:         if isinstance(fallbacks, (str, bytes)) or not isinstance(
-0132:             fallbacks, Sequence
-0133:         ):
-0134:             raise TypeError("fallbacks must be a sequence of ModelEndpoint.")
-0135:
-0136:         if request_timeout is not None:
-0137:             if (
-0138:                 not isinstance(request_timeout, (int, float))
-0139:                 or isinstance(request_timeout, bool)
-0140:                 or request_timeout <= 0
-0141:             ):
-0142:                 raise ValueError("request_timeout must be positive or None.")
-0143:
-0144:         endpoints = (primary, *fallbacks)
-0145:
-0146:         if not all(isinstance(item, ModelEndpoint) for item in endpoints):
-0147:             raise TypeError("Every endpoint must be a ModelEndpoint.")
-0148:
-0149:         canonical_model_id = primary.model_id
-0150:         providers = set()
-0151:
-0152:         for endpoint in endpoints:
-0153:             if endpoint.model_id != canonical_model_id:
-0154:                 raise ValueError(
-0155:                     "All endpoints must use the exact same model_id. "
-0156:                     f"Expected {canonical_model_id!r}, "
-0157:                     f"received {endpoint.model_id!r} "
-0158:                     f"from {endpoint.provider!r}."
-0159:                 )
-0160:
-0161:             if endpoint.provider in providers:
-0162:                 raise ValueError(
-0163:                     f"Provider {endpoint.provider!r} is configured more than once."
-0164:                 )
-0165:
-0166:             providers.add(endpoint.provider)
-0167:
-0168:         self.model_id = canonical_model_id
-0169:         self.endpoints = tuple(
-0170:             endpoint for endpoint in endpoints if endpoint.enabled
-0171:         )
-0172:         self.request_timeout = (
-0173:             float(request_timeout)
-0174:             if request_timeout is not None
-0175:             else None
-0176:         )
-0177:
-0178:         if not self.endpoints:
-0179:             raise ValueError("At least one enabled endpoint is required.")
-0180:
-0181:     @staticmethod
-0182:     def _attempt_description(endpoint: ModelEndpoint, error: Exception) -> str:
-0183:         status = getattr(error, "status_code", None)
-0184:         suffix = f", HTTP {status}" if status is not None else ""
-0185:
-0186:         return (
-0187:             f"{endpoint.provider} ({endpoint.model_id}): "
-0188:             f"{type(error).__name__}{suffix}"
-0189:         )
-0190:
-0191:     async def _call_endpoint(
-0192:         self,
-0193:         endpoint: ModelEndpoint,
-0194:         request: LLMRequest,
-0195:     ) -> LLMResponse:
-0196:         operation = endpoint.client.complete(request)
-0197:
-0198:         if self.request_timeout is None:
-0199:             response = await operation
-0200:         else:
-0201:             response = await asyncio.wait_for(
-0202:                 operation,
-0203:                 timeout=self.request_timeout,
-0204:             )
-0205:
-0206:         if not isinstance(response, LLMResponse):
-0207:             raise TypeError(
-0208:                 f"Provider {endpoint.provider!r} returned "
-0209:                 "a value that is not LLMResponse."
-0210:             )
-0211:
-0212:         return response
-
-========== src\rigby2d_agent\model_tier_coordinator.py ==========
-SHA256=5eb55e6063db5c7b64dfc0a510fac48da940eb90102f32d26afa904f18cb0983
-
---- ClassDef ModelTier, lines 20-24 ---
-0020: class ModelTier(Enum):
-0021:     """Supported model execution tiers."""
-0022:
-0023:     LOCAL = "local"
-0024:     CLOUD = "cloud"
-
---- ClassDef ModelUsagePolicy, lines 27-32 ---
-0027: class ModelUsagePolicy(Enum):
-0028:     """Runtime policy controlling which model tiers may serve requests."""
-0029:
-0030:     LOCAL_ONLY = "local_only"
-0031:     CLOUD_ONLY = "cloud_only"
-0032:     AUTO = "auto"
-
---- ClassDef ModelTierError, lines 35-36 ---
-0035: class ModelTierError(RuntimeError):
-0036:     """Base exception for model-tier coordination errors."""
-
---- ClassDef ModelTierConfigurationError, lines 39-40 ---
-0039: class ModelTierConfigurationError(ModelTierError):
-0040:     """Raised when the configured model tiers cannot serve a request."""
-
---- ClassDef ModelTierUnavailableError, lines 43-53 ---
-0043: class ModelTierUnavailableError(ModelTierError):
-0044:     """Raised when no permitted tier is available after a retryable failure."""
-0045:
-0046:     def __init__(
-0047:         self,
-0048:         message: str,
-0049:         *,
-0050:         cause: BaseException | None = None,
-0051:     ):
-0052:         super().__init__(message)
-0053:         self.cause = cause
+========== src/rigby2d_agent/model_tier_coordinator.py ==========
+SHA256 = 5eb55e6063db5c7b64dfc0a510fac48da940eb90102f32d26afa904f18cb0983
 
 --- ClassDef ModelTierEndpoint, lines 57-102 ---
 0057: class ModelTierEndpoint:
@@ -596,88 +295,6 @@ SHA256=5eb55e6063db5c7b64dfc0a510fac48da940eb90102f32d26afa904f18cb0983
 0100:                 raise ValueError(
 0101:                     "CLOUD endpoint model_id must match ModelRouter.model_id."
 0102:                 )
-
---- FunctionDef _utc_timestamp, lines 105-107 ---
-0105: def _utc_timestamp() -> str:
-0106:     """Return an ISO-8601 UTC timestamp."""
-0107:     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
---- ClassDef ModelTierEvent, lines 111-185 ---
-0111: class ModelTierEvent:
-0112:     """Immutable audit event emitted for one tier attempt."""
-0113:
-0114:     tier: ModelTier
-0115:     model_id: str
-0116:     provider: str | None
-0117:     outcome: str
-0118:     fallback_reason: str | None = None
-0119:     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-0120:     timestamp: str = field(default_factory=_utc_timestamp)
-0121:
-0122:     def __post_init__(self) -> None:
-0123:         if not isinstance(self.tier, ModelTier):
-0124:             raise TypeError("tier must be a ModelTier.")
-0125:
-0126:         if not isinstance(self.model_id, str):
-0127:             raise TypeError("model_id must be a string.")
-0128:         model_id = self.model_id.strip()
-0129:         if not model_id:
-0130:             raise ValueError("model_id must not be empty.")
-0131:         object.__setattr__(self, "model_id", model_id)
-0132:
-0133:         if self.provider is not None:
-0134:             if not isinstance(self.provider, str):
-0135:                 raise TypeError("provider must be a string or None.")
-0136:             provider = self.provider.strip()
-0137:             if not provider:
-0138:                 raise ValueError("provider must not be empty.")
-0139:             object.__setattr__(self, "provider", provider)
-0140:
-0141:         if not isinstance(self.outcome, str):
-0142:             raise TypeError("outcome must be a string.")
-0143:         if self.outcome not in {"success", "failure"}:
-0144:             raise ValueError("outcome must be 'success' or 'failure'.")
-0145:
-0146:         if self.fallback_reason is not None:
-0147:             if not isinstance(self.fallback_reason, str):
-0148:                 raise TypeError("fallback_reason must be a string or None.")
-0149:             fallback_reason = self.fallback_reason.strip()
-0150:             if not fallback_reason:
-0151:                 raise ValueError("fallback_reason must not be empty.")
-0152:             object.__setattr__(self, "fallback_reason", fallback_reason)
-0153:
-0154:         if not isinstance(self.request_id, str):
-0155:             raise TypeError("request_id must be a string.")
-0156:         request_id = self.request_id.strip()
-0157:         if not request_id:
-0158:             raise ValueError("request_id must not be empty.")
-0159:         object.__setattr__(self, "request_id", request_id)
-0160:
-0161:         if not isinstance(self.timestamp, str):
-0162:             raise TypeError("timestamp must be a string.")
-0163:         timestamp = self.timestamp.strip()
-0164:         if not timestamp:
-0165:             raise ValueError("timestamp must not be empty.")
-0166:         try:
-0167:             parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-0168:         except ValueError as exc:
-0169:             raise ValueError("timestamp must be a valid ISO-8601 value.") from exc
-0170:         if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timedelta(0):
-0171:             raise ValueError("timestamp must use UTC.")
-0172:         object.__setattr__(self, "timestamp", timestamp)
-0173:
-0174:     def to_dict(self) -> dict[str, str | None]:
-0175:         """Return the allowlisted audit representation."""
-0176:         return {
-0177:             "schema_version": "1.0",
-0178:             "request_id": self.request_id,
-0179:             "timestamp": self.timestamp,
-0180:             "tier": self.tier.value,
-0181:             "model_id": self.model_id,
-0182:             "provider": self.provider,
-0183:             "outcome": self.outcome,
-0184:             "fallback_reason": self.fallback_reason,
-0185:         }
 
 --- ClassDef ModelTierCoordinator, lines 191-502 ---
 0191: class ModelTierCoordinator:
@@ -781,9 +398,220 @@ SHA256=5eb55e6063db5c7b64dfc0a510fac48da940eb90102f32d26afa904f18cb0983
 0289:         request: LLMRequest,
 0290:         *,
 0291:         fallback_reason: str | None,
+0292:         request_id: str,
+0293:     ) -> LLMResponse:
+0294:         endpoint = self._cloud
+0295:
+0296:         if endpoint is None or not endpoint.enabled:
+0297:             raise ModelTierConfigurationError(
+0298:                 "Cloud tier is not configured or is disabled."
+0299:             )
+0300:
+0301:         try:
+0302:             response = await endpoint.client.complete(request)
+0303:
+0304:             if not isinstance(response, LLMResponse):
+0305:                 raise TypeError("Cloud client returned a non-LLMResponse value.")
+0306:
+0307:         except Exception:
+0308:             self._emit(
+0309:                 ModelTierEvent(
+0310:                     tier=ModelTier.CLOUD,
+0311:                     model_id=endpoint.model_id,
+0312:                     provider=endpoint.provider,
+0313:                     outcome="failure",
+0314:                     request_id=request_id,
+0315:                     fallback_reason=fallback_reason,
+0316:                 )
+0317:             )
+0318:             raise
+0319:
+0320:         self._emit(
+0321:             ModelTierEvent(
+0322:                 tier=ModelTier.CLOUD,
+0323:                 model_id=endpoint.model_id,
+0324:                 provider=endpoint.provider,
+0325:                 outcome="success",
+0326:                 request_id=request_id,
+0327:                 fallback_reason=fallback_reason,
+0328:             )
+0329:         )
+0330:         return response
+0331:
+0332:     async def complete(self, request: LLMRequest) -> LLMResponse:
+0333:         # Snapshot exactly once. Never hold the policy lock across an await.
+0334:         policy = self._get_policy_snapshot()
+0335:
+0336:         if not isinstance(request, LLMRequest):
+0337:             raise TypeError("request must be an LLMRequest.")
+0338:
+0339:         request_id = uuid.uuid4().hex
+0340:
+0341:         local = self._local
+0342:         cloud = self._cloud
+0343:
+0344:         if policy is ModelUsagePolicy.LOCAL_ONLY:
+0345:             if local is None or not local.enabled:
+0346:                 raise ModelTierConfigurationError(
+0347:                     "LOCAL_ONLY requires an enabled local tier."
+0348:                 )
+0349:
+0350:         elif policy is ModelUsagePolicy.CLOUD_ONLY:
+0351:             if cloud is None or not cloud.enabled:
+0352:                 raise ModelTierConfigurationError(
+0353:                     "CLOUD_ONLY requires an enabled cloud tier."
+0354:                 )
+0355:             return await self._call_cloud(
+0356:                 request,
+0357:                 request_id=request_id,
+0358:                 fallback_reason=None,
+0359:             )
+0360:
+0361:         elif policy is ModelUsagePolicy.AUTO:
+0362:             if local is None or not local.enabled:
+0363:                 if cloud is None or not cloud.enabled:
+0364:                     raise ModelTierConfigurationError(
+0365:                         "AUTO requires at least one enabled model tier."
+0366:                     )
+0367:                 return await self._call_cloud(
+0368:                     request,
+0369:                     request_id=request_id,
+0370:                     fallback_reason="local_tier_unavailable",
+0371:                 )
+0372:
+0373:         else:
+0374:             raise ModelTierConfigurationError(
+0375:                 "Unsupported model usage policy."
+0376:             )
+0377:
+0378:         try:
+0379:             response = await local.client.complete(request)
+0380:
+0381:             if not isinstance(response, LLMResponse):
+0382:                 raise TypeError("Local client returned a non-LLMResponse value.")
+0383:
+0384:         except ModelProviderError as exc:
+0385:             identity_matches = (
+0386:                 exc.provider == local.provider
+0387:                 and exc.model_id == local.model_id
+0388:             )
+0389:
+0390:             if not identity_matches or not exc.retryable:
+0391:                 self._emit(
+0392:                     ModelTierEvent(
+0393:                         tier=ModelTier.LOCAL,
+0394:                         model_id=local.model_id,
+0395:                         provider=local.provider,
+0396:                         outcome="failure",
+0397:                     request_id=request_id,
+0398:                     )
+0399:                 )
+0400:                 raise
+0401:
+0402:             fallback_reason = (
+0403:                 f"local_retryable_provider_error:{exc.status_code}"
+0404:             )
+0405:
+0406:             if policy is ModelUsagePolicy.LOCAL_ONLY:
+0407:                 self._emit(
+0408:                     ModelTierEvent(
+0409:                         tier=ModelTier.LOCAL,
+0410:                         model_id=local.model_id,
+0411:                         provider=local.provider,
+0412:                         outcome="failure",
+0413:                     request_id=request_id,
+0414:                     )
+0415:                 )
+0416:                 raise
+0417:
+0418:             self._emit(
+0419:                 ModelTierEvent(
+0420:                     tier=ModelTier.LOCAL,
+0421:                     model_id=local.model_id,
+0422:                     provider=local.provider,
+0423:                     outcome="failure",
+0424:                     request_id=request_id,
+0425:                     fallback_reason=fallback_reason,
+0426:                 )
+0427:             )
+0428:
+0429:             if cloud is None or not cloud.enabled:
+0430:                 raise ModelTierUnavailableError(
+0431:                     "Local tier failed with a retryable provider error, "
+0432:                     "but cloud fallback is unavailable.",
+0433:                     cause=exc,
+0434:                 ) from exc
+0435:
+0436:             return await self._call_cloud(
+0437:                 request,
+0438:                 request_id=request_id,
+0439:                 fallback_reason=fallback_reason,
+0440:             )
+0441:
+0442:         except (TimeoutError, ConnectionError) as exc:
+0443:             fallback_reason = f"local_network_failure:{type(exc).__name__}"
+0444:
+0445:             if policy is ModelUsagePolicy.LOCAL_ONLY:
+0446:                 self._emit(
+0447:                     ModelTierEvent(
+0448:                         tier=ModelTier.LOCAL,
+0449:                         model_id=local.model_id,
+0450:                         provider=local.provider,
+0451:                         outcome="failure",
+0452:                     request_id=request_id,
+0453:                     )
+0454:                 )
+0455:                 raise
+0456:
+0457:             self._emit(
+0458:                 ModelTierEvent(
+0459:                     tier=ModelTier.LOCAL,
+0460:                     model_id=local.model_id,
+0461:                     provider=local.provider,
+0462:                     outcome="failure",
+0463:                     request_id=request_id,
+0464:                     fallback_reason=fallback_reason,
+0465:                 )
+0466:             )
+0467:
+0468:             if cloud is None or not cloud.enabled:
+0469:                 raise ModelTierUnavailableError(
+0470:                     "Local tier failed with a retryable network error, "
+0471:                     "but cloud fallback is unavailable.",
+0472:                     cause=exc,
+0473:                 ) from exc
+0474:
+0475:             return await self._call_cloud(
+0476:                 request,
+0477:                 request_id=request_id,
+0478:                 fallback_reason=fallback_reason,
+0479:             )
+0480:
+0481:         except Exception:
+0482:             self._emit(
+0483:                 ModelTierEvent(
+0484:                     tier=ModelTier.LOCAL,
+0485:                     model_id=local.model_id,
+0486:                     provider=local.provider,
+0487:                     outcome="failure",
+0488:                     request_id=request_id,
+0489:                 )
+0490:             )
+0491:             raise
+0492:
+0493:         self._emit(
+0494:             ModelTierEvent(
+0495:                 tier=ModelTier.LOCAL,
+0496:                 model_id=local.model_id,
+0497:                 provider=local.provider,
+0498:                 outcome="success",
+0499:                 request_id=request_id,
+0500:             )
+0501:         )
+0502:         return response
 
-========== src\rigby2d_agent\llama_cpp_provider.py ==========
-SHA256=345f3b67ecfbfe5fe6ba69c71d6efc2c5266023e57a5e1bfbdc6dcadaf1fd56d
+========== src/rigby2d_agent/llama_cpp_provider.py ==========
+SHA256 = 345f3b67ecfbfe5fe6ba69c71d6efc2c5266023e57a5e1bfbdc6dcadaf1fd56d
 
 --- ClassDef LlamaCppProvider, lines 20-176 ---
 0020: class LlamaCppProvider:
@@ -799,7 +627,7 @@ SHA256=345f3b67ecfbfe5fe6ba69c71d6efc2c5266023e57a5e1bfbdc6dcadaf1fd56d
 0030:             provider="llama.cpp",
 0031:             api_model_id=self._config.model_id,
 0032:             canonical_model_id=self._config.model_id,
-0033:             api_key=self._config.api_key,
+0033: <sensitive-related line omitted>
 0034:             base_url=self._config.base_url,
 0035:             timeout=self._config.timeout,
 0036:         )
@@ -838,9 +666,9 @@ SHA256=345f3b67ecfbfe5fe6ba69c71d6efc2c5266023e57a5e1bfbdc6dcadaf1fd56d
 0069:     def _get_sync(self, url: str) -> dict[str, Any]:
 0070:         headers = {"Accept": "application/json"}
 0071:
-0072:         if self._config.api_key is not None:
+0072: <sensitive-related line omitted>
 0073:             headers["Authorization"] = (
-0074:                 f"Bearer {self._config.api_key}"
+0074: <sensitive-related line omitted>
 0075:             )
 0076:
 0077:         request = urllib.request.Request(
@@ -887,11 +715,380 @@ SHA256=345f3b67ecfbfe5fe6ba69c71d6efc2c5266023e57a5e1bfbdc6dcadaf1fd56d
 0118:
 0119:     def _health_check_sync(self) -> bool:
 0120:         url = f"{self._server_root()}/health"
+0121:         request = urllib.request.Request(
+0122:             url=url,
+0123:             headers={"Accept": "application/json"},
+0124:             method="GET",
+0125:         )
+0126:
+0127: <sensitive-related line omitted>
+0128:             request.add_header(
+0129:                 "Authorization",
+0130: <sensitive-related line omitted>
+0131:             )
+0132:
+0133:         try:
+0134:             with urllib.request.urlopen(
+0135:                 request,
+0136:                 timeout=self._config.timeout,
+0137:             ) as response:
+0138:                 if response.status != 200:
+0139:                     return False
+0140:
+0141:                 data = self._decode_json(response.read(), url)
+0142:                 return data.get("status") == "ok"
+0143:
+0144:         except urllib.error.HTTPError as exc:
+0145:             if exc.code == 503:
+0146:                 return False
+0147:             return False
+0148:
+0149:         except (
+0150:             urllib.error.URLError,
+0151:             TimeoutError,
+0152:             OSError,
+0153:             ValueError,
+0154:         ):
+0155:             return False
+0156:
+0157:     async def health_check(self) -> bool:
+0158:         return await asyncio.to_thread(self._health_check_sync)
+0159:
+0160:     def _model_info_sync(self) -> Mapping[str, object]:
+0161:         url = f"{self._config.base_url}/models"
+0162:         data = self._get_sync(url)
+0163:
+0164:         models = data.get("data")
+0165:         if not isinstance(models, list):
+0166:             raise ValueError(
+0167:                 "llama-server /v1/models response has no data list."
+0168:             )
+0169:
+0170:         return data
+0171:
+0172:     async def model_info(self) -> Mapping[str, object]:
+0173:         return await asyncio.to_thread(self._model_info_sync)
+0174:
+0175:     async def complete(self, request: LLMRequest) -> LLMResponse:
+0176:         return await self._client.complete(request)
 
-========== CONFIGURATION TEST FILES ==========
-tests\test_local_model_provider.py
+========== src/rigby2d_agent/openai_compatible.py ==========
+SHA256 = 9af6c94fed8fd3a712b45c023f78b6fb5cb455e9816c4ee6d9ba27b86c5d8a3b
 
-Lines 12-27:
+--- ClassDef OpenAICompatibleClient, lines 20-315 ---
+0020: class OpenAICompatibleClient:
+0021:     """Adapter for OpenAI-compatible chat completion APIs."""
+0022:
+0023:     def __init__(
+0024:         self,
+0025:         *,
+0026:         provider: str,
+0027:         api_model_id: str,
+0028:         canonical_model_id: str,
+0029: <sensitive-related line omitted>
+0030:         base_url: str,
+0031:         timeout: float = 120.0,
+0032:     ):
+0033:         values = {
+0034:             "provider": provider,
+0035:             "api_model_id": api_model_id,
+0036:             "canonical_model_id": canonical_model_id,
+0037:             "base_url": base_url,
+0038:         }
+0039:
+0040:         for name, value in values.items():
+0041:             if not isinstance(value, str) or not value.strip():
+0042:                 raise ValueError(f"{name} must be a non-empty string.")
+0043:
+0044: <sensitive-related line omitted>
+0045: <sensitive-related line omitted>
+0046:                 raise ValueError(
+0047: <sensitive-related line omitted>
+0048:                 )
+0049:
+0050:         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+0051:             raise TypeError("timeout must be a number.")
+0052:
+0053:         if timeout <= 0:
+0054:             raise ValueError("timeout must be positive.")
+0055:
+0056:         self.provider = provider.strip()
+0057:         self.api_model_id = api_model_id.strip()
+0058:         self.canonical_model_id = canonical_model_id.strip()
+0059: <sensitive-related line omitted>
+0060:         self.base_url = base_url.rstrip("/")
+0061:         self.timeout = float(timeout)
+0062:
+0063:     @staticmethod
+0064:     def _serialize_message(message: LLMMessage) -> dict[str, Any]:
+0065:         result = {"role": message.role}
+0066:
+0067:         if message.content is not None:
+0068:             result["content"] = message.content
+0069:
+0070:         if message.name is not None:
+0071:             result["name"] = message.name
+0072:
+0073:         if message.tool_call_id is not None:
+0074:             result["tool_call_id"] = message.tool_call_id
+0075:
+0076:         if message.tool_calls:
+0077:             result["tool_calls"] = [
+0078:                 {
+0079:                     "id": item.id,
+0080:                     "type": "function",
+0081:                     "function": {
+0082:                         "name": item.name,
+0083:                         "arguments": json.dumps(
+0084:                             dict(item.arguments),
+0085:                             ensure_ascii=False,
+0086:                             separators=(",", ":"),
+0087:                             allow_nan=False,
+0088:                         ),
+0089:                     },
+0090:                 }
+0091:                 for item in message.tool_calls
+0092:             ]
+0093:
+0094:         return result
+0095:
+0096:     @staticmethod
+0097:     def _serialize_tool(tool) -> dict[str, Any]:
+0098:         return {
+0099:             "type": "function",
+0100:             "function": {
+0101:                 "name": tool.name,
+0102:                 "description": tool.description,
+0103:                 "parameters": dict(tool.input_schema),
+0104:             },
+0105:         }
+0106:
+0107:     def _build_payload(self, request: LLMRequest) -> dict[str, Any]:
+0108:         payload = {
+0109:             "model": self.api_model_id,
+0110:             "messages": [
+0111:                 self._serialize_message(message)
+0112:                 for message in request.messages
+0113:             ],
+0114:         }
+0115:
+0116:         if request.tools:
+0117:             payload["tools"] = [
+0118:                 self._serialize_tool(tool)
+0119:                 for tool in request.tools
+0120:             ]
+0121:
+0122:         if request.temperature is not None:
+0123:             payload["temperature"] = request.temperature
+0124:
+0125:         if request.max_output_tokens is not None:
+0126:             payload["max_tokens"] = request.max_output_tokens
+0127:
+0128:         return payload
+0129:
+0130:     def _provider_error(
+0131:         self,
+0132:         message: str,
+0133:         status_code: int,
+0134:     ) -> ModelProviderError:
+0135:         return ModelProviderError(
+0136:             message,
+0137:             provider=self.provider,
+0138:             model_id=self.canonical_model_id,
+0139:             status_code=status_code,
+0140:         )
+0141:
+0142:     def _post_sync(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+0143:         body = json.dumps(
+0144:             payload,
+0145:             ensure_ascii=False,
+0146:             separators=(",", ":"),
+0147:             allow_nan=False,
+0148:         ).encode("utf-8")
+0149:
+0150:         headers = {
+0151:             "Content-Type": "application/json",
+0152:             "Accept": "application/json",
+0153:         }
+0154:
+0155: <sensitive-related line omitted>
+0156: <sensitive-related line omitted>
+0157:
+0158:         request = urllib.request.Request(
+0159:             url=f"{self.base_url}/chat/completions",
+0160:             data=body,
+0161:             headers=headers,
+0162:             method="POST",
+0163:         )
+0164:
+0165:         try:
+0166:             with urllib.request.urlopen(
+0167:                 request,
+0168:                 timeout=self.timeout,
+0169:             ) as response:
+0170:                 raw = response.read()
+0171:
+0172:         except urllib.error.HTTPError as exc:
+0173:             try:
+0174:                 detail = exc.read().decode("utf-8", errors="replace")
+0175:             except Exception:
+0176:                 detail = str(exc)
+0177:
+0178:             raise self._provider_error(
+0179:                 f"HTTP {exc.code}: {detail[:2000]}",
+0180:                 exc.code,
+0181:             ) from exc
+0182:
+0183:         except urllib.error.URLError as exc:
+0184:             reason = exc.reason
+0185:
+0186:             if isinstance(reason, (TimeoutError, socket.timeout)):
+0187:                 raise TimeoutError(
+0188:                     f"{self.provider} request timed out: {reason}"
+0189:                 ) from exc
+0190:
+0191:             raise ConnectionError(
+0192:                 f"{self.provider} connection failed: {reason}"
+0193:             ) from exc
+0194:
+0195:         except socket.timeout as exc:
+0196:             raise TimeoutError(
+0197:                 f"{self.provider} request timed out."
+0198:             ) from exc
+0199:
+0200:         try:
+0201:             data = json.loads(raw.decode("utf-8"))
+0202:         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+0203:             raise ValueError(
+0204:                 f"{self.provider} returned invalid JSON."
+0205:             ) from exc
+0206:
+0207:         if not isinstance(data, dict):
+0208:             raise ValueError(
+0209:                 f"{self.provider} response must be a JSON object."
+0210:             )
+0211:
+0212:         return data
+0213:
+0214:     def _parse_response(self, data: Mapping[str, Any]) -> LLMResponse:
+0215:         choices = data.get("choices")
+0216:
+0217:         if not isinstance(choices, list) or not choices:
+0218:             raise ValueError(
+0219:                 f"{self.provider} response has no choices."
+0220:             )
+0221:
+0222:         choice = choices[0]
+0223:
+0224:         if not isinstance(choice, Mapping):
+0225:             raise ValueError("Response choice must be an object.")
+0226:
+0227:         raw_message = choice.get("message")
+0228:
+0229:         if not isinstance(raw_message, Mapping):
+0230:             raise ValueError("Response message must be an object.")
+0231:
+0232:         content = raw_message.get("content")
+0233:
+0234:         if content is not None and not isinstance(content, str):
+0235:             raise ValueError(
+0236:                 "Only text or null assistant content is supported."
+0237:             )
+0238:
+0239:         raw_calls = raw_message.get("tool_calls", [])
+0240:         if raw_calls is None:
+0241:             raw_calls = []
+0242:
+0243:         if not isinstance(raw_calls, list):
+0244:             raise ValueError("tool_calls must be a list.")
+0245:
+0246:         tool_calls = []
+0247:
+0248:         for raw_call in raw_calls:
+0249:             if not isinstance(raw_call, Mapping):
+0250:                 raise ValueError("Tool call must be an object.")
+0251:
+0252:             function = raw_call.get("function")
+0253:             if not isinstance(function, Mapping):
+0254:                 raise ValueError("Tool call function must be an object.")
+0255:
+0256:             call_id = raw_call.get("id")
+0257:             name = function.get("name")
+0258:             arguments = function.get("arguments")
+0259:
+0260:             if not isinstance(call_id, str) or not call_id.strip():
+0261:                 raise ValueError("Tool call ID is missing.")
+0262:
+0263:             if not isinstance(name, str) or not name.strip():
+0264:                 raise ValueError("Tool function name is missing.")
+0265:
+0266:             if isinstance(arguments, str):
+0267:                 try:
+0268:                     arguments = json.loads(arguments)
+0269:                 except json.JSONDecodeError as exc:
+0270:                     raise ValueError(
+0271:                         f"Invalid JSON arguments for tool {name!r}."
+0272:                     ) from exc
+0273:
+0274:             if not isinstance(arguments, Mapping):
+0275:                 raise ValueError(
+0276:                     f"Arguments for tool {name!r} must be a JSON object."
+0277:                 )
+0278:
+0279:             tool_calls.append(
+0280:                 ToolCall(
+0281:                     id=call_id,
+0282:                     name=name,
+0283:                     arguments=dict(arguments),
+0284:                 )
+0285:             )
+0286:
+0287:         message = LLMMessage(
+0288:             role="assistant",
+0289:             content=content,
+0290:             tool_calls=tuple(tool_calls),
+0291:         )
+0292:
+0293:         finish_reason = choice.get("finish_reason")
+0294:         if finish_reason is not None and not isinstance(
+0295:             finish_reason, str
+0296:         ):
+0297:             raise ValueError("finish_reason must be a string or None.")
+0298:
+0299:         usage = data.get("usage")
+0300:         if usage is not None and not isinstance(usage, Mapping):
+0301:             usage = None
+0302:
+0303:         return LLMResponse(
+0304:             message=message,
+0305:             finish_reason=finish_reason,
+0306:             usage=dict(usage) if usage is not None else None,
+0307:         )
+0308:
+0309:     async def complete(self, request: LLMRequest) -> LLMResponse:
+0310:         if not isinstance(request, LLMRequest):
+0311:             raise TypeError("request must be an LLMRequest.")
+0312:
+0313:         payload = self._build_payload(request)
+0314:         data = await asyncio.to_thread(self._post_sync, payload)
+0315:         return self._parse_response(data)
+
+========== tests/test_provider_factory.py ==========
+FILE NOT FOUND
+
+========== tests/test_local_model_provider.py ==========
+SHA256 = fb92b2f5f37bb8e9e65e10a32f86ae3d6cc016ccb82c24d973ec6e7360b6a259
+0001: import pytest
+0002:
+0003: from rigby2d_agent.llm_client import (
+0004:     LLMMessage,
+0005:     LLMRequest,
+0006:     LLMResponse,
+0007: )
+0008: from rigby2d_agent.local_model_provider import (
+0009:     LocalModelConfig,
+0010:     LocalModelProvider,
+0011: )
 0012:
 0013:
 0014: def test_default_local_model_config():
@@ -900,7 +1097,7 @@ Lines 12-27:
 0017:     assert config.base_url == "http://127.0.0.1:8080/v1"
 0018:     assert config.model_id == "local-model"
 0019:     assert config.timeout == 120.0
-0020:     assert config.api_key is None
+0020: <sensitive-related line omitted>
 0021:
 0022:
 0023: def test_custom_local_model_config():
@@ -908,26 +1105,27 @@ Lines 12-27:
 0025:         base_url="http://localhost:9000/v1/",
 0026:         model_id="Qwen3-8B-Q4_K_M",
 0027:         timeout=60,
-
-Lines 21-36:
-0021:
-0022:
-0023: def test_custom_local_model_config():
-0024:     config = LocalModelConfig(
-0025:         base_url="http://localhost:9000/v1/",
-0026:         model_id="Qwen3-8B-Q4_K_M",
-0027:         timeout=60,
-0028:         api_key="local-secret",
+0028: <sensitive-related line omitted>
 0029:     )
 0030:
 0031:     assert config.base_url == "http://localhost:9000/v1"
 0032:     assert config.model_id == "Qwen3-8B-Q4_K_M"
 0033:     assert config.timeout == 60.0
-0034:     assert config.api_key == "local-secret"
+0034: <sensitive-related line omitted>
 0035:
 0036:
-
-Lines 49-64:
+0037: @pytest.mark.parametrize(
+0038:     "value",
+0039:     [
+0040:         "",
+0041:         "   ",
+0042:         "ftp://localhost:8080/v1",
+0043:         "localhost:8080/v1",
+0044:         "http:///v1",
+0045: <sensitive-related line omitted>
+0046: <sensitive-related line omitted>
+0047:         "http://localhost:8080/v1#fragment",
+0048:     ],
 0049: )
 0050: def test_invalid_base_url_is_rejected(value):
 0051:     with pytest.raises(ValueError):
@@ -944,30 +1142,6 @@ Lines 49-64:
 0062: def test_invalid_timeout_is_rejected(value):
 0063:     with pytest.raises(ValueError):
 0064:         LocalModelConfig(timeout=value)
-
-Lines 55-70:
-0055: @pytest.mark.parametrize("value", ["", "   ", None])
-0056: def test_invalid_model_id_is_rejected(value):
-0057:     with pytest.raises(ValueError):
-0058:         LocalModelConfig(model_id=value)
-0059:
-0060:
-0061: @pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
-0062: def test_invalid_timeout_is_rejected(value):
-0063:     with pytest.raises(ValueError):
-0064:         LocalModelConfig(timeout=value)
-0065:
-0066:
-0067: def test_boolean_timeout_is_rejected():
-0068:     with pytest.raises(TypeError):
-0069:         LocalModelConfig(timeout=True)
-0070:
-
-Lines 61-76:
-0061: @pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
-0062: def test_invalid_timeout_is_rejected(value):
-0063:     with pytest.raises(ValueError):
-0064:         LocalModelConfig(timeout=value)
 0065:
 0066:
 0067: def test_boolean_timeout_is_rejected():
@@ -976,34 +1150,9 @@ Lines 61-76:
 0070:
 0071:
 0072: @pytest.mark.parametrize("value", ["", "   ", 123])
-0073: def test_invalid_api_key_is_rejected(value):
+0073: <sensitive-related line omitted>
 0074:     with pytest.raises(ValueError):
-0075:         LocalModelConfig(api_key=value)
-0076:
-
-Lines 66-81:
-0066:
-0067: def test_boolean_timeout_is_rejected():
-0068:     with pytest.raises(TypeError):
-0069:         LocalModelConfig(timeout=True)
-0070:
-0071:
-0072: @pytest.mark.parametrize("value", ["", "   ", 123])
-0073: def test_invalid_api_key_is_rejected(value):
-0074:     with pytest.raises(ValueError):
-0075:         LocalModelConfig(api_key=value)
-0076:
-0077:
-0078: def test_config_is_immutable():
-0079:     config = LocalModelConfig()
-0080:
-0081:     with pytest.raises(AttributeError):
-
-Lines 72-87:
-0072: @pytest.mark.parametrize("value", ["", "   ", 123])
-0073: def test_invalid_api_key_is_rejected(value):
-0074:     with pytest.raises(ValueError):
-0075:         LocalModelConfig(api_key=value)
+0075: <sensitive-related line omitted>
 0076:
 0077:
 0078: def test_config_is_immutable():
@@ -1013,29 +1162,6 @@ Lines 72-87:
 0082:         config.model_id = "changed"
 0083:
 0084:
-0085: def test_protocol_accepts_async_local_client():
-0086:     class FakeLocalProvider:
-0087:         def __init__(self):
-
-Lines 76-91:
-0076:
-0077:
-0078: def test_config_is_immutable():
-0079:     config = LocalModelConfig()
-0080:
-0081:     with pytest.raises(AttributeError):
-0082:         config.model_id = "changed"
-0083:
-0084:
-0085: def test_protocol_accepts_async_local_client():
-0086:     class FakeLocalProvider:
-0087:         def __init__(self):
-0088:             self._config = LocalModelConfig()
-0089:
-0090:         @property
-0091:         def config(self):
-
-Lines 85-100:
 0085: def test_protocol_accepts_async_local_client():
 0086:     class FakeLocalProvider:
 0087:         def __init__(self):
@@ -1052,8 +1178,18 @@ Lines 85-100:
 0098:                     content="Local response",
 0099:                 )
 0100:             )
-
-Lines 113-128:
+0101:
+0102:         async def health_check(self):
+0103:             return True
+0104:
+0105:         async def model_info(self):
+0106:             return {"model": self._config.model_id}
+0107:
+0108:     provider = FakeLocalProvider()
+0109:
+0110:     assert isinstance(provider, LocalModelProvider)
+0111:
+0112:
 0113: @pytest.mark.asyncio
 0114: async def test_local_provider_uses_existing_llm_contract():
 0115:     class FakeLocalProvider:
@@ -1070,317 +1206,25 @@ Lines 113-128:
 0126:         async def health_check(self):
 0127:             return True
 0128:
-tests\test_model_router.py
+0129:         async def model_info(self):
+0130:             return {"model": "local-model"}
+0131:
+0132:     provider = FakeLocalProvider()
+0133:     request = LLMRequest(
+0134:         messages=(LLMMessage(role="user", content="Hello"),)
+0135:     )
+0136:
+0137:     response = await provider.complete(request)
+0138:
+0139:     assert response.message.content == "Local response"
+0140:     assert await provider.health_check() is True
+0141:     assert (await provider.model_info())["model"] == "local-model"
 
-Lines 61-76:
-0061:     primary = FakeClient(response("Primary"))
-0062:     fallback = FakeClient(response("Fallback"))
-0063:
-0064:     router = ModelRouter(
-0065:         endpoint("primary", primary),
-0066:         [endpoint("fallback", fallback)],
-0067:     )
-0068:
-0069:     result = await router.complete(request())
-0070:
-0071:     assert result.message.content == "Primary"
-0072:     assert primary.calls == 1
-0073:     assert fallback.calls == 0
-0074:
-0075:
-0076: @pytest.mark.asyncio
+========== TEST REFERENCES ==========
 
-Lines 85-100:
-0085:     )
-0086:     fallback = FakeClient(response("Fallback response"))
-0087:
-0088:     router = ModelRouter(
-0089:         endpoint("primary", primary),
-0090:         [endpoint("fallback", fallback)],
-0091:     )
-0092:
-0093:     result = await router.complete(request())
-0094:
-0095:     assert result.message.content == "Fallback response"
-0096:     assert primary.calls == 1
-0097:     assert fallback.calls == 1
-0098:
-0099:
-0100: @pytest.mark.asyncio
+--- tests/test_model_tier_coordinator.py ---
 
-Lines 109-124:
-0109:     )
-0110:     fallback = FakeClient()
-0111:
-0112:     router = ModelRouter(
-0113:         endpoint("primary", primary),
-0114:         [endpoint("fallback", fallback)],
-0115:     )
-0116:
-0117:     result = await router.complete(request())
-0118:
-0119:     assert result.message.content == "OK"
-0120:     assert fallback.calls == 1
-0121:
-0122:
-0123: @pytest.mark.asyncio
-0124: async def test_authentication_error_does_not_failover():
-
-Lines 132-147:
-0132:     )
-0133:     fallback = FakeClient()
-0134:
-0135:     router = ModelRouter(
-0136:         endpoint("primary", primary),
-0137:         [endpoint("fallback", fallback)],
-0138:     )
-0139:
-0140:     with pytest.raises(ModelRouterError, match="Non-retryable"):
-0141:         await router.complete(request())
-0142:
-0143:     assert primary.calls == 1
-0144:     assert fallback.calls == 0
-0145:
-0146:
-0147: @pytest.mark.asyncio
-
-Lines 149-164:
-0149:     primary = FakeClient(error=ConnectionError("Network unavailable"))
-0150:     fallback = FakeClient()
-0151:
-0152:     router = ModelRouter(
-0153:         endpoint("primary", primary),
-0154:         [endpoint("fallback", fallback)],
-0155:     )
-0156:
-0157:     result = await router.complete(request())
-0158:
-0159:     assert result.message.content == "OK"
-0160:     assert fallback.calls == 1
-0161:
-0162:
-0163: @pytest.mark.asyncio
-0164: async def test_timeout_allows_failover():
-
-Lines 169-184:
-0169:
-0170:     fallback = FakeClient(response("Fallback"))
-0171:
-0172:     router = ModelRouter(
-0173:         endpoint("primary", SlowClient()),
-0174:         [endpoint("fallback", fallback)],
-0175:         request_timeout=0.01,
-0176:     )
-0177:
-0178:     result = await router.complete(request())
-0179:
-0180:     assert result.message.content == "Fallback"
-0181:     assert fallback.calls == 1
-0182:
-0183:
-0184: @pytest.mark.asyncio
-
-Lines 172-187:
-0172:     router = ModelRouter(
-0173:         endpoint("primary", SlowClient()),
-0174:         [endpoint("fallback", fallback)],
-0175:         request_timeout=0.01,
-0176:     )
-0177:
-0178:     result = await router.complete(request())
-0179:
-0180:     assert result.message.content == "Fallback"
-0181:     assert fallback.calls == 1
-0182:
-0183:
-0184: @pytest.mark.asyncio
-0185: async def test_generic_exception_does_not_failover():
-0186:     primary = FakeClient(error=ValueError("Invalid request"))
-0187:     fallback = FakeClient()
-
-Lines 186-201:
-0186:     primary = FakeClient(error=ValueError("Invalid request"))
-0187:     fallback = FakeClient()
-0188:
-0189:     router = ModelRouter(
-0190:         endpoint("primary", primary),
-0191:         [endpoint("fallback", fallback)],
-0192:     )
-0193:
-0194:     with pytest.raises(ValueError, match="Invalid request"):
-0195:         await router.complete(request())
-0196:
-0197:     assert fallback.calls == 0
-0198:
-0199:
-0200: @pytest.mark.asyncio
-0201: async def test_all_retryable_endpoints_failed():
-
-Lines 202-217:
-0202:     primary = FakeClient(error=ConnectionError("Primary offline"))
-0203:     fallback = FakeClient(error=ConnectionError("Fallback offline"))
-0204:
-0205:     router = ModelRouter(
-0206:         endpoint("primary", primary),
-0207:         [endpoint("fallback", fallback)],
-0208:     )
-0209:
-0210:     with pytest.raises(ModelRouterError, match="All configured endpoints"):
-0211:         await router.complete(request())
-0212:
-0213:     assert primary.calls == 1
-0214:     assert fallback.calls == 1
-0215:
-0216:
-0217: def test_different_model_ids_are_rejected():
-
-Lines 219-234:
-0219:     fallback = FakeClient()
-0220:
-0221:     with pytest.raises(ValueError, match="exact same model_id"):
-0222:         ModelRouter(
-0223:             endpoint("primary", primary),
-0224:             [
-0225:                 endpoint(
-0226:                     "fallback",
-0227:                     fallback,
-0228:                     model_id="qwen/qwen3-14b",
-0229:                 )
-0230:             ],
-0231:         )
-0232:
-0233:
-0234: def test_duplicate_provider_is_rejected():
-
-Lines 233-248:
-0233:
-0234: def test_duplicate_provider_is_rejected():
-0235:     with pytest.raises(ValueError, match="configured more than once"):
-0236:         ModelRouter(
-0237:             endpoint("same", FakeClient()),
-0238:             [endpoint("same", FakeClient())],
-0239:         )
-0240:
-0241:
-0242: def test_disabled_fallback_is_not_used():
-0243:     primary = FakeClient()
-0244:     fallback = FakeClient()
-0245:
-0246:     router = ModelRouter(
-0247:         endpoint("primary", primary),
-0248:         [endpoint("fallback", fallback, enabled=False)],
-
-Lines 243-258:
-0243:     primary = FakeClient()
-0244:     fallback = FakeClient()
-0245:
-0246:     router = ModelRouter(
-0247:         endpoint("primary", primary),
-0248:         [endpoint("fallback", fallback, enabled=False)],
-0249:     )
-0250:
-0251:     assert len(router.endpoints) == 1
-0252:
-0253:
-0254: def test_invalid_timeout_is_rejected():
-0255:     with pytest.raises(ValueError, match="positive"):
-0256:         ModelRouter(
-0257:             endpoint("primary", FakeClient()),
-0258:             request_timeout=0,
-
-Lines 253-268:
-0253:
-0254: def test_invalid_timeout_is_rejected():
-0255:     with pytest.raises(ValueError, match="positive"):
-0256:         ModelRouter(
-0257:             endpoint("primary", FakeClient()),
-0258:             request_timeout=0,
-0259:         )
-0260:
-0261:
-0262: def test_provider_error_retry_policy():
-0263:     assert ModelProviderError(
-0264:         "Rate limited",
-0265:         provider="p",
-0266:         model_id=MODEL_ID,
-0267:         status_code=429,
-0268:     ).retryable is True
-
-Lines 255-270:
-0255:     with pytest.raises(ValueError, match="positive"):
-0256:         ModelRouter(
-0257:             endpoint("primary", FakeClient()),
-0258:             request_timeout=0,
-0259:         )
-0260:
-0261:
-0262: def test_provider_error_retry_policy():
-0263:     assert ModelProviderError(
-0264:         "Rate limited",
-0265:         provider="p",
-0266:         model_id=MODEL_ID,
-0267:         status_code=429,
-0268:     ).retryable is True
-0269:
-0270:     assert ModelProviderError(
-
-Lines 288-303:
-0288:     primary = FakeClient(error=primary_error)
-0289:     fallback = FakeClient(error=fallback_error)
-0290:
-0291:     router = ModelRouter(
-0292:         endpoint("primary", primary),
-0293:         [endpoint("fallback", fallback)],
-0294:     )
-0295:
-0296:     with pytest.raises(ModelRouterError) as exc_info:
-0297:         await router.complete(request())
-0298:
-0299:     error = exc_info.value
-0300:     assert error.retryable is True
-0301:     assert error.cause is fallback_error
-0302:     assert len(error.attempts) == 2
-0303:     assert primary.calls == 1
-
-Lines 315-330:
-0315:     primary = FakeClient(error=provider_error)
-0316:     fallback = FakeClient()
-0317:
-0318:     router = ModelRouter(
-0319:         endpoint("primary", primary),
-0320:         [endpoint("fallback", fallback)],
-0321:     )
-0322:
-0323:     with pytest.raises(ModelRouterError) as exc_info:
-0324:         await router.complete(request())
-0325:
-0326:     error = exc_info.value
-0327:     assert error.retryable is False
-0328:     assert error.cause is provider_error
-0329:     assert len(error.attempts) == 1
-0330:     assert fallback.calls == 0
-
-Lines 341-356:
-0341:     primary = FakeClient(error=provider_error)
-0342:     fallback = FakeClient()
-0343:
-0344:     router = ModelRouter(
-0345:         endpoint("primary", primary),
-0346:         [endpoint("fallback", fallback)],
-0347:     )
-0348:
-0349:     with pytest.raises(ModelRouterError) as exc_info:
-0350:         await router.complete(request())
-0351:
-0352:     error = exc_info.value
-0353:     assert error.retryable is False
-0354:     assert error.cause is provider_error
-0355:     assert error.attempts == ()
-0356:     assert fallback.calls == 0
-tests\test_model_tier_coordinator.py
-
-Lines 55-70:
-0055:
+Lines 56-66:
 0056:
 0057: def local_endpoint(client, model_id=LOCAL_MODEL, provider="llama.cpp", enabled=True):
 0058:     return ModelTierEndpoint(
@@ -1392,13 +1236,8 @@ Lines 55-70:
 0064:     )
 0065:
 0066:
-0067: def cloud_endpoint(client, model_id=CLOUD_MODEL, enabled=True):
-0068:     router = ModelRouter(
-0069:         primary=ModelEndpoint(
-0070:             provider="cloud-primary",
 
-Lines 65-80:
-0065:
+Lines 66-76:
 0066:
 0067: def cloud_endpoint(client, model_id=CLOUD_MODEL, enabled=True):
 0068:     router = ModelRouter(
@@ -1410,13 +1249,8 @@ Lines 65-80:
 0074:     )
 0075:     return ModelTierEndpoint(
 0076:         tier=ModelTier.CLOUD,
-0077:         model_id=model_id,
-0078:         client=router,
-0079:         enabled=enabled,
-0080:     )
 
-Lines 72-87:
-0072:             client=client,
+Lines 73-83:
 0073:         )
 0074:     )
 0075:     return ModelTierEndpoint(
@@ -1428,13 +1262,8 @@ Lines 72-87:
 0081:
 0082:
 0083: @pytest.mark.asyncio
-0084: async def test_local_success_does_not_call_cloud():
-0085:     local = FakeClient(result=response("local"))
-0086:     cloud = FakeClient(result=response("cloud"))
-0087:     events = []
 
-Lines 86-101:
-0086:     cloud = FakeClient(result=response("cloud"))
+Lines 87-97:
 0087:     events = []
 0088:
 0089:     coordinator = ModelTierCoordinator(
@@ -1446,13 +1275,8 @@ Lines 86-101:
 0095:     result = await coordinator.complete(request())
 0096:
 0097:     assert result.message.content == "local"
-0098:     assert local.calls == 1
-0099:     assert cloud.calls == 0
-0100:     assert len(events) == 1
-0101:     assert events[0].tier is ModelTier.LOCAL
 
-Lines 115-130:
-0115:     cloud = FakeClient(result=response("cloud"))
+Lines 116-126:
 0116:     events = []
 0117:
 0118:     coordinator = ModelTierCoordinator(
@@ -1464,13 +1288,8 @@ Lines 115-130:
 0124:     result = await coordinator.complete(request())
 0125:
 0126:     assert result.message.content == "cloud"
-0127:     assert local.calls == 1
-0128:     assert cloud.calls == 1
-0129:     assert [event.tier for event in events] == [
-0130:         ModelTier.LOCAL,
 
-Lines 145-160:
-0145:     local = FakeClient(error=error)
+Lines 146-156:
 0146:     cloud = FakeClient(result=response("cloud"))
 0147:
 0148:     coordinator = ModelTierCoordinator(
@@ -1482,13 +1301,8 @@ Lines 145-160:
 0154:
 0155:     assert result.message.content == "cloud"
 0156:     assert local.calls == 1
-0157:     assert cloud.calls == 1
-0158:
-0159:
-0160: @pytest.mark.asyncio
 
-Lines 179-194:
-0179:     local = FakeClient(error=error)
+Lines 180-190:
 0180:     cloud = FakeClient()
 0181:
 0182:     coordinator = ModelTierCoordinator(
@@ -1500,13 +1314,8 @@ Lines 179-194:
 0188:         await coordinator.complete(request())
 0189:
 0190:     assert local.calls == 1
-0191:     assert cloud.calls == 0
-0192:
-0193:
-0194: @pytest.mark.asyncio
 
-Lines 202-217:
-0202:     local = FakeClient(error=error)
+Lines 203-213:
 0203:     cloud = FakeClient()
 0204:
 0205:     coordinator = ModelTierCoordinator(
@@ -1518,13 +1327,8 @@ Lines 202-217:
 0211:         await coordinator.complete(request())
 0212:
 0213:     assert local.calls == 1
-0214:     assert cloud.calls == 0
-0215:
-0216:
-0217: @pytest.mark.asyncio
 
-Lines 219-234:
-0219:     local = FakeClient(result={"unexpected": "value"})
+Lines 220-230:
 0220:     cloud = FakeClient()
 0221:
 0222:     coordinator = ModelTierCoordinator(
@@ -1536,13 +1340,8 @@ Lines 219-234:
 0228:         await coordinator.complete(request())
 0229:
 0230:     assert local.calls == 1
-0231:     assert cloud.calls == 0
-0232:
-0233:
-0234: @pytest.mark.asyncio
 
-Lines 236-251:
-0236:     local = FakeClient(error=ValueError("invalid response"))
+Lines 237-247:
 0237:     cloud = FakeClient()
 0238:
 0239:     coordinator = ModelTierCoordinator(
@@ -1554,13 +1353,8 @@ Lines 236-251:
 0245:         await coordinator.complete(request())
 0246:
 0247:     assert local.calls == 1
-0248:     assert cloud.calls == 0
-0249:
-0250:
-0251: @pytest.mark.asyncio
 
-Lines 259-274:
-0259:         )
+Lines 260-270:
 0260:     )
 0261:
 0262:     coordinator = ModelTierCoordinator(
@@ -1572,13 +1366,8 @@ Lines 259-274:
 0268:         await coordinator.complete(request())
 0269:
 0270:     assert local.calls == 1
-0271:     assert cloud.calls == 1
-0272:
-0273:
-0274: @pytest.mark.asyncio
 
-Lines 276-291:
-0276:     local = FakeClient()
+Lines 277-287:
 0277:     cloud = FakeClient(result=response("cloud"))
 0278:
 0279:     coordinator = ModelTierCoordinator(
@@ -1590,13 +1379,8 @@ Lines 276-291:
 0285:
 0286:     assert result.message.content == "cloud"
 0287:     assert local.calls == 0
-0288:     assert cloud.calls == 1
-0289:
-0290:
-0291: @pytest.mark.asyncio
 
-Lines 293-308:
-0293:     error = TimeoutError("local timeout")
+Lines 294-304:
 0294:     local = FakeClient(error=error)
 0295:
 0296:     coordinator = ModelTierCoordinator(local_endpoint(local))
@@ -1608,13 +1392,8 @@ Lines 293-308:
 0302:     assert local.calls == 1
 0303:
 0304:
-0305: @pytest.mark.asyncio
-0306: async def test_no_enabled_tier_is_configuration_error():
-0307:     coordinator = ModelTierCoordinator(
-0308:         local_endpoint(FakeClient(), enabled=False)
 
-Lines 304-319:
-0304:
+Lines 305-315:
 0305: @pytest.mark.asyncio
 0306: async def test_no_enabled_tier_is_configuration_error():
 0307:     coordinator = ModelTierCoordinator(
@@ -1626,13 +1405,8 @@ Lines 304-319:
 0313:
 0314:
 0315: @pytest.mark.asyncio
-0316: async def test_cloud_only_configuration_works_without_local():
-0317:     cloud = FakeClient(result=response("cloud"))
-0318:
-0319:     coordinator = ModelTierCoordinator(cloud=cloud_endpoint(cloud))
 
-Lines 316-331:
-0316: async def test_cloud_only_configuration_works_without_local():
+Lines 317-327:
 0317:     cloud = FakeClient(result=response("cloud"))
 0318:
 0319:     coordinator = ModelTierCoordinator(cloud=cloud_endpoint(cloud))
@@ -1644,13 +1418,8 @@ Lines 316-331:
 0325:
 0326:
 0327: @pytest.mark.asyncio
-0328: async def test_event_callback_failure_does_not_change_model_result():
-0329:     local = FakeClient(result=response("local"))
-0330:     cloud = FakeClient()
-0331:     callback_calls = []
 
-Lines 334-349:
-0334:         callback_calls.append(event)
+Lines 335-345:
 0335:         raise RuntimeError("audit sink unavailable")
 0336:
 0337:     coordinator = ModelTierCoordinator(
@@ -1662,13 +1431,8 @@ Lines 334-349:
 0343:     result = await coordinator.complete(request())
 0344:
 0345:     assert result.message.content == "local"
-0346:     assert local.calls == 1
-0347:     assert cloud.calls == 0
-0348:     assert len(callback_calls) == 1
-0349:
 
-Lines 356-371:
-0356:     def broken_callback(event):
+Lines 357-367:
 0357:         raise RuntimeError("audit sink unavailable")
 0358:
 0359:     coordinator = ModelTierCoordinator(
@@ -1680,13 +1444,8 @@ Lines 356-371:
 0365:     result = await coordinator.complete(request())
 0366:
 0367:     assert result.message.content == "cloud"
-0368:     assert local.calls == 1
-0369:     assert cloud.calls == 1
-0370:
-0371:
 
-Lines 373-388:
-0373:     local = local_endpoint(FakeClient(), model_id=LOCAL_MODEL)
+Lines 374-384:
 0374:     cloud = cloud_endpoint(FakeClient(), model_id=CLOUD_MODEL)
 0375:
 0376:     coordinator = ModelTierCoordinator(local, cloud)
@@ -1698,13 +1457,8 @@ Lines 373-388:
 0382: def test_cloud_endpoint_rejects_model_id_mismatch():
 0383:     client = FakeClient()
 0384:     router = ModelRouter(
-0385:         primary=ModelEndpoint(
-0386:             provider="cloud",
-0387:             model_id=CLOUD_MODEL,
-0388:             client=client,
 
-Lines 381-396:
-0381:
+Lines 382-392:
 0382: def test_cloud_endpoint_rejects_model_id_mismatch():
 0383:     client = FakeClient()
 0384:     router = ModelRouter(
@@ -1716,13 +1470,8 @@ Lines 381-396:
 0390:     )
 0391:
 0392:     with pytest.raises(ValueError, match="must match ModelRouter.model_id"):
-0393:         ModelTierEndpoint(
-0394:             tier=ModelTier.CLOUD,
-0395:             model_id=LOCAL_MODEL,
-0396:             client=router,
 
-Lines 390-405:
-0390:     )
+Lines 391-401:
 0391:
 0392:     with pytest.raises(ValueError, match="must match ModelRouter.model_id"):
 0393:         ModelTierEndpoint(
@@ -1734,13 +1483,8 @@ Lines 390-405:
 0399:
 0400: def test_local_endpoint_requires_provider_identity():
 0401:     with pytest.raises(ValueError, match="requires an explicit provider"):
-0402:         ModelTierEndpoint(
-0403:             tier=ModelTier.LOCAL,
-0404:             model_id=LOCAL_MODEL,
-0405:             client=FakeClient(),
 
-Lines 399-414:
-0399:
+Lines 400-410:
 0400: def test_local_endpoint_requires_provider_identity():
 0401:     with pytest.raises(ValueError, match="requires an explicit provider"):
 0402:         ModelTierEndpoint(
@@ -1752,13 +1496,8 @@ Lines 399-414:
 0408:
 0409: def test_endpoint_is_immutable():
 0410:     endpoint = local_endpoint(FakeClient())
-0411:
-0412:     with pytest.raises(AttributeError):
-0413:         endpoint.model_id = "changed"
-0414:
 
-Lines 435-450:
-0435:
+Lines 436-446:
 0436: def test_constructor_rejects_wrong_tier_assignment():
 0437:     with pytest.raises(ValueError, match="tier LOCAL"):
 0438:         ModelTierCoordinator(
@@ -1770,13 +1509,8 @@ Lines 435-450:
 0444:                         provider="cloud",
 0445:                         model_id=CLOUD_MODEL,
 0446:                         client=FakeClient(),
-0447:                     )
-0448:                 ),
-0449:             )
-0450:         )
 
-Lines 436-451:
-0436: def test_constructor_rejects_wrong_tier_assignment():
+Lines 437-447:
 0437:     with pytest.raises(ValueError, match="tier LOCAL"):
 0438:         ModelTierCoordinator(
 0439:             local=ModelTierEndpoint(
@@ -1788,13 +1522,8 @@ Lines 436-451:
 0445:                         model_id=CLOUD_MODEL,
 0446:                         client=FakeClient(),
 0447:                     )
-0448:                 ),
-0449:             )
-0450:         )
-0451:
 
-Lines 439-454:
-0439:             local=ModelTierEndpoint(
+Lines 440-450:
 0440:                 tier=ModelTier.CLOUD,
 0441:                 model_id=CLOUD_MODEL,
 0442:                 client=ModelRouter(
@@ -1806,13 +1535,8 @@ Lines 439-454:
 0448:                 ),
 0449:             )
 0450:         )
-0451:
-0452:
-0453: def test_invalid_event_callback_is_rejected():
-0454:     with pytest.raises(TypeError, match="event_callback must be callable"):
 
-Lines 452-467:
-0452:
+Lines 453-463:
 0453: def test_invalid_event_callback_is_rejected():
 0454:     with pytest.raises(TypeError, match="event_callback must be callable"):
 0455:         ModelTierCoordinator(event_callback="not callable")
@@ -1824,13 +1548,8 @@ Lines 452-467:
 0461:         model_id="  local-qwen  ",
 0462:         provider="  llama.cpp  ",
 0463:         outcome="success",
-0464:         fallback_reason="  local unavailable  ",
-0465:     )
-0466:     assert event.model_id == "local-qwen"
-0467:     assert event.provider == "llama.cpp"
 
-Lines 502-517:
-0502:         return None
+Lines 503-513:
 0503:
 0504:     with pytest.raises(TypeError, match="event_callback must be synchronous"):
 0505:         ModelTierCoordinator(event_callback=callback)
@@ -1842,13 +1561,8 @@ Lines 502-517:
 0511:             return None
 0512:
 0513:     with pytest.raises(TypeError, match="event_callback must be synchronous"):
-0514:         ModelTierCoordinator(event_callback=AsyncCallback())
-0515:
-0516:
-0517: def test_sync_event_callback_returning_awaitable_is_isolated():
 
-Lines 511-526:
-0511:             return None
+Lines 512-522:
 0512:
 0513:     with pytest.raises(TypeError, match="event_callback must be synchronous"):
 0514:         ModelTierCoordinator(event_callback=AsyncCallback())
@@ -1860,13 +1574,8 @@ Lines 511-526:
 0520:
 0521:     def callback(event):
 0522:         return deferred_callback()
-0523:
-0524:     coordinator = ModelTierCoordinator(event_callback=callback)
-0525:     event = ModelTierEvent(
-0526:         tier=ModelTier.LOCAL,
 
-Lines 521-536:
-0521:     def callback(event):
+Lines 522-532:
 0522:         return deferred_callback()
 0523:
 0524:     coordinator = ModelTierCoordinator(event_callback=callback)
@@ -1878,13 +1587,8 @@ Lines 521-536:
 0530:     )
 0531:     coordinator._emit(event)
 0532:
-0533:
-0534: def test_usage_policy_defaults_to_auto_and_is_read_only():
-0535:     coordinator = ModelTierCoordinator()
-0536:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
 
-Lines 531-546:
-0531:     coordinator._emit(event)
+Lines 532-542:
 0532:
 0533:
 0534: def test_usage_policy_defaults_to_auto_and_is_read_only():
@@ -1896,13 +1600,8 @@ Lines 531-546:
 0540:
 0541:
 0542: def test_constructor_rejects_invalid_usage_policy():
-0543:     with pytest.raises(TypeError, match="usage_policy must be"):
-0544:         ModelTierCoordinator(usage_policy="auto")
-0545:
-0546:
 
-Lines 532-547:
-0532:
+Lines 533-543:
 0533:
 0534: def test_usage_policy_defaults_to_auto_and_is_read_only():
 0535:     coordinator = ModelTierCoordinator()
@@ -1914,13 +1613,8 @@ Lines 532-547:
 0541:
 0542: def test_constructor_rejects_invalid_usage_policy():
 0543:     with pytest.raises(TypeError, match="usage_policy must be"):
-0544:         ModelTierCoordinator(usage_policy="auto")
-0545:
-0546:
-0547: def test_set_usage_policy_rejects_invalid_type():
 
-Lines 533-548:
-0533:
+Lines 534-544:
 0534: def test_usage_policy_defaults_to_auto_and_is_read_only():
 0535:     coordinator = ModelTierCoordinator()
 0536:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
@@ -1932,13 +1626,8 @@ Lines 533-548:
 0542: def test_constructor_rejects_invalid_usage_policy():
 0543:     with pytest.raises(TypeError, match="usage_policy must be"):
 0544:         ModelTierCoordinator(usage_policy="auto")
-0545:
-0546:
-0547: def test_set_usage_policy_rejects_invalid_type():
-0548:     coordinator = ModelTierCoordinator()
 
-Lines 536-551:
-0536:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+Lines 537-547:
 0537:
 0538:     with pytest.raises(AttributeError):
 0539:         coordinator.usage_policy = ModelUsagePolicy.CLOUD_ONLY
@@ -1950,13 +1639,8 @@ Lines 536-551:
 0545:
 0546:
 0547: def test_set_usage_policy_rejects_invalid_type():
-0548:     coordinator = ModelTierCoordinator()
-0549:
-0550:     with pytest.raises(TypeError, match="policy must be"):
-0551:         coordinator.set_usage_policy("cloud_only")
 
-Lines 539-554:
-0539:         coordinator.usage_policy = ModelUsagePolicy.CLOUD_ONLY
+Lines 540-550:
 0540:
 0541:
 0542: def test_constructor_rejects_invalid_usage_policy():
@@ -1968,13 +1652,8 @@ Lines 539-554:
 0548:     coordinator = ModelTierCoordinator()
 0549:
 0550:     with pytest.raises(TypeError, match="policy must be"):
-0551:         coordinator.set_usage_policy("cloud_only")
-0552:
-0553:
-0554: @pytest.mark.asyncio
 
-Lines 540-555:
-0540:
+Lines 541-551:
 0541:
 0542: def test_constructor_rejects_invalid_usage_policy():
 0543:     with pytest.raises(TypeError, match="usage_policy must be"):
@@ -1986,13 +1665,8 @@ Lines 540-555:
 0549:
 0550:     with pytest.raises(TypeError, match="policy must be"):
 0551:         coordinator.set_usage_policy("cloud_only")
-0552:
-0553:
-0554: @pytest.mark.asyncio
-0555: async def test_local_only_never_uses_cloud_after_retryable_provider_error():
 
-Lines 541-556:
-0541:
+Lines 542-552:
 0542: def test_constructor_rejects_invalid_usage_policy():
 0543:     with pytest.raises(TypeError, match="usage_policy must be"):
 0544:         ModelTierCoordinator(usage_policy="auto")
@@ -2004,13 +1678,8 @@ Lines 541-556:
 0550:     with pytest.raises(TypeError, match="policy must be"):
 0551:         coordinator.set_usage_policy("cloud_only")
 0552:
-0553:
-0554: @pytest.mark.asyncio
-0555: async def test_local_only_never_uses_cloud_after_retryable_provider_error():
-0556:     error = ModelProviderError(
 
-Lines 544-559:
-0544:         ModelTierCoordinator(usage_policy="auto")
+Lines 545-555:
 0545:
 0546:
 0547: def test_set_usage_policy_rejects_invalid_type():
@@ -2022,13 +1691,8 @@ Lines 544-559:
 0553:
 0554: @pytest.mark.asyncio
 0555: async def test_local_only_never_uses_cloud_after_retryable_provider_error():
-0556:     error = ModelProviderError(
-0557:         message="simulated retryable provider failure",
-0558:         provider="llama.cpp",
-0559:         model_id=LOCAL_MODEL,
 
-Lines 545-560:
-0545:
+Lines 546-556:
 0546:
 0547: def test_set_usage_policy_rejects_invalid_type():
 0548:     coordinator = ModelTierCoordinator()
@@ -2040,13 +1704,8 @@ Lines 545-560:
 0554: @pytest.mark.asyncio
 0555: async def test_local_only_never_uses_cloud_after_retryable_provider_error():
 0556:     error = ModelProviderError(
-0557:         message="simulated retryable provider failure",
-0558:         provider="llama.cpp",
-0559:         model_id=LOCAL_MODEL,
-0560:         status_code=503,
 
-Lines 548-563:
-0548:     coordinator = ModelTierCoordinator()
+Lines 549-559:
 0549:
 0550:     with pytest.raises(TypeError, match="policy must be"):
 0551:         coordinator.set_usage_policy("cloud_only")
@@ -2058,13 +1717,8 @@ Lines 548-563:
 0557:         message="simulated retryable provider failure",
 0558:         provider="llama.cpp",
 0559:         model_id=LOCAL_MODEL,
-0560:         status_code=503,
-0561:         retryable=True,
-0562:     )
-0563:     local_client = FakeClient(error=error)
 
-Lines 563-578:
-0563:     local_client = FakeClient(error=error)
+Lines 564-574:
 0564:     cloud_client = FakeClient()
 0565:
 0566:     coordinator = ModelTierCoordinator(
@@ -2076,13 +1730,8 @@ Lines 563-578:
 0572:     with pytest.raises(ModelProviderError):
 0573:         await coordinator.complete(request())
 0574:
-0575:     assert local_client.calls == 1
-0576:     assert cloud_client.calls == 0
-0577:
-0578:
 
-Lines 566-581:
-0566:     coordinator = ModelTierCoordinator(
+Lines 567-577:
 0567:         local_endpoint(local_client),
 0568:         cloud_endpoint(cloud_client),
 0569:         usage_policy=ModelUsagePolicy.LOCAL_ONLY,
@@ -2094,13 +1743,8 @@ Lines 566-581:
 0575:     assert local_client.calls == 1
 0576:     assert cloud_client.calls == 0
 0577:
-0578:
-0579: @pytest.mark.asyncio
-0580: async def test_local_only_requires_enabled_local_endpoint():
-0581:     coordinator = ModelTierCoordinator(
 
-Lines 578-593:
-0578:
+Lines 579-589:
 0579: @pytest.mark.asyncio
 0580: async def test_local_only_requires_enabled_local_endpoint():
 0581:     coordinator = ModelTierCoordinator(
@@ -2112,13 +1756,8 @@ Lines 578-593:
 0587:     with pytest.raises(ModelTierConfigurationError, match="LOCAL_ONLY"):
 0588:         await coordinator.complete(request())
 0589:
-0590:
-0591: @pytest.mark.asyncio
-0592: async def test_cloud_only_never_calls_local():
-0593:     local_client = FakeClient()
 
-Lines 581-596:
-0581:     coordinator = ModelTierCoordinator(
+Lines 582-592:
 0582:         local_endpoint(FakeClient(), enabled=False),
 0583:         cloud_endpoint(FakeClient()),
 0584:         usage_policy=ModelUsagePolicy.LOCAL_ONLY,
@@ -2130,13 +1769,8 @@ Lines 581-596:
 0590:
 0591: @pytest.mark.asyncio
 0592: async def test_cloud_only_never_calls_local():
-0593:     local_client = FakeClient()
-0594:     cloud_client = FakeClient()
-0595:
-0596:     coordinator = ModelTierCoordinator(
 
-Lines 593-608:
-0593:     local_client = FakeClient()
+Lines 594-604:
 0594:     cloud_client = FakeClient()
 0595:
 0596:     coordinator = ModelTierCoordinator(
@@ -2148,13 +1782,8 @@ Lines 593-608:
 0602:     result = await coordinator.complete(request())
 0603:
 0604:     assert isinstance(result, LLMResponse)
-0605:     assert local_client.calls == 0
-0606:     assert cloud_client.calls == 1
-0607:
-0608:
 
-Lines 596-611:
-0596:     coordinator = ModelTierCoordinator(
+Lines 597-607:
 0597:         local_endpoint(local_client),
 0598:         cloud_endpoint(cloud_client),
 0599:         usage_policy=ModelUsagePolicy.CLOUD_ONLY,
@@ -2166,13 +1795,8 @@ Lines 596-611:
 0605:     assert local_client.calls == 0
 0606:     assert cloud_client.calls == 1
 0607:
-0608:
-0609: @pytest.mark.asyncio
-0610: async def test_cloud_only_requires_enabled_cloud_endpoint():
-0611:     local_client = FakeClient()
 
-Lines 609-624:
-0609: @pytest.mark.asyncio
+Lines 610-620:
 0610: async def test_cloud_only_requires_enabled_cloud_endpoint():
 0611:     local_client = FakeClient()
 0612:     coordinator = ModelTierCoordinator(
@@ -2184,13 +1808,8 @@ Lines 609-624:
 0618:     with pytest.raises(ModelTierConfigurationError, match="CLOUD_ONLY"):
 0619:         await coordinator.complete(request())
 0620:
-0621:     assert local_client.calls == 0
-0622:
-0623:
-0624: @pytest.mark.asyncio
 
-Lines 612-627:
-0612:     coordinator = ModelTierCoordinator(
+Lines 613-623:
 0613:         local_endpoint(local_client),
 0614:         cloud_endpoint(FakeClient(), enabled=False),
 0615:         usage_policy=ModelUsagePolicy.CLOUD_ONLY,
@@ -2202,13 +1821,8 @@ Lines 612-627:
 0621:     assert local_client.calls == 0
 0622:
 0623:
-0624: @pytest.mark.asyncio
-0625: async def test_auto_policy_can_be_restored_after_runtime_change():
-0626:     local_client = FakeClient()
-0627:     cloud_client = FakeClient()
 
-Lines 626-641:
-0626:     local_client = FakeClient()
+Lines 627-637:
 0627:     cloud_client = FakeClient()
 0628:
 0629:     coordinator = ModelTierCoordinator(
@@ -2220,13 +1834,8 @@ Lines 626-641:
 0635:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
 0636:     await coordinator.complete(request())
 0637:
-0638:     coordinator.set_usage_policy(ModelUsagePolicy.AUTO)
-0639:     await coordinator.complete(request())
-0640:
-0641:     assert local_client.calls == 1
 
-Lines 631-646:
-0631:         cloud_endpoint(cloud_client),
+Lines 632-642:
 0632:     )
 0633:
 0634:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
@@ -2238,13 +1847,8 @@ Lines 631-646:
 0640:
 0641:     assert local_client.calls == 1
 0642:     assert cloud_client.calls == 1
-0643:
-0644:
-0645: @pytest.mark.asyncio
-0646: async def test_inflight_request_keeps_policy_snapshot_after_policy_change():
 
-Lines 632-647:
-0632:     )
+Lines 633-643:
 0633:
 0634:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
 0635:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
@@ -2256,13 +1860,8 @@ Lines 632-647:
 0641:     assert local_client.calls == 1
 0642:     assert cloud_client.calls == 1
 0643:
-0644:
-0645: @pytest.mark.asyncio
-0646: async def test_inflight_request_keeps_policy_snapshot_after_policy_change():
-0647:     class BlockingLocalClient:
 
-Lines 635-650:
-0635:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+Lines 636-646:
 0636:     await coordinator.complete(request())
 0637:
 0638:     coordinator.set_usage_policy(ModelUsagePolicy.AUTO)
@@ -2274,13 +1873,8 @@ Lines 635-650:
 0644:
 0645: @pytest.mark.asyncio
 0646: async def test_inflight_request_keeps_policy_snapshot_after_policy_change():
-0647:     class BlockingLocalClient:
-0648:         def __init__(self):
-0649:             self.calls = 0
-0650:             self.started = asyncio.Event()
 
-Lines 659-674:
-0659:     local_client = BlockingLocalClient()
+Lines 660-670:
 0660:     cloud_client = FakeClient()
 0661:
 0662:     coordinator = ModelTierCoordinator(
@@ -2292,13 +1886,8 @@ Lines 659-674:
 0668:         coordinator.complete(request())
 0669:     )
 0670:
-0671:     await asyncio.wait_for(local_client.started.wait(), timeout=2)
-0672:
-0673:     # This change must affect only requests started after this point.
-0674:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
 
-Lines 671-686:
-0671:     await asyncio.wait_for(local_client.started.wait(), timeout=2)
+Lines 672-682:
 0672:
 0673:     # This change must affect only requests started after this point.
 0674:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
@@ -2310,13 +1899,8 @@ Lines 671-686:
 0680:         timeout=2,
 0681:     )
 0682:
-0683:     assert isinstance(first_result, LLMResponse)
-0684:     assert isinstance(second_result, LLMResponse)
-0685:     assert local_client.calls == 1
-0686:     assert cloud_client.calls == 2
 
-Lines 691-706:
-0691:     local_client = FakeClient()
+Lines 692-702:
 0692:     cloud_client = FakeClient()
 0693:
 0694:     coordinator = ModelTierCoordinator(
@@ -2328,13 +1912,8 @@ Lines 691-706:
 0700:     await coordinator.complete(request())
 0701:
 0702:     assert local_client.calls == 0
-0703:     assert cloud_client.calls == 1
-0704:
-0705:
-0706: @pytest.mark.asyncio
 
-Lines 694-709:
-0694:     coordinator = ModelTierCoordinator(
+Lines 695-705:
 0695:         local_endpoint(local_client, enabled=False),
 0696:         cloud_endpoint(cloud_client),
 0697:         usage_policy=ModelUsagePolicy.AUTO,
@@ -2346,13 +1925,8 @@ Lines 694-709:
 0703:     assert cloud_client.calls == 1
 0704:
 0705:
-0706: @pytest.mark.asyncio
-0707: async def test_auto_without_any_enabled_tier_is_configuration_error():
-0708:     coordinator = ModelTierCoordinator(
-0709:         local_endpoint(FakeClient(), enabled=False),
 
-Lines 705-720:
-0705:
+Lines 706-716:
 0706: @pytest.mark.asyncio
 0707: async def test_auto_without_any_enabled_tier_is_configuration_error():
 0708:     coordinator = ModelTierCoordinator(
@@ -2364,13 +1938,8 @@ Lines 705-720:
 0714:     with pytest.raises(ModelTierConfigurationError, match="AUTO"):
 0715:         await coordinator.complete(request())
 0716:
-0717:
-0718: @pytest.mark.asyncio
-0719: async def test_event_callback_policy_change_does_not_change_current_request():
-0720:     local = FakeClient(error=TimeoutError("local timeout"))
 
-Lines 708-723:
-0708:     coordinator = ModelTierCoordinator(
+Lines 709-719:
 0709:         local_endpoint(FakeClient(), enabled=False),
 0710:         cloud_endpoint(FakeClient(), enabled=False),
 0711:         usage_policy=ModelUsagePolicy.AUTO,
@@ -2382,13 +1951,8 @@ Lines 708-723:
 0717:
 0718: @pytest.mark.asyncio
 0719: async def test_event_callback_policy_change_does_not_change_current_request():
-0720:     local = FakeClient(error=TimeoutError("local timeout"))
-0721:     cloud = FakeClient(result=response("cloud"))
-0722:     events = []
-0723:     coordinator = None
 
-Lines 725-740:
-0725:     def callback(event):
+Lines 726-736:
 0726:         events.append(event)
 0727:         if event.tier is ModelTier.LOCAL and event.outcome == "failure":
 0728:             coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
@@ -2400,13 +1964,8 @@ Lines 725-740:
 0734:         usage_policy=ModelUsagePolicy.AUTO,
 0735:     )
 0736:
-0737:     result = await coordinator.complete(request())
-0738:
-0739:     assert result.message.content == "cloud"
-0740:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
 
-Lines 727-742:
-0727:         if event.tier is ModelTier.LOCAL and event.outcome == "failure":
+Lines 728-738:
 0728:             coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
 0729:
 0730:     coordinator = ModelTierCoordinator(
@@ -2418,13 +1977,8 @@ Lines 727-742:
 0736:
 0737:     result = await coordinator.complete(request())
 0738:
-0739:     assert result.message.content == "cloud"
-0740:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
-0741:     assert local.calls == 1
-0742:     assert cloud.calls == 1
 
-Lines 731-746:
-0731:         local_endpoint(local),
+Lines 732-742:
 0732:         cloud_endpoint(cloud),
 0733:         event_callback=callback,
 0734:         usage_policy=ModelUsagePolicy.AUTO,
@@ -2436,13 +1990,8 @@ Lines 731-746:
 0740:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
 0741:     assert local.calls == 1
 0742:     assert cloud.calls == 1
-0743:     assert [event.tier for event in events] == [
-0744:         ModelTier.LOCAL,
-0745:         ModelTier.CLOUD,
-0746:     ]
 
-Lines 737-752:
-0737:     result = await coordinator.complete(request())
+Lines 738-748:
 0738:
 0739:     assert result.message.content == "cloud"
 0740:     assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
@@ -2454,13 +2003,8 @@ Lines 737-752:
 0746:     ]
 0747:     assert events[0].fallback_reason is not None
 0748:     assert events[1].fallback_reason == events[0].fallback_reason
-0749:
-0750:
-0751: @pytest.mark.asyncio
-0752: async def test_concurrent_requests_keep_independent_policy_snapshots():
 
-Lines 766-781:
-0766:     cloud = FakeClient(result=response("cloud"))
+Lines 767-777:
 0767:     events = []
 0768:
 0769:     coordinator = ModelTierCoordinator(
@@ -2472,13 +2016,8 @@ Lines 766-781:
 0775:
 0776:     first_task = asyncio.create_task(coordinator.complete(request()))
 0777:
-0778:     await asyncio.wait_for(local.started.wait(), timeout=2)
-0779:
-0780:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
-0781:
 
-Lines 770-785:
-0770:         local_endpoint(local),
+Lines 771-781:
 0771:         cloud_endpoint(cloud),
 0772:         event_callback=events.append,
 0773:         usage_policy=ModelUsagePolicy.AUTO,
@@ -2490,13 +2029,8 @@ Lines 770-785:
 0779:
 0780:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
 0781:
-0782:     second_result = await asyncio.wait_for(
-0783:         coordinator.complete(request()),
-0784:         timeout=2,
-0785:     )
 
-Lines 777-792:
-0777:
+Lines 778-788:
 0778:     await asyncio.wait_for(local.started.wait(), timeout=2)
 0779:
 0780:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
@@ -2508,13 +2042,8 @@ Lines 777-792:
 0786:
 0787:     assert second_result.message.content == "cloud"
 0788:     assert local.calls == 1
-0789:     assert cloud.calls == 1
-0790:
-0791:     local.release.set()
-0792:
 
-Lines 821-836:
-0821:     cloud = FakeClient()
+Lines 822-832:
 0822:     events = []
 0823:
 0824:     coordinator = ModelTierCoordinator(
@@ -2526,13 +2055,8 @@ Lines 821-836:
 0830:     with pytest.raises(asyncio.CancelledError):
 0831:         await coordinator.complete(request())
 0832:
-0833:     assert local.calls == 1
-0834:     assert cloud.calls == 0
-0835:     assert events == []
-0836:
 
-Lines 850-865:
-0850:     cloud = CancelledCloudClient()
+Lines 851-861:
 0851:     events = []
 0852:
 0853:     coordinator = ModelTierCoordinator(
@@ -2544,13 +2068,8 @@ Lines 850-865:
 0859:     with pytest.raises(asyncio.CancelledError):
 0860:         await coordinator.complete(request())
 0861:
-0862:     assert local.calls == 1
-0863:     assert cloud.calls == 1
-0864:     assert len(events) == 1
-0865:     assert events[0].tier is ModelTier.LOCAL
 
-Lines 878-893:
-0878:     cloud = FakeClient(error=cloud_error)
+Lines 879-889:
 0879:     events = []
 0880:
 0881:     coordinator = ModelTierCoordinator(
@@ -2562,13 +2081,8 @@ Lines 878-893:
 0887:     with pytest.raises(ModelRouterError):
 0888:         await coordinator.complete(request())
 0889:
-0890:     assert local.calls == 1
-0891:     assert cloud.calls == 1
-0892:     assert len(events) == 2
-0893:
 
-Lines 911-926:
-0911:     audit_path = tmp_path / "model-audit.jsonl"
+Lines 912-922:
 0912:     sink = JsonlModelAuditSink(audit_path)
 0913:
 0914:     coordinator = ModelTierCoordinator(
@@ -2580,13 +2094,8 @@ Lines 911-926:
 0920:     result = await coordinator.complete(request())
 0921:
 0922:     assert result.message.content == "cloud"
-0923:     assert local.calls == 1
-0924:     assert cloud.calls == 1
-0925:
-0926:     lines = audit_path.read_text(encoding="utf-8").splitlines()
 
-Lines 948-963:
-0948:         tmp_path / "missing-parent" / "model-audit.jsonl"
+Lines 949-959:
 0949:     )
 0950:
 0951:     coordinator = ModelTierCoordinator(
@@ -2598,14 +2107,10 @@ Lines 948-963:
 0957:     result = await coordinator.complete(request())
 0958:
 0959:     assert result.message.content == "local"
-0960:     assert local.calls == 1
-0961:     assert cloud.calls == 0
-0962:
-0963:
-tests\test_model_tier_integration.py
 
-Lines 196-211:
-0196:
+--- tests/test_model_tier_integration.py ---
+
+Lines 197-207:
 0197:
 0198: def make_cloud_endpoint(client):
 0199:     router = ModelRouter(
@@ -2617,13 +2122,8 @@ Lines 196-211:
 0205:         request_timeout=None,
 0206:     )
 0207:
-0208:     return ModelTierEndpoint(
-0209:         tier=ModelTier.CLOUD,
-0210:         model_id=CLOUD_MODEL,
-0211:         provider=None,
 
-Lines 202-217:
-0202:             model_id=CLOUD_MODEL,
+Lines 203-213:
 0203:             client=client,
 0204:         ),
 0205:         request_timeout=None,
@@ -2635,13 +2135,8 @@ Lines 202-217:
 0211:         provider=None,
 0212:         client=router,
 0213:         enabled=True,
-0214:     )
-0215:
-0216:
-0217: def make_local_endpoint(client):
 
-Lines 205-220:
-0205:         request_timeout=None,
+Lines 206-216:
 0206:     )
 0207:
 0208:     return ModelTierEndpoint(
@@ -2653,13 +2148,8 @@ Lines 205-220:
 0214:     )
 0215:
 0216:
-0217: def make_local_endpoint(client):
-0218:     return ModelTierEndpoint(
-0219:         tier=ModelTier.LOCAL,
-0220:         model_id=LOCAL_MODEL,
 
-Lines 215-230:
-0215:
+Lines 216-226:
 0216:
 0217: def make_local_endpoint(client):
 0218:     return ModelTierEndpoint(
@@ -2671,13 +2161,8 @@ Lines 215-230:
 0224:     )
 0225:
 0226:
-0227: def make_coordinator(local_client, cloud_client, events):
-0228:     return ModelTierCoordinator(
-0229:         local=make_local_endpoint(local_client),
-0230:         cloud=make_cloud_endpoint(cloud_client),
 
-Lines 225-240:
-0225:
+Lines 226-236:
 0226:
 0227: def make_coordinator(local_client, cloud_client, events):
 0228:     return ModelTierCoordinator(
@@ -2689,13 +2174,8 @@ Lines 225-240:
 0234:
 0235:
 0236: def make_controller(coordinator):
-0237:     understanding = TaskUnderstanding(coordinator)
-0238:     planner = DynamicPlanner(coordinator)
-0239:     runtime = FakeMCP()
-0240:     retriever = FakeRetriever()
 
-Lines 229-244:
-0229:         local=make_local_endpoint(local_client),
+Lines 230-240:
 0230:         cloud=make_cloud_endpoint(cloud_client),
 0231:         event_callback=events.append,
 0232:         usage_policy=ModelUsagePolicy.AUTO,
@@ -2707,13 +2187,8 @@ Lines 229-244:
 0238:     planner = DynamicPlanner(coordinator)
 0239:     runtime = FakeMCP()
 0240:     retriever = FakeRetriever()
-0241:     loops = []
-0242:
-0243:     def loop_factory(**options):
-0244:         loop = ToolExecutionLoop(**options)
 
-Lines 312-327:
-0312:     assert all(event.tier is ModelTier.LOCAL for event in events)
+Lines 313-323:
 0313:     assert all(event.outcome == "success" for event in events)
 0314:
 0315:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
@@ -2725,19 +2200,9 @@ Lines 312-327:
 0321:         "Local inference endpoint temporarily unavailable.",
 0322:         provider="llama.cpp",
 0323:         model_id=LOCAL_MODEL,
-0324:         status_code=503,
-0325:     )
-0326:
-0327:     local = SequenceClient([
 
-Lines 390-393:
-0390:         for event in events[2:]
+Lines 391-393:
 0391:     )
 0392:
 0393:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
-
-========== CONFIG EXPORTS ==========
-SHA256=49bd8a4c4a83724874977fa46ccb790e05fbc097cbdf44269381313b47702aa9
-"""Rigby2D Agent."""
-
 PS D:\AIProjects\Rigby2D-Agent>
