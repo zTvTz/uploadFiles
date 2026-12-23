@@ -5008,4 +5008,4 @@ warning: in the working copy of 'tests/test_task_state.py', LF will be replaced 
 warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
 
 Read-only inspection completed.
-PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> 
