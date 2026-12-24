@@ -1,0 +1,46 @@
+﻿V3.2-A implementation report
+Timestamp: 20261224-150511
+Source: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation.py
+Tests: D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py
+Rollback baseline: D:\AIProjects\Rigby2D-Agent\backups\v32a-protocol-20261224-150511
+
+=== TARGETED TESTS ===
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+System.Management.Automation.RemoteException
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 93%]
+.....                                                                    [100%]
+77 passed in 0.45s
+Targeted exit code: 0
+
+=== FULL TEST SUITE ===
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+System.Management.Automation.RemoteException
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.................................................................. [ 15%]
+........................................................................ [ 32%]
+........................................................................ [ 48%]
+........................................................................ [ 65%]
+........................................................................ [ 82%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+430 passed, 6 subtests passed in 10.21s
+Full-suite exit code: 0
+
+=== GIT DIFF CHECK ===
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+git diff --check exit code: 0
+
+=== SHA256 ===
+model_escalation.py: 59B0B878952890937AB2E228E246515587E62374B2270DED0F4CA055CC41B8C3
+test_model_escalation.py: 945D0FBAADE41F4F0CA06F33A2565279CEDEC9CED8AEAF6AFF1A5E77F7FB040A
+
+RESULT: SUCCESS
+No existing source files were modified.
+No Git staging, commit, reset, or cleanup was performed.
