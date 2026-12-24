@@ -1,0 +1,220 @@
+﻿
+====================================================================================================
+FILE: src/rigby2d_agent/model_tier_coordinator.py
+SIZE: 17751
+SHA256: 5eb55e6063db5c7b64dfc0a510fac48da940eb90102f32d26afa904f18cb0983
+====================================================================================================
+
+--- IMPORTS / MODULE CONSTANTS ---
+from __future__ import annotations
+
+
+import inspect
+
+
+import threading
+
+
+import uuid
+
+
+from datetime import datetime, timedelta, timezone
+
+
+from dataclasses import dataclass, field
+
+
+from enum import Enum
+
+
+from typing import Callable
+
+
+from rigby2d_agent.llm_client import LLMClient, LLMRequest, LLMResponse
+
+
+from rigby2d_agent.model_router import (
+
+    ModelProviderError,
+
+    ModelRouter,
+
+)
+
+
+
+--- CLASS ModelTier (20-24) ---
+class ModelTier(Enum):
+
+    """Supported model execution tiers."""
+
+
+
+    LOCAL = "local"
+
+    CLOUD = "cloud"
+
+
+
+--- CLASS ModelUsagePolicy (27-32) ---
+class ModelUsagePolicy(Enum):
+
+    """Runtime policy controlling which model tiers may serve requests."""
+
+
+
+    LOCAL_ONLY = "local_only"
+
+    CLOUD_ONLY = "cloud_only"
+
+    AUTO = "auto"
+
+
+
+--- CLASS ModelTierConfigurationError (39-40) ---
+class ModelTierConfigurationError(ModelTierError):
+
+    """Raised when the configured model tiers cannot serve a request."""
+
+
+
+--- CLASS ModelTierUnavailableError (43-53) ---
+class ModelTierUnavailableError(ModelTierError):
+
+    """Raised when no permitted tier is available after a retryable failure."""
+
+
+
+    def __init__(
+
+        self,
+
+        message: str,
+
+        *,
+
+        cause: BaseException | None = None,
+
+    ):
+
+        super().__init__(message)
+
+        self.cause = cause
+
+
+EventCallback = Callable[[ModelTierEvent], None]
+
+
+
+====================================================================================================
+FILE: src/rigby2d_agent/model_escalation.py
+SIZE: 10685
+SHA256: 59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+====================================================================================================
+
+--- IMPORTS ---
+from __future__ import annotations
+
+import json
+
+import re
+
+import threading
+
+import uuid
+
+from dataclasses import dataclass, field
+
+from datetime import datetime, timedelta, timezone
+
+from pathlib import Path
+
+from typing import Any, Mapping
+
+from rigby2d_agent.llm_client import ToolCall, ToolSpec
+
+
+====================================================================================================
+FILE: tests/test_model_tier_coordinator.py
+SIZE: 29001
+SHA256: e00eae6ceacc6522b048220b5032970abc42018923020e89c7745eb0021e60f5
+====================================================================================================
+
+--- IMPORTS / MODULE CONSTANTS ---
+import asyncio
+
+
+import pytest
+
+
+from rigby2d_agent.model_audit import JsonlModelAuditSink
+
+
+from rigby2d_agent.llm_client import (
+
+    LLMMessage,
+
+    LLMRequest,
+
+    LLMResponse,
+
+)
+
+
+from rigby2d_agent.model_router import (
+
+    ModelEndpoint,
+
+    ModelProviderError,
+
+    ModelRouter,
+
+    ModelRouterError,
+
+)
+
+
+from rigby2d_agent.model_tier_coordinator import (
+
+    ModelTier,
+
+    ModelUsagePolicy,
+
+    ModelTierConfigurationError,
+
+    ModelTierEndpoint,
+
+    ModelTierEvent,
+
+    ModelTierUnavailableError,
+
+    ModelTierCoordinator,
+
+)
+
+
+
+====================================================================================================
+FILE: tests/test_model_escalation.py
+SIZE: 8073
+SHA256: 945d0fbaade41f4f0ca06f33a2565279cedec9ced8aeaf6aff1a5e77f7fb040a
+====================================================================================================
+
+--- IMPORTS ---
+import json
+
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from rigby2d_agent.llm_client import ToolCall
+
+from rigby2d_agent.model_escalation import (
+    MODEL_ESCALATION_TOOL_NAME,
+    JsonlModelEscalationAuditSink,
+    ModelEscalationEvent,
+    ModelEscalationRequest,
+    ModelEscalationValidationError,
+    model_escalation_tool_spec,
+)
+
