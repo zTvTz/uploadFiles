@@ -1,0 +1,23 @@
+﻿=== C3 READ-ONLY DIAGNOSTIC ===
+TIME=2026-12-25T13:31:31.9223717+08:00
+PROJECT=D:\AIProjects\Rigby2D-Agent
+
+FILE=D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+EXISTS=True
+SHA256=F2B9B86965E879DD5B78BA08DFA26D4638DE83274762F4F9A898D020494E77C6
+MARKER[_create_escalation_session]=False
+MARKER[escalation_session=escalation_session]=False
+MARKER[A session belongs to this run invocation]=False
+
+FILE=D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py
+EXISTS=True
+SHA256=6FFFD8FFFAB809FB41A19AAC817B2EA88FE06E01B2F6D1F30C426DA0E171F61A
+MARKER[test_c3_session_is_shared_across_task_phases]=False
+MARKER[test_c3_concurrent_runs_receive_independent_sessions]=False
+MARKER[test_c3_replanning_reuses_the_task_session]=False
+
+=== C3 BACKUP DIRECTORIES ===
+NO_C3_BACKUP_DIRECTORY_FOUND
+
+=== ZERO-BYTE IMPLEMENTATION REPORTS ===
+rigby2d-v32c-c3-implementation-20261225-132148.txt SIZE=0
