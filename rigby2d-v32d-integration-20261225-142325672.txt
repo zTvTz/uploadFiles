@@ -1,0 +1,41 @@
+V3.2-D CROSS-LAYER INTEGRATION
+PROJECT: D:\AIProjects\Rigby2D-Agent
+TARGET: D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_integration.py
+BASELINE src\rigby2d_agent\model_tier_coordinator.py 650b1bf07a001cda9f543ef146b598f61c7abb51a48b90597357974501480d5a
+BASELINE src\rigby2d_agent\model_escalation_session.py 5eadbf9040524f6d12855845c34a504f950daee1706c2e0e6b3d39ccdfa72530
+BASELINE src\rigby2d_agent\tool_execution_loop.py 78d9f5bf1a4edeac8c9cc364ab674c12f769e085358c9d428ccbb46c58de20e9
+NEW TEST AST: PASS
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v32d-integration-20261225-142325
+NEW TEST SHA256: 62c8da076c377384ef6aea360eea1917c33d746564d7e518c2338f7ec2cbfbc8
+
+> D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q tests/test_model_escalation_integration.py tests/test_tool_execution_escalation.py tests/test_model_escalation_session.py
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F.................                                                       [100%]
+================================== FAILURES ===================================
+_ test_real_coordinator_session_escalates_with_context_without_replaying_mcp __
+async def functions are not natively supported.
+You need to install a suitable plugin for your async framework, for example:
+  - anyio
+  - pytest-asyncio
+  - pytest-tornasync
+  - pytest-trio
+  - pytest-twisted
+=========================== short test summary info ===========================
+FAILED tests/test_model_escalation_integration.py::test_real_coordinator_session_escalates_with_context_without_replaying_mcp
+1 failed, 17 passed in 1.68s
+
+EXIT: 1
+
+FAILURE: rolling back only the newly created test file.
+ROLLBACK: new test file removed.
+BACKUP RETAINED: D:\AIProjects\Rigby2D-Agent\backups\v32d-integration-20261225-142325
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v32d-integration-20261225-142325672.py", line 320, in <module>
+    code = main()
+           ^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v32d-integration-20261225-142325672.py", line 289, in main
+    raise RuntimeError("Targeted pytest failed.")
+RuntimeError: Targeted pytest failed.
