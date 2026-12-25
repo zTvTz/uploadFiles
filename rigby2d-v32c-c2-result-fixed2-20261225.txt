@@ -1,0 +1,37 @@
+SOURCE SHA256: 4aa52c192a6f38d4cb3d582bf23372849a7cbf47d26edb4b8ca8e339b69133cc
+AST PASS src/rigby2d_agent/tool_execution_loop.py SHA256=78d9f5bf1a4edeac8c9cc364ab674c12f769e085358c9d428ccbb46c58de20e9
+AST PASS tests/test_tool_execution_escalation.py SHA256=1c5811f50512c9f98286c336f382ded22dcf75e91a03ad24bd7f8f93db8a44a2
+TARGETED TESTS
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.......................                                                  [100%]
+23 passed in 1.70s
+
+FULL TEST SUITE
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.................................................................. [ 14%]
+........................................................................ [ 30%]
+........................................................................ [ 46%]
+........................................................................ [ 62%]
+........................................................................ [ 78%]
+........................................................................ [ 94%]
+..........................                                               [100%]
+452 passed, 6 subtests passed in 10.26s
+
+GIT DIFF CHECK
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+RESULT: SUCCESS
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v32c-c2-20261225-125019
+No staging, commit, reset, or cleanup performed.

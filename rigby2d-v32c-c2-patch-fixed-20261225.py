@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import ast
 import hashlib
 import subprocess
@@ -69,130 +69,130 @@ def main():
             last_import_line,
             "from .model_escalation import ("
             "MODEL_ESCALATION_TOOL_NAME, ModelEscalationRequest, "
-            "model_escalation_tool_spec)\\n"
-            "from .model_escalation_session import ModelEscalationSession\\n"
+            "model_escalation_tool_spec)\n"
+            "from .model_escalation_session import ModelEscalationSession\n"
         )
         source = "".join(lines)
 
         # Constructor: add optional task-scoped session parameters.
         source = replace_once(
             source,
-            "        event_callback: Callable[..., Any] | None = None,\\n"
+            "        event_callback: Callable[..., Any] | None = None,\n"
             "    ):",
-            "        event_callback: Callable[..., Any] | None = None,\\n"
-            "        escalation_session: ModelEscalationSession | None = None,\\n"
-            "        task_id: str | None = None,\\n"
+            "        event_callback: Callable[..., Any] | None = None,\n"
+            "        escalation_session: ModelEscalationSession | None = None,\n"
+            "        task_id: str | None = None,\n"
             "    ):",
             "constructor signature",
         )
 
         source = replace_once(
             source,
-            "        self.event_callback = event_callback\\n",
-            "        self.event_callback = event_callback\\n"
-            "        if escalation_session is not None and not isinstance("
-            "escalation_session, ModelEscalationSession):\\n"
+            "        self.event_callback = event_callback\n",
+            "        self.event_callback = event_callback\n"
+            "        if escalation_session is not None and not (callable(getattr(escalation_session, 'complete', None)) and callable(getattr(escalation_session, 'request_escalation', None)) and isinstance(getattr(escalation_session, 'escalated', None), bool)):\n"
+            ""
             "            raise TypeError("
-            "'escalation_session must be a ModelEscalationSession or None.')\\n"
+            "'escalation_session must be a ModelEscalationSession or None.')\n"
             "        if task_id is not None and ("
-            "not isinstance(task_id, str) or not task_id.strip()):\\n"
-            "            raise ValueError('task_id must be a non-empty string or None.')\\n"
-            "        self.escalation_session = escalation_session\\n"
-            "        self.task_id = task_id\\n",
+            "not isinstance(task_id, str) or not task_id.strip()):\n"
+            "            raise ValueError('task_id must be a non-empty string or None.')\n"
+            "        self.escalation_session = escalation_session\n"
+            "        self.task_id = task_id\n",
             "constructor session assignment",
         )
 
         # Track whether this execution loop already offered escalation.
         source = replace_once(
             source,
-            "        failed_fingerprints = set()\\n",
-            "        failed_fingerprints = set()\\n"
-            "        escalation_attempted = False\\n",
+            "        failed_fingerprints = set()\n",
+            "        failed_fingerprints = set()\n"
+            "        escalation_attempted = False\n",
             "run escalation state",
         )
 
         # Include the private control tool only when a session can use it.
         source = replace_once(
             source,
-            "            request = LLMRequest(\\n"
-            "                messages=tuple(messages),\\n"
-            "                tools=self.tools,\\n",
-            "            request_tools = self.tools\\n"
-            "            if (self.escalation_session is not None\\n"
-            "                    and not escalation_attempted\\n"
-            "                    and not self.escalation_session.escalated):\\n"
-            "                request_tools = self.tools + (model_escalation_tool_spec(),)\\n"
-            "            request = LLMRequest(\\n"
-            "                messages=tuple(messages),\\n"
-            "                tools=request_tools,\\n",
+            "            request = LLMRequest(\n"
+            "                messages=tuple(messages),\n"
+            "                tools=self.tools,\n",
+            "            request_tools = self.tools\n"
+            "            if (self.escalation_session is not None\n"
+            "                    and not escalation_attempted\n"
+            "                    and not self.escalation_session.escalated):\n"
+            "                request_tools = self.tools + (model_escalation_tool_spec(),)\n"
+            "            request = LLMRequest(\n"
+            "                messages=tuple(messages),\n"
+            "                tools=request_tools,\n",
             "request tool definitions",
         )
 
         # Use the task-scoped session when present; preserve old path otherwise.
         source = replace_once(
             source,
-            "            response = await self.llm_client.complete(request)\\n",
-            "            if self.escalation_session is None:\\n"
-            "                response = await self.llm_client.complete(request)\\n"
-            "            else:\\n"
-            "                response = await self.escalation_session.complete(request)\\n",
+            "            response = await self.llm_client.complete(request)\n",
+            "            if self.escalation_session is None:\n"
+            "                response = await self.llm_client.complete(request)\n"
+            "            else:\n"
+            "                response = await self.escalation_session.complete(request)\n",
             "model completion call",
         )
 
         # Process an isolated internal escalation before entering the MCP loop.
         anchor = (
-            "            seen_ids.update(current_ids)\\n"
-            "\\n"
-            "            for index, tool_call in enumerate(tool_calls):\\n"
+            "            seen_ids.update(current_ids)\n"
+            "\n"
+            "            for index, tool_call in enumerate(tool_calls):\n"
         )
         replacement = (
-            "            seen_ids.update(current_ids)\\n"
-            "\\n"
-            "            escalation_calls = [\\n"
-            "                item for item in tool_calls\\n"
-            "                if item.name == MODEL_ESCALATION_TOOL_NAME\\n"
-            "            ]\\n"
-            "            if escalation_calls:\\n"
-            "                if self.escalation_session is None:\\n"
-            "                    raise ToolExecutionError(\\n"
-            "                        'Model escalation is unavailable without a task session.'\\n"
-            "                    )\\n"
-            "                if len(tool_calls) != 1:\\n"
-            "                    raise ToolExecutionError(\\n"
-            "                        'Escalation must be the only call in its response batch.'\\n"
-            "                    )\\n"
-            "                if escalation_attempted:\\n"
-            "                    raise ToolExecutionError(\\n"
-            "                        'Only one escalation request is allowed per execution loop.'\\n"
-            "                    )\\n"
-            "                escalation_call = escalation_calls[0]\\n"
-            "                try:\\n"
-            "                    escalation_request = ModelEscalationRequest.from_tool_call(\\n"
-            "                        escalation_call\\n"
-            "                    )\\n"
-            "                    accepted = self.escalation_session.request_escalation(\\n"
-            "                        escalation_request,\\n"
-            "                        phase='execution',\\n"
-            "                        task_id=self.task_id,\\n"
-            "                    )\\n"
-            "                except Exception as exc:\\n"
-            "                    raise ToolExecutionError(\\n"
-            "                        f'Invalid model escalation request: {type(exc).__name__}: {exc}'\\n"
-            "                    ) from exc\\n"
-            "                messages.append(\\n"
-            "                    self._tool_message(\\n"
-            "                        escalation_call,\\n"
-            "                        {\\n"
-            "                            'ok': bool(accepted),\\n"
-            "                            'status': 'accepted' if accepted else 'rejected',\\n"
-            "                            'continue': True,\\n"
-            "                        },\\n"
-            "                    )\\n"
-            "                )\\n"
-            "                escalation_attempted = True\\n"
-            "                continue\\n"
-            "\\n"
-            "            for index, tool_call in enumerate(tool_calls):\\n"
+            "            seen_ids.update(current_ids)\n"
+            "\n"
+            "            escalation_calls = [\n"
+            "                item for item in tool_calls\n"
+            "                if item.name == MODEL_ESCALATION_TOOL_NAME\n"
+            "            ]\n"
+            "            if escalation_calls:\n"
+            "                if self.escalation_session is None:\n"
+            "                    raise ToolExecutionError(\n"
+            "                        'Model escalation is unavailable without a task session.'\n"
+            "                    )\n"
+            "                if len(tool_calls) != 1:\n"
+            "                    raise ToolExecutionError(\n"
+            "                        'Escalation must be the only call in its response batch.'\n"
+            "                    )\n"
+            "                if escalation_attempted:\n"
+            "                    raise ToolExecutionError(\n"
+            "                        'Only one escalation request is allowed per execution loop.'\n"
+            "                    )\n"
+            "                escalation_call = escalation_calls[0]\n"
+            "                try:\n"
+            "                    escalation_request = ModelEscalationRequest.from_tool_call(\n"
+            "                        escalation_call\n"
+            "                    )\n"
+            "                    accepted = self.escalation_session.request_escalation(\n"
+            "                        escalation_request,\n"
+            "                        phase='execution',\n"
+            "                        task_id=self.task_id,\n"
+            "                    )\n"
+            "                except Exception as exc:\n"
+            "                    raise ToolExecutionError(\n"
+            "                        f'Invalid model escalation request: {type(exc).__name__}: {exc}'\n"
+            "                    ) from exc\n"
+            "                messages.append(\n"
+            "                    self._tool_message(\n"
+            "                        escalation_call,\n"
+            "                        {\n"
+            "                            'ok': bool(accepted),\n"
+            "                            'status': 'accepted' if accepted else 'rejected',\n"
+            "                            'continue': True,\n"
+            "                        },\n"
+            "                    )\n"
+            "                )\n"
+            "                escalation_attempted = True\n"
+            "                continue\n"
+            "\n"
+            "            for index, tool_call in enumerate(tool_calls):\n"
         )
         source = replace_once(
             source, anchor, replacement, "escalation dispatch insertion"
