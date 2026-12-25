@@ -1,0 +1,510 @@
+﻿FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+SHA256: f2b9b86965e879dd5b78ba08dfa26d4638de83274762f4f9a898d020494e77c6
+
+===== __init__: 88-178 =====
+    def __init__(
+
+        self,
+
+        llm_client: Any,
+
+        mcp_runtime: Any,
+
+        tool_retriever: Any,
+
+        task_understanding: Any,
+
+        dynamic_planner: Any,
+
+        task_verifier: Any = None,
+
+        *,
+
+        max_steps: int = 32,
+
+        max_replans: int = 2,
+
+        top_k: int = 8,
+
+        max_rounds_per_step: int = 6,
+
+        max_tool_calls_per_step: int = 12,
+
+        allow_project_edits: bool = False,
+
+        allow_destructive_actions: bool = False,
+
+        temperature: float | None = 0.1,
+
+        max_output_tokens: int | None = 1800,
+
+        execution_loop_factory: Callable[..., Any] | None = None,
+
+        task_state_store: TaskStateStore | None = None,
+
+    ):
+
+        if not callable(getattr(llm_client, "complete", None)):
+
+            raise ExecutionControllerError("llm_client.complete is required.")
+
+        if not callable(getattr(mcp_runtime, "list_tools", None)):
+
+            raise ExecutionControllerError("mcp_runtime.list_tools is required.")
+
+        if not callable(getattr(mcp_runtime, "get_tool", None)):
+
+            raise ExecutionControllerError("mcp_runtime.get_tool is required.")
+
+        if not callable(getattr(mcp_runtime, "call_tool", None)):
+
+            raise ExecutionControllerError("mcp_runtime.call_tool is required.")
+
+        if not callable(getattr(tool_retriever, "retrieve", None)):
+
+            raise ExecutionControllerError("tool_retriever.retrieve is required.")
+
+        if not callable(getattr(dynamic_planner, "plan", None)):
+
+            raise ExecutionControllerError("dynamic_planner.plan is required.")
+
+        if not callable(getattr(dynamic_planner, "replan", None)):
+
+            raise ExecutionControllerError("dynamic_planner.replan is required.")
+
+        if task_understanding is not None and not callable(
+
+            getattr(task_understanding, "understand", None)
+
+        ):
+
+            raise ExecutionControllerError(
+
+                "task_understanding.understand is required."
+
+            )
+
+        for name, value in (
+
+            ("max_steps", max_steps),
+
+            ("max_replans", max_replans),
+
+            ("top_k", top_k),
+
+            ("max_rounds_per_step", max_rounds_per_step),
+
+            ("max_tool_calls_per_step", max_tool_calls_per_step),
+
+        ):
+
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+
+                raise ExecutionControllerError(f"{name} must be a positive integer.")
+
+        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+
+            raise ExecutionControllerError("max_replans must be an integer.")
+
+        if max_replans < 0:
+
+            raise ExecutionControllerError("max_replans cannot be negative.")
+
+        if not isinstance(allow_project_edits, bool):
+
+            raise ExecutionControllerError("allow_project_edits must be bool.")
+
+        if not isinstance(allow_destructive_actions, bool):
+
+            raise ExecutionControllerError("allow_destructive_actions must be bool.")
+
+
+
+        self.llm_client = llm_client
+
+        self.mcp_runtime = mcp_runtime
+
+        self.tool_retriever = tool_retriever
+
+        self.task_understanding = task_understanding
+
+        self.dynamic_planner = dynamic_planner
+
+        self.task_verifier = task_verifier
+
+        self.max_steps = max_steps
+
+        self.max_replans = max_replans
+
+        self.top_k = top_k
+
+        self.max_rounds_per_step = max_rounds_per_step
+
+        self.max_tool_calls_per_step = max_tool_calls_per_step
+
+        self.allow_project_edits = allow_project_edits
+
+        self.allow_destructive_actions = allow_destructive_actions
+
+        self.temperature = temperature
+
+        self.max_output_tokens = max_output_tokens
+
+        self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+
+
+
+        if task_state_store is not None:
+
+            for method_name in (
+
+                "create",
+
+                "load",
+
+                "transition_task",
+
+                "transition_step",
+
+                "record_step_progress",
+
+                "apply_replan",
+
+            ):
+
+                if not callable(getattr(task_state_store, method_name, None)):
+
+                    raise ExecutionControllerError(
+
+                        f"task_state_store.{method_name} is required."
+
+                    )
+
+
+
+        self.task_state_store = task_state_store
+
+
+
+===== _make_loop: 217-234 =====
+    def _make_loop(self, retrieval, event_callback=None):
+
+        options = {
+
+            "llm_client": self.llm_client,
+
+            "mcp_runtime": self.mcp_runtime,
+
+            "retrieval": retrieval,
+
+            "max_rounds": self.max_rounds_per_step,
+
+            "max_tool_calls": self.max_tool_calls_per_step,
+
+            "temperature": self.temperature,
+
+            "max_output_tokens": self.max_output_tokens,
+
+            "allow_project_edits": self.allow_project_edits,
+
+            "allow_destructive_actions": self.allow_destructive_actions,
+
+        }
+
+
+
+        # Do not alter legacy factory calls when persistence is disabled.
+
+        if event_callback is not None:
+
+            options["event_callback"] = event_callback
+
+
+
+        return self.execution_loop_factory(**options)
+
+
+
+===== _resume_unlocked: 282-821 =====
+
+--- lines 641-657 ---
+                        event,
+
+                        expected_revision=state_revision,
+
+                    )
+
+                    state_revision = updated.revision
+
+
+
+                loop = self._make_loop(
+
+                    retrieval,
+
+                    event_callback=event_callback,
+
+                )
+
+
+
+                completed_context = [
+
+                    {
+
+                        "step_id": item["step_id"],
+
+                        "objective": item["objective"],
+
+                        "final_message": item["final_message"],
+
+                    }
+
+                    for item in reports
+
+
+
+===== run: 841-1315 =====
+
+--- lines 915-928 ---
+                ):
+
+                    raise ExecutionControllerError(
+
+                        "task_id is required when TaskStateStore is enabled."
+
+                    )
+
+
+
+            plan = await self.dynamic_planner.plan(definition)
+
+            if not isinstance(plan, ExecutionPlan):
+
+                raise ExecutionControllerError(
+
+                    "DynamicPlanner.plan did not return ExecutionPlan."
+
+                )
+
+            if plan.task_goal != definition.goal:
+
+                raise ExecutionControllerError("Initial plan goal does not match task.")
+
+            self._plan_dict(plan)
+
+
+
+
+
+--- lines 915-928 ---
+                ):
+
+                    raise ExecutionControllerError(
+
+                        "task_id is required when TaskStateStore is enabled."
+
+                    )
+
+
+
+            plan = await self.dynamic_planner.plan(definition)
+
+            if not isinstance(plan, ExecutionPlan):
+
+                raise ExecutionControllerError(
+
+                    "DynamicPlanner.plan did not return ExecutionPlan."
+
+                )
+
+            if plan.task_goal != definition.goal:
+
+                raise ExecutionControllerError("Initial plan goal does not match task.")
+
+            self._plan_dict(plan)
+
+
+
+
+
+--- lines 886-899 ---
+            elif isinstance(task, str) and task.strip():
+
+                if self.task_understanding is None:
+
+                    raise ExecutionControllerError(
+
+                        "A TaskUnderstanding instance is required for string tasks."
+
+                    )
+
+                definition = await self.task_understanding.understand(task)
+
+            else:
+
+                raise ExecutionControllerError(
+
+                    "task must be a non-empty string or TaskDefinition."
+
+                )
+
+
+
+            if not isinstance(definition, TaskDefinition):
+
+                raise ExecutionControllerError(
+
+                    "TaskUnderstanding did not return TaskDefinition."
+
+
+
+--- lines 1050-1066 ---
+                                event,
+
+                                expected_revision=state_revision,
+
+                            )
+
+                            state_revision = state.revision
+
+
+
+                    loop = self._make_loop(
+
+                        retrieval,
+
+                        event_callback=event_callback,
+
+                    )
+
+                    completed_context = [
+
+                        {
+
+                            "step_id": item["step_id"],
+
+                            "objective": item["objective"],
+
+                            "final_message": item["final_message"],
+
+                        }
+
+                        for item in reports
+
+                        if item["status"] == "completed"
+
+
+
+--- lines 1208-1226 ---
+                        item.step_id for item in plan.steps
+
+                        if item.step_id not in completed
+
+                    ],
+
+                }
+
+                try:
+
+                    new_plan = await self.dynamic_planner.replan(
+
+                        definition,
+
+                        plan,
+
+                        feedback,
+
+                        current_state=current_state,
+
+                    )
+
+                except Exception as exc:
+
+                    errors.append(
+
+                        f"Replanning failed: {type(exc).__name__}: {exc}"
+
+                    )
+
+                    return make_report(
+
+                        "blocked", "replanning_failed", definition, plan,
+
+                        reports, verification, replans, total_tool_calls,
+
+                        errors, warnings,
+
+
+
+--- lines 886-899 ---
+            elif isinstance(task, str) and task.strip():
+
+                if self.task_understanding is None:
+
+                    raise ExecutionControllerError(
+
+                        "A TaskUnderstanding instance is required for string tasks."
+
+                    )
+
+                definition = await self.task_understanding.understand(task)
+
+            else:
+
+                raise ExecutionControllerError(
+
+                    "task must be a non-empty string or TaskDefinition."
+
+                )
+
+
+
+            if not isinstance(definition, TaskDefinition):
+
+                raise ExecutionControllerError(
+
+                    "TaskUnderstanding did not return TaskDefinition."
+
+
+
+--- lines 1208-1226 ---
+                        item.step_id for item in plan.steps
+
+                        if item.step_id not in completed
+
+                    ],
+
+                }
+
+                try:
+
+                    new_plan = await self.dynamic_planner.replan(
+
+                        definition,
+
+                        plan,
+
+                        feedback,
+
+                        current_state=current_state,
+
+                    )
+
+                except Exception as exc:
+
+                    errors.append(
+
+                        f"Replanning failed: {type(exc).__name__}: {exc}"
+
+                    )
+
+                    return make_report(
+
+                        "blocked", "replanning_failed", definition, plan,
+
+                        reports, verification, replans, total_tool_calls,
+
+                        errors, warnings,
+
+
