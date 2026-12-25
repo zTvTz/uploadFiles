@@ -1,0 +1,75 @@
+﻿C2 TARGETED TESTS
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+System.Management.Automation.RemoteException
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: D:\AIProjects\Rigby2D-Agent
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 69 items
+
+tests\test_tool_execution_escalation.py ....                             [  5%]
+tests\test_tool_execution_loop.py ...................                    [ 33%]
+tests\test_model_escalation_flow.py .....                                [ 40%]
+tests\test_model_escalation_session.py .............                     [ 59%]
+tests\test_model_escalation.py ............................              [100%]
+
+============================= 69 passed in 1.87s ==============================
+EXIT CODE: 0
+
+==============================================================================
+FULL TEST SUITE
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+System.Management.Automation.RemoteException
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: D:\AIProjects\Rigby2D-Agent
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 452 items
+
+tests\test_cloudflare_provider.py .....                                  [  1%]
+tests\test_dynamic_planner.py ..............................             [  7%]
+tests\test_execution_controller.py ........................              [ 13%]
+tests\test_expert_prompt_builder.py ..........                           [ 15%]
+tests\test_llama_cpp_provider.py ..................                      [ 19%]
+tests\test_llm_client.py ..........                                      [ 21%]
+tests\test_local_model_provider.py ........................              [ 26%]
+tests\test_local_tool_calling_integration.py .                           [ 26%]
+tests\test_mcp_annotations.py ..                                         [ 27%]
+tests\test_model_escalation.py ............................              [ 33%]
+tests\test_model_escalation_flow.py .....                                [ 34%]
+tests\test_model_escalation_session.py .............                     [ 37%]
+tests\test_model_router.py ...................                           [ 41%]
+tests\test_model_runtime_config.py ..................................... [ 50%]
+.....                                                                    [ 51%]
+tests\test_model_tier_coordinator.py ................................... [ 58%]
+..............                                                           [ 61%]
+tests\test_model_tier_integration.py ..                                  [ 62%]
+tests\test_openai_compatible.py .........                                [ 64%]
+tests\test_recovery_manager.py ..........                                [ 66%]
+tests\test_task_state.py ............................................... [ 76%]
+................                                                         [ 80%]
+tests\test_task_understanding.py ...........................             [ 86%]
+tests\test_task_verifier.py ........                                     [ 88%]
+tests\test_tool_execution_escalation.py ....                             [ 89%]
+tests\test_tool_execution_loop.py ...................                    [ 93%]
+tests\test_tool_validator.py ...............                             [ 96%]
+tests\test_v242_persistence.py .....                                     [ 97%]
+tests\test_v243b_deserialization.py ..........                           [100%]
+
+============================= 452 passed in 9.34s =============================
+EXIT CODE: 0
+
+==============================================================================
+SOURCE HASHES
+src\rigby2d_agent\tool_execution_loop.py : 78D9F5BF1A4EDEAC8C9CC364AB674C12F769E085358C9D428CCBB46C58DE20E9
+tests\test_tool_execution_escalation.py : 1C5811F50512C9F98286C336F382DED22DCF75E91A03AD24BD7F8F93DB8A44A2
+
+FINAL RESULT: PASSED
