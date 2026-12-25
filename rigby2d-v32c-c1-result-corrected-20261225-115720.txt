@@ -1,0 +1,41 @@
+BASELINE src/rigby2d_agent/task_understanding.py 8298e332772f481d5e72391ceeea06fd2bd4383b5338e64cc97acb51bf61833a
+BASELINE src/rigby2d_agent/dynamic_planner.py 5dee4cbcaa82d0285a55fddd15b05482f5845479ecf2756d8d2d4b453219e446
+BASELINE src/rigby2d_agent/model_escalation.py 59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+AST PASS src/rigby2d_agent/model_escalation_flow.py SHA256=f7b9ec27269ea037462ed56291361980b4efc0840ba6b478b96f8641ab2e334d
+AST PASS tests/test_model_escalation_flow.py SHA256=e3503e86fcb817f766a0cc4c5fe52ab2c2ee1ec3118cf6255ca5c28091af3241
+AST PASS src/rigby2d_agent/task_understanding.py SHA256=c87ae2610f9179812573863b9c5ea1985d0fedea7da05847b6923024624ffb57
+AST PASS src/rigby2d_agent/dynamic_planner.py SHA256=66e95950a19a7b8f4f740326e542d30ca228344ddba524768dabdaaab4e9706b
+TARGETED TESTS
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..............................................................           [100%]
+62 passed in 0.26s
+
+FULL TEST SUITE
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.................................................................. [ 14%]
+........................................................................ [ 30%]
+........................................................................ [ 46%]
+........................................................................ [ 62%]
+........................................................................ [ 79%]
+........................................................................ [ 95%]
+......................                                                   [100%]
+448 passed, 6 subtests passed in 11.36s
+
+GIT DIFF CHECK
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+RESULT: SUCCESS
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v32c-c1-20261225-115720
+No staging, commit, reset, or cleanup performed.

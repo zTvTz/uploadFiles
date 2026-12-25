@@ -1,0 +1,13 @@
+BASELINE src/rigby2d_agent/task_understanding.py 8298e332772f481d5e72391ceeea06fd2bd4383b5338e64cc97acb51bf61833a
+BASELINE src/rigby2d_agent/dynamic_planner.py 5dee4cbcaa82d0285a55fddd15b05482f5845479ecf2756d8d2d4b453219e446
+BASELINE src/rigby2d_agent/model_escalation.py 59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+RESULT: FAILURE; rolling back this patch.
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v32c-c1-patch-20261225-115600.py", line 418, in main
+    planner = replace_once(
+              ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v32c-c1-patch-20261225-115600.py", line 37, in replace_once
+    raise RuntimeError(f"{label}: expected exactly one match, got {count}")
+RuntimeError: DynamicPlanner replan signature: expected exactly one match, got 0
+
+ROLLBACK: completed for this patch.
