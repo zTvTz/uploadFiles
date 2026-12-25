@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import ast
 import hashlib
 import subprocess
@@ -582,7 +582,7 @@ try:
     log("AST: PASS")
 
     env = dict(__import__("os").environ)
-    env["PYTHONPATH"] = str(root / "src") + os_pathsep() + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(root / "src") + __import__("os").pathsep + env.get("PYTHONPATH", "")
 
     commands = [
         [sys.executable, "-m", "pytest", "-q",
