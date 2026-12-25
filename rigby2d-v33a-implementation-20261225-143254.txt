@@ -1,0 +1,15 @@
+CREATED: src\rigby2d_agent\model_escalation_handoff.py
+SHA256: 2eaf18d89888c25fbcc365440f51b99155530078159d2fa6b0ada7a12cc7ab04
+CREATED: tests\test_model_escalation_handoff.py
+SHA256: 63a81e14f56b69de3f4f1b8c6be51b30bdc101c8d9a7288a42615751f731102b
+AST: PASS
+
+RESULT: FAILED; rolling back newly created files.
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v33a-implementation-20261225-143254.py", line 585, in <module>
+    env["PYTHONPATH"] = str(root / "src") + os_pathsep() + env.get("PYTHONPATH", "")
+                                            ^^^^^^^^^^
+NameError: name 'os_pathsep' is not defined
+
+ROLLED_BACK: D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_handoff.py
+ROLLED_BACK: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_handoff.py
