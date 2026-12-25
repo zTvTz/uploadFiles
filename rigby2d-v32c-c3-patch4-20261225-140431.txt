@@ -1,0 +1,54 @@
+=== V32C-C3 PATCH 3 ===
+TIME=2026-12-25T14:04:31.659987+08:00
+BASELINE src\rigby2d_agent\execution_controller.py=f2b9b86965e879dd5b78ba08dfa26d4638de83274762f4f9a898d020494e77c6
+BASELINE tests\test_execution_controller.py=6fffd8fffab809fb41a19aac817b2ea88fe06e01b2f6d1f30c426da0e171f61a
+INSERT run loop kwargs at source line 1071
+INSERT run session creation at source line 897
+INSERT _resume_unlocked loop kwargs at source line 662
+INSERT resume session creation at source line 519
+DEPENDENCY_OK model_escalation_flow.py SHA256=f7b9ec27269ea037462ed56291361980b4efc0840ba6b478b96f8641ab2e334d
+DEPENDENCY_OK model_escalation_session.py SHA256=5eadbf9040524f6d12855845c34a504f950daee1706c2e0e6b3d39ccdfa72530
+DEPENDENCY_OK tool_execution_loop.py SHA256=78d9f5bf1a4edeac8c9cc364ab674c12f769e085358c9d428ccbb46c58de20e9
+DEPENDENCY_OK task_understanding.py SHA256=c87ae2610f9179812573863b9c5ea1985d0fedea7da05847b6923024624ffb57
+DEPENDENCY_OK dynamic_planner.py SHA256=66e95950a19a7b8f4f740326e542d30ca228344ddba524768dabdaaab4e9706b
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v32c-c3-controller-20261225-140431
+CONTROLLER_SHA256=7111c5d04a4e010bc8507c9cab4e0eaff2e455c8addce82defa7a9f8bc25beae
+NEW_TEST_SHA256=edf8de69b9ca90d56137f188070a88ef0155ff09b3b51bae0cae05e48b4dd3f8
+
+=== TARGETED TESTS ===
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.....................................                                    [100%]
+37 passed in 4.96s
+EXIT_CODE=0
+
+=== FULL TEST SUITE ===
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.......................................................................................................................................... [ 30%]
+........................................................................ [ 46%]
+........................................................................ [ 61%]
+........................................................................ [ 77%]
+........................................................................ [ 93%]
+..............................                                           [100%]
+456 passed, 6 subtests passed in 9.37s
+EXIT_CODE=0
+
+=== GIT DIFF CHECK ===
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+EXIT_CODE=0
+IMPLEMENTATION_STATUS=SUCCESS
+GIT_STAGING=NOT_PERFORMED
+GIT_COMMIT=NOT_PERFORMED
+GIT_RESET=NOT_PERFORMED
