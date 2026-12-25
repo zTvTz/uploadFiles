@@ -738,6 +738,10 @@ def main() -> int:
     )
 
     complete_body = complete_body.replace("self._emit(", "emit(")
+    complete_body = complete_body.replace(
+        "def emit(event: ModelTierEvent) -> None:\n            emit(event, observer=_event_observer)",
+        "def emit(event: ModelTierEvent) -> None:\n            self._emit(event, observer=_event_observer)",
+    )
     normalized = complete_prefix + complete_body
 
     # Ensure our internal observer call was not accidentally rewritten.
