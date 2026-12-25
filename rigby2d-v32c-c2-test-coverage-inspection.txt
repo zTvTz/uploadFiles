@@ -1,0 +1,195 @@
+C2 TEST COVERAGE INSPECTION
+PROJECT: D:\AIProjects\Rigby2D-Agent
+PYTHON: 3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]
+
+==============================================================================
+FILE: tests\test_tool_execution_loop.py
+SIZE: 13457
+SHA256: b63e7e2a19f03cf181f4f36c5096dbfdecc14a6ef39b7c81298e8a7d2716d89c
+IMPORT L1: import pytest
+IMPORT L3: from rigby2d_agent.llm_client import (
+    LLMMessage,
+    LLMResponse,
+    ToolCall,
+)
+IMPORT L8: from rigby2d_agent.tool_execution_loop import (
+    ToolExecutionError,
+    ToolExecutionLoop,
+)
+FUNCTION L20: retrieval
+FUNCTION L40: call
+FUNCTION L81: assistant_tool
+FUNCTION L92: assistant_final
+FUNCTION L100: test_multi_round_tool_execution_and_final_answer
+FUNCTION L133: test_invalid_arguments_are_returned_to_model
+FUNCTION L162: test_mcp_failure_is_reported_and_same_call_is_blocked
+FUNCTION L188: test_changed_arguments_can_be_retried
+FUNCTION L205: test_max_rounds_stops_execution
+FUNCTION L227: test_max_tool_calls_stops_remaining_calls
+FUNCTION L259: test_duplicate_tool_call_ids_are_rejected
+FUNCTION L277: test_unlisted_tool_is_never_executed
+FUNCTION L298: test_write_tool_is_blocked_by_default
+FUNCTION L311: test_write_tool_runs_when_project_edits_are_enabled
+FUNCTION L322: test_destructive_tool_requires_both_permissions
+FUNCTION L333: test_destructive_tool_runs_only_when_both_permissions_enabled
+FUNCTION L347: test_missing_annotations_are_denied
+FUNCTION L359: test_final_answer_without_tool_calls
+FUNCTION L373: test_length_finish_reason_is_incomplete
+FUNCTION L392: test_invalid_limits_are_rejected
+FUNCTION L414: test_started_event_failure_prevents_mcp_execution
+FUNCTION L439: test_mcp_failure_emits_failed_event
+FUNCTION L467: test_succeeded_event_failure_is_not_misreported_as_tool_failure
+--- escalation-related source lines ---
+==============================================================================
+FILE: tests\test_model_escalation_flow.py
+SIZE: 4763
+SHA256: e3503e86fcb817f766a0cc4c5fe52ab2c2ee1ec3118cf6255ca5c28091af3241
+IMPORT L1: import asyncio
+IMPORT L2: import json
+IMPORT L4: import pytest
+IMPORT L6: from rigby2d_agent.llm_client import (
+    LLMMessage, LLMRequest, LLMResponse, ToolCall
+)
+IMPORT L9: from rigby2d_agent.model_escalation import MODEL_ESCALATION_TOOL_NAME
+IMPORT L10: from rigby2d_agent.model_escalation_flow import (
+    ModelEscalationProtocolError,
+    complete_with_model_escalation,
+)
+FUNCTION L16: escalation_call
+FUNCTION L59: response
+FUNCTION L69: request
+FUNCTION L80: test_without_session_preserves_original_client_path
+FUNCTION L93: test_accepted_escalation_preserves_context_and_continues
+FUNCTION L115: test_rejected_escalation_continues_without_reoffering_control
+FUNCTION L129: test_mixed_tool_call_batch_is_rejected_before_escalation
+FUNCTION L149: test_non_escalation_tool_call_is_rejected
+==============================================================================
+FILE: tests\test_model_escalation_session.py
+SIZE: 10137
+SHA256: 1f551a7cae34c583ba76b59eb4b02405ef1125cc8b0475ea0c9abe00d7e22538
+IMPORT L1: import asyncio
+IMPORT L2: import json
+IMPORT L4: import pytest
+IMPORT L6: from rigby2d_agent.llm_client import LLMMessage, LLMRequest, LLMResponse
+IMPORT L7: from rigby2d_agent.model_escalation import (
+    ModelEscalationRequest,
+    JsonlModelEscalationAuditSink,
+)
+IMPORT L11: from rigby2d_agent.model_router import ModelEndpoint, ModelRouter
+IMPORT L12: from rigby2d_agent.model_tier_coordinator import (
+    ModelTier,
+    ModelTierCoordinator,
+    ModelTierEndpoint,
+    ModelUsagePolicy,
+)
+FUNCTION L41: make_request
+FUNCTION L47: make_escalation_request
+FUNCTION L57: make_local
+FUNCTION L67: make_cloud
+FUNCTION L83: make_coordinator
+FUNCTION L92: test_session_starts_local_and_continues_on_cloud_after_acceptance
+FUNCTION L131: test_escalation_before_successful_local_response_is_rejected
+FUNCTION L145: test_local_only_session_never_escalates
+FUNCTION L165: test_cloud_only_session_rejects_semantic_escalation
+FUNCTION L184: test_technical_fallback_marks_session_as_already_on_cloud
+FUNCTION L201: test_disabled_cloud_rejects_escalation
+FUNCTION L217: test_session_accepts_only_one_escalation
+FUNCTION L239: test_session_policy_is_snapshotted_at_creation
+FUNCTION L259: test_concurrent_sessions_have_independent_escalation_state
+FUNCTION L283: test_escalation_audit_sink_failure_does_not_change_session
+FUNCTION L305: test_async_escalation_callback_is_rejected
+FUNCTION L316: test_escalation_audit_contains_no_prompt_or_context
+FUNCTION L343: test_cancelled_local_request_cannot_be_escalated
+
+==============================================================================
+PYTEST COLLECTION: escalation-related tests
+EXIT CODE: 0
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+tests/test_model_escalation.py::test_valid_escalation_request_parses_and_normalizes
+tests/test_model_escalation.py::test_escalation_request_is_immutable
+tests/test_model_escalation.py::test_wrong_tool_name_is_rejected
+tests/test_model_escalation.py::test_missing_argument_is_rejected
+tests/test_model_escalation.py::test_unknown_argument_is_rejected
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[reason-]
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[reason-  ]
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[unresolved_problem-]
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[remaining_objective-]
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[context_summary-]
+tests/test_model_escalation.py::test_invalid_argument_values_are_rejected[attempted_approaches-not-an-array]
+tests/test_model_escalation.py::test_reason_length_limit_is_enforced
+tests/test_model_escalation.py::test_attempted_approach_count_limit_is_enforced
+tests/test_model_escalation.py::test_attempted_approach_item_length_limit_is_enforced
+tests/test_model_escalation.py::test_non_string_approach_is_rejected
+tests/test_model_escalation.py::test_tool_spec_is_strict_and_has_no_extra_properties
+tests/test_model_escalation.py::test_tool_spec_returns_independent_schema_objects
+tests/test_model_escalation.py::test_event_serialization_is_allowlisted
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs0]
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs1]
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs2]
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs3]
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs4]
+tests/test_model_escalation.py::test_invalid_event_values_are_rejected[kwargs5]
+tests/test_model_escalation.py::test_audit_sink_appends_jsonl_records
+tests/test_model_escalation.py::test_audit_sink_rejects_wrong_event_type
+tests/test_model_escalation.py::test_audit_sink_does_not_create_missing_parent
+tests/test_model_escalation.py::test_audit_sink_serializes_concurrent_appends
+tests/test_model_escalation_flow.py::test_without_session_preserves_original_client_path
+tests/test_model_escalation_flow.py::test_accepted_escalation_preserves_context_and_continues
+tests/test_model_escalation_flow.py::test_rejected_escalation_continues_without_reoffering_control
+tests/test_model_escalation_flow.py::test_mixed_tool_call_batch_is_rejected_before_escalation
+tests/test_model_escalation_flow.py::test_non_escalation_tool_call_is_rejected
+tests/test_model_escalation_session.py::test_session_starts_local_and_continues_on_cloud_after_acceptance
+tests/test_model_escalation_session.py::test_escalation_before_successful_local_response_is_rejected
+tests/test_model_escalation_session.py::test_local_only_session_never_escalates
+tests/test_model_escalation_session.py::test_cloud_only_session_rejects_semantic_escalation
+tests/test_model_escalation_session.py::test_technical_fallback_marks_session_as_already_on_cloud
+tests/test_model_escalation_session.py::test_disabled_cloud_rejects_escalation
+tests/test_model_escalation_session.py::test_session_accepts_only_one_escalation
+tests/test_model_escalation_session.py::test_session_policy_is_snapshotted_at_creation
+tests/test_model_escalation_session.py::test_concurrent_sessions_have_independent_escalation_state
+tests/test_model_escalation_session.py::test_escalation_audit_sink_failure_does_not_change_session
+tests/test_model_escalation_session.py::test_async_escalation_callback_is_rejected
+tests/test_model_escalation_session.py::test_escalation_audit_contains_no_prompt_or_context
+tests/test_model_escalation_session.py::test_cancelled_local_request_cannot_be_escalated
+tests/test_task_understanding.py::test_modify_operation_escalates_risk_to_medium
+tests/test_task_understanding.py::test_delete_operation_escalates_risk_to_high
+tests/test_tool_execution_escalation.py::test_accepted_escalation_continues_without_counting_as_mcp
+tests/test_tool_execution_escalation.py::test_rejected_escalation_does_not_offer_control_again
+tests/test_tool_execution_escalation.py::test_mixed_escalation_and_mcp_batch_is_rejected_before_side_effects
+tests/test_tool_execution_escalation.py::test_normal_mcp_execution_still_works_with_session
+
+52/452 tests collected (400 deselected) in 1.74s
+
+
+==============================================================================
+PYTEST COLLECTION: tool execution loop tests
+EXIT CODE: 0
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+tests/test_tool_execution_loop.py::test_multi_round_tool_execution_and_final_answer
+tests/test_tool_execution_loop.py::test_invalid_arguments_are_returned_to_model
+tests/test_tool_execution_loop.py::test_mcp_failure_is_reported_and_same_call_is_blocked
+tests/test_tool_execution_loop.py::test_changed_arguments_can_be_retried
+tests/test_tool_execution_loop.py::test_max_rounds_stops_execution
+tests/test_tool_execution_loop.py::test_max_tool_calls_stops_remaining_calls
+tests/test_tool_execution_loop.py::test_duplicate_tool_call_ids_are_rejected
+tests/test_tool_execution_loop.py::test_unlisted_tool_is_never_executed
+tests/test_tool_execution_loop.py::test_write_tool_is_blocked_by_default
+tests/test_tool_execution_loop.py::test_write_tool_runs_when_project_edits_are_enabled
+tests/test_tool_execution_loop.py::test_destructive_tool_requires_both_permissions
+tests/test_tool_execution_loop.py::test_destructive_tool_runs_only_when_both_permissions_enabled
+tests/test_tool_execution_loop.py::test_missing_annotations_are_denied
+tests/test_tool_execution_loop.py::test_final_answer_without_tool_calls
+tests/test_tool_execution_loop.py::test_length_finish_reason_is_incomplete
+tests/test_tool_execution_loop.py::test_invalid_limits_are_rejected
+tests/test_tool_execution_loop.py::test_started_event_failure_prevents_mcp_execution
+tests/test_tool_execution_loop.py::test_mcp_failure_emits_failed_event
+tests/test_tool_execution_loop.py::test_succeeded_event_failure_is_not_misreported_as_tool_failure
+
+19 tests collected in 1.53s
+
