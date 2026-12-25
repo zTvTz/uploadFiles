@@ -1,0 +1,11 @@
+SOURCE SHA256: 4aa52c192a6f38d4cb3d582bf23372849a7cbf47d26edb4b8ca8e339b69133cc
+RESULT: FAILURE; rolling back this patch.
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v32c-c2-patch-20261225-120513.py", line 78, in main
+    source = replace_once(
+             ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v32c-c2-patch-20261225-120513.py", line 26, in replace_once
+    raise RuntimeError(f"{label}: expected 1 match, got {count}")
+RuntimeError: constructor signature: expected 1 match, got 0
+
+ROLLBACK: completed for this patch.
