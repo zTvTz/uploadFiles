@@ -1,0 +1,3423 @@
+RIGBY2D V3.2-C INTEGRATION READ-ONLY INSPECTION
+Project: D:\AIProjects\Rigby2D-Agent
+Report: D:\杂物\uploadFiles\rigby2d-v32c-integration-inspection-20261225-113749.txt
+No project files will be modified.
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/llm_client.py
+SHA256: 978e6cc2b26df8290c13bf1ade706b2bd38e5a0e3ab37da5322408425e7dd0e4
+SIZE: 4464 bytes
+LINES: 135
+
+--- MODULE IMPORTS ---
+    3: from collections.abc import Mapping
+    4: from dataclasses import dataclass
+    5: from typing import Any, Literal, Protocol, runtime_checkable
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ToolCall lines 12-27
+ClassDef: LLMMessage lines 31-62
+ClassDef: ToolSpec lines 66-78
+ClassDef: LLMRequest lines 82-107
+ClassDef: LLMResponse lines 111-126
+ClassDef: LLMClient lines 130-135
+
+--- LLM DATACLASS / PROTOCOL DEFINITIONS ---
+   31: class LLMMessage:
+   32:     """A normalized conversation message."""
+   33: 
+   34:     role: MessageRole
+   35:     content: str | None = None
+   36:     tool_calls: tuple[ToolCall, ...] = ()
+   37:     tool_call_id: str | None = None
+   38:     name: str | None = None
+   39: 
+   40:     def __post_init__(self) -> None:
+   41:         allowed_roles = {"system", "user", "assistant", "tool"}
+   42: 
+   43:         if self.role not in allowed_roles:
+   44:             raise ValueError(f"Unsupported message role: {self.role}")
+   45: 
+   46:         if self.content is not None and not isinstance(self.content, str):
+   47:             raise TypeError("Message content must be a string or None.")
+   48: 
+   49:         if self.role != "assistant" and self.tool_calls:
+   50:             raise ValueError("Only assistant messages may contain tool calls.")
+   51: 
+   52:         if self.role == "tool":
+   53:             if not self.tool_call_id or not self.tool_call_id.strip():
+   54:                 raise ValueError("Tool messages require a tool_call_id.")
+   55:         elif self.tool_call_id is not None:
+   56:             raise ValueError("tool_call_id is only valid for tool messages.")
+   57: 
+   58:         if self.role == "assistant":
+   59:             if self.content is None and not self.tool_calls:
+   60:                 raise ValueError(
+   61:                     "Assistant messages require content or tool calls."
+   62:                 )
+
+   82: class LLMRequest:
+   83:     """A normalized request sent to an LLM client."""
+   84: 
+   85:     messages: tuple[LLMMessage, ...]
+   86:     tools: tuple[ToolSpec, ...] = ()
+   87:     temperature: float | None = None
+   88:     max_output_tokens: int | None = None
+   89: 
+   90:     def __post_init__(self) -> None:
+   91:         if not self.messages:
+   92:             raise ValueError("LLM request must contain at least one message.")
+   93: 
+   94:         if not all(isinstance(item, LLMMessage) for item in self.messages):
+   95:             raise TypeError("All messages must be LLMMessage instances.")
+   96: 
+   97:         if not all(isinstance(item, ToolSpec) for item in self.tools):
+   98:             raise TypeError("All tools must be ToolSpec instances.")
+   99: 
+  100:         tool_names = [tool.name for tool in self.tools]
+  101: 
+  102:         if len(tool_names) != len(set(tool_names)):
+  103:             raise ValueError("Tool names in a request must be unique.")
+  104: 
+  105:         if self.max_output_tokens is not None:
+  106:             if self.max_output_tokens <= 0:
+  107:                 raise ValueError("max_output_tokens must be positive.")
+
+  111: class LLMResponse:
+  112:     """A normalized response returned by an LLM client."""
+  113: 
+  114:     message: LLMMessage
+  115:     finish_reason: str | None = None
+  116:     usage: Mapping[str, Any] | None = None
+  117: 
+  118:     def __post_init__(self) -> None:
+  119:         if not isinstance(self.message, LLMMessage):
+  120:             raise TypeError("Response message must be an LLMMessage.")
+  121: 
+  122:         if self.message.role != "assistant":
+  123:             raise ValueError("LLM response message must have assistant role.")
+  124: 
+  125:         if self.usage is not None and not isinstance(self.usage, Mapping):
+  126:             raise TypeError("Response usage must be a mapping or None.")
+
+  130: class LLMClient(Protocol):
+  131:     """Async interface implemented by model-provider clients."""
+  132: 
+  133:     async def complete(self, request: LLMRequest) -> LLMResponse:
+  134:         """Generate one response for the supplied conversation."""
+  135:         ...
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/model_escalation.py
+SHA256: 59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+SIZE: 10685 bytes
+LINES: 349
+
+--- MODULE IMPORTS ---
+    1: from __future__ import annotations
+    3: import json
+    4: import re
+    5: import threading
+    6: import uuid
+    7: from dataclasses import dataclass, field
+    8: from datetime import datetime, timedelta, timezone
+    9: from pathlib import Path
+   10: from typing import Any, Mapping
+   12: from rigby2d_agent.llm_client import ToolCall, ToolSpec
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ModelEscalationError lines 41-42
+ClassDef: ModelEscalationValidationError lines 45-46
+FunctionDef: _validated_text lines 49-67
+ClassDef: ModelEscalationRequest lines 71-175
+FunctionDef: model_escalation_tool_spec lines 178-229
+FunctionDef: _utc_timestamp lines 232-237
+ClassDef: ModelEscalationEvent lines 241-311
+ClassDef: JsonlModelEscalationAuditSink lines 314-349
+====================================================================================================
+SOURCE: src/rigby2d_agent/model_escalation_session.py
+SHA256: 5eadbf9040524f6d12855845c34a504f950daee1706c2e0e6b3d39ccdfa72530
+SIZE: 5948 bytes
+LINES: 176
+
+--- MODULE IMPORTS ---
+    1: from __future__ import annotations
+    3: import asyncio
+    4: import inspect
+    5: import threading
+    6: import uuid
+    7: from typing import Callable
+    9: from rigby2d_agent.model_escalation import (
+   10:     ModelEscalationEvent,
+   11:     ModelEscalationRequest,
+   12: )
+   13: from rigby2d_agent.model_tier_coordinator import (
+   14:     ModelTier,
+   15:     ModelTierCoordinator,
+   16:     ModelUsagePolicy,
+   17: )
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ModelEscalationSession lines 20-176
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS ModelEscalationSession lines 20-176
+   28:     def __init__(
+   29:         self,
+   30:         coordinator: ModelTierCoordinator,
+   31:         *,
+   32:         policy_snapshot: ModelUsagePolicy,
+   33:         event_callback: Callable[[ModelEscalationEvent], None] | None = None,
+   34:     ) -> None:
+   35:         if not isinstance(coordinator, ModelTierCoordinator):
+   36:             raise TypeError("coordinator must be a ModelTierCoordinator.")
+   37: 
+   38:         if not isinstance(policy_snapshot, ModelUsagePolicy):
+   39:             raise TypeError("policy_snapshot must be a ModelUsagePolicy.")
+   40: 
+   41:         if event_callback is not None and not callable(event_callback):
+   42:             raise TypeError("event_callback must be callable or None.")
+   43: 
+   44:         if event_callback is not None and (
+   45:             inspect.iscoroutinefunction(event_callback)
+   46:             or inspect.iscoroutinefunction(
+   47:                 getattr(event_callback, "__call__", None)
+   48:             )
+   49:         ):
+   50:             raise TypeError("event_callback must be synchronous.")
+   51: 
+   52:         self._coordinator = coordinator
+   53:         self._policy_snapshot = policy_snapshot
+   54:         self._event_callback = event_callback
+   55:         self._state_lock = threading.RLock()
+   56:         self._request_lock = asyncio.Lock()
+   57:         self._last_successful_tier: ModelTier | None = None
+   58:         self._escalated = False
+
+   69:     def _emit(self, event: ModelEscalationEvent) -> None:
+   70:         callback = self._event_callback
+   71:         if callback is None:
+   72:             return
+   73: 
+   74:         try:
+   75:             result = callback(event)
+   76:             if inspect.isawaitable(result):
+   77:                 close = getattr(result, "close", None)
+   78:                 if callable(close):
+   79:                     close()
+   80:                 raise TypeError(
+   81:                     "event_callback must be synchronous and return None."
+   82:                 )
+   83:         except Exception:
+   84:             # Audit failures must never alter model execution.
+   85:             return
+
+   87:     async def complete(self, request):
+   88:         """Complete one request using this session's policy snapshot."""
+   89:         async with self._request_lock:
+   90:             with self._state_lock:
+   91:                 self._last_successful_tier = None
+   92:                 escalated = self._escalated
+   93: 
+   94:             def observe_tier(event) -> None:
+   95:                 with self._state_lock:
+   96:                     if event.outcome == "success":
+   97:                         self._last_successful_tier = event.tier
+   98:                     else:
+   99:                         self._last_successful_tier = None
+  100: 
+  101:             return await self._coordinator._complete_session_request(
+  102:                 request,
+  103:                 policy_snapshot=self._policy_snapshot,
+  104:                 escalated=escalated,
+  105:                 event_observer=observe_tier,
+  106:             )
+
+  108:     def request_escalation(
+  109:         self,
+  110:         request: ModelEscalationRequest,
+  111:         *,
+  112:         phase: str,
+  113:         task_id: str | None = None,
+  114:         request_id: str | None = None,
+  115:     ) -> bool:
+  116:         """Accept at most one local-to-cloud semantic escalation.
+  117: 
+  118:         Returns True only when the next request in this session will
+  119:         continue on the cloud tier.
+  120:         """
+  121:         if not isinstance(request, ModelEscalationRequest):
+  122:             raise TypeError(
+  123:                 "request must be a ModelEscalationRequest."
+  124:             )
+  125: 
+  126:         event_id = request_id if request_id is not None else uuid.uuid4().hex
+  127: 
+  128:         # Construct first so phase, request_id and task_id are validated
+  129:         # before any state transition occurs.
+  130:         self._emit(
+  131:             ModelEscalationEvent(
+  132:                 request_id=event_id,
+  133:                 task_id=task_id,
+  134:                 phase=phase,
+  135:                 outcome="requested",
+  136:                 reason_code="model_requested_escalation",
+  137:             )
+  138:         )
+  139: 
+  140:         with self._state_lock:
+  141:             rejection_code = None
+  142: 
+  143:             if self._escalated:
+  144:                 rejection_code = "already_escalated"
+  145:             elif self._policy_snapshot is ModelUsagePolicy.LOCAL_ONLY:
+  146:                 rejection_code = "local_only_policy"
+  147:             elif self._policy_snapshot is ModelUsagePolicy.CLOUD_ONLY:
+  148:                 rejection_code = "cloud_only_policy"
+  149:             elif self._last_successful_tier is ModelTier.CLOUD:
+  150:                 rejection_code = "already_on_cloud"
+  151:             elif self._last_successful_tier is not ModelTier.LOCAL:
+  152:                 rejection_code = "no_successful_local_response"
+  153:             else:
+  154:                 endpoint = self._coordinator.cloud_endpoint
+  155:                 if endpoint is None or not endpoint.enabled:
+  156:                     rejection_code = "cloud_unavailable"
+  157: 
+  158:             accepted = rejection_code is None
+  159:             if accepted:
+  160:                 self._escalated = True
+  161: 
+  162:         self._emit(
+  163:             ModelEscalationEvent(
+  164:                 request_id=event_id,
+  165:                 task_id=task_id,
+  166:                 phase=phase,
+  167:                 outcome="accepted" if accepted else "rejected",
+  168:                 reason_code=(
+  169:                     "local_capability_insufficient"
+  170:                     if accepted
+  171:                     else rejection_code
+  172:                 ),
+  173:             )
+  174:         )
+  175: 
+  176:         return accepted
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/model_tier_coordinator.py
+SHA256: 650b1bf07a001cda9f543ef146b598f61c7abb51a48b90597357974501480d5a
+SIZE: 19995 bytes
+LINES: 569
+
+--- MODULE IMPORTS ---
+    3: from __future__ import annotations
+    4: import inspect
+    5: import threading
+    6: import uuid
+    7: from datetime import datetime, timedelta, timezone
+    9: from dataclasses import dataclass, field
+   10: from enum import Enum
+   11: from typing import Callable
+   13: from rigby2d_agent.llm_client import LLMClient, LLMRequest, LLMResponse
+   14: from rigby2d_agent.model_router import (
+   15:     ModelProviderError,
+   16:     ModelRouter,
+   17: )
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ModelTier lines 20-24
+ClassDef: ModelUsagePolicy lines 27-32
+ClassDef: ModelTierError lines 35-36
+ClassDef: ModelTierConfigurationError lines 39-40
+ClassDef: ModelTierUnavailableError lines 43-53
+ClassDef: ModelTierEndpoint lines 57-102
+FunctionDef: _utc_timestamp lines 105-107
+ClassDef: ModelTierEvent lines 111-185
+ClassDef: ModelTierCoordinator lines 191-569
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS ModelTierCoordinator lines 191-569
+  201:     def __init__(
+  202:         self,
+  203:         local: ModelTierEndpoint | None = None,
+  204:         cloud: ModelTierEndpoint | None = None,
+  205:         *,
+  206:         event_callback: EventCallback | None = None,
+  207:         usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO,
+  208:     ):
+  209:         if local is not None:
+  210:             if not isinstance(local, ModelTierEndpoint):
+  211:                 raise TypeError("local must be a ModelTierEndpoint or None.")
+  212:             if local.tier is not ModelTier.LOCAL:
+  213:                 raise ValueError("local endpoint must have tier LOCAL.")
+  214: 
+  215:         if cloud is not None:
+  216:             if not isinstance(cloud, ModelTierEndpoint):
+  217:                 raise TypeError("cloud must be a ModelTierEndpoint or None.")
+  218:             if cloud.tier is not ModelTier.CLOUD:
+  219:                 raise ValueError("cloud endpoint must have tier CLOUD.")
+  220: 
+  221:         if event_callback is not None and not callable(event_callback):
+  222:             raise TypeError("event_callback must be callable or None.")
+  223: 
+  224:         if event_callback is not None and (
+  225:             inspect.iscoroutinefunction(event_callback)
+  226:             or inspect.iscoroutinefunction(
+  227:                 getattr(event_callback, "__call__", None)
+  228:             )
+  229:         ):
+  230:             raise TypeError("event_callback must be synchronous.")
+  231: 
+  232:         if not isinstance(usage_policy, ModelUsagePolicy):
+  233:             raise TypeError("usage_policy must be a ModelUsagePolicy."
+  234:             )
+  235: 
+  236:         self._local = local
+  237:         self._cloud = cloud
+  238:         self._event_callback = event_callback
+  239:         self._policy_lock = threading.Lock()
+  240:         self._usage_policy = usage_policy
+
+  250:     def create_escalation_session(self, *, event_callback=None):
+  251:         """Create an isolated task-scoped semantic escalation session."""
+  252:         from rigby2d_agent.model_escalation_session import (
+  253:             ModelEscalationSession,
+  254:         )
+  255: 
+  256:         return ModelEscalationSession(
+  257:             self,
+  258:             policy_snapshot=self._get_policy_snapshot(),
+  259:             event_callback=event_callback,
+  260:         )
+
+  281:     def _emit(
+  282:         self,
+  283:         event: ModelTierEvent,
+  284:         *,
+  285:         observer: Callable[[ModelTierEvent], None] | None = None,
+  286:     ) -> None:
+  287:         """Emit audit and request-scoped events without changing semantics."""
+  288:         for callback in (self._event_callback, observer):
+  289:             if callback is None:
+  290:                 continue
+  291: 
+  292:             try:
+  293:                 result = callback(event)
+  294:                 if inspect.isawaitable(result):
+  295:                     close = getattr(result, "close", None)
+  296:                     if callable(close):
+  297:                         close()
+  298:                     raise TypeError(
+  299:                         "event callbacks must be synchronous and return None."
+  300:                     )
+  301:             except Exception:
+  302:                 # Observability failures must not affect model execution.
+  303:                 continue
+
+  305:     async def _call_cloud(
+  306:         self,
+  307:         request: LLMRequest,
+  308:         *,
+  309:         fallback_reason: str | None,
+  310:         request_id: str,
+  311:     ) -> LLMResponse:
+  312:         endpoint = self._cloud
+  313: 
+  314:         if endpoint is None or not endpoint.enabled:
+  315:             raise ModelTierConfigurationError(
+  316:                 "Cloud tier is not configured or is disabled."
+  317:             )
+  318: 
+  319:         try:
+  320:             response = await endpoint.client.complete(request)
+  321: 
+  322:             if not isinstance(response, LLMResponse):
+  323:                 raise TypeError("Cloud client returned a non-LLMResponse value.")
+  324: 
+  325:         except Exception:
+  326:             self._emit(
+  327:                 ModelTierEvent(
+  328:                     tier=ModelTier.CLOUD,
+  329:                     model_id=endpoint.model_id,
+  330:                     provider=endpoint.provider,
+  331:                     outcome="failure",
+  332:                     request_id=request_id,
+  333:                     fallback_reason=fallback_reason,
+  334:                 )
+  335:             )
+  336:             raise
+  337: 
+  338:         self._emit(
+  339:             ModelTierEvent(
+  340:                 tier=ModelTier.CLOUD,
+  341:                 model_id=endpoint.model_id,
+  342:                 provider=endpoint.provider,
+  343:                 outcome="success",
+  344:                 request_id=request_id,
+  345:                 fallback_reason=fallback_reason,
+  346:             )
+  347:         )
+  348:         return response
+
+  350:     async def _complete_session_request(
+  351:         self,
+  352:         request: LLMRequest,
+  353:         *,
+  354:         policy_snapshot: ModelUsagePolicy,
+  355:         escalated: bool,
+  356:         event_observer: Callable[[ModelTierEvent], None] | None = None,
+  357:     ) -> LLMResponse:
+  358:         """Execute one request under a task-scoped policy snapshot."""
+  359:         return await self.complete(
+  360:             request,
+  361:             _policy_snapshot=policy_snapshot,
+  362:             _escalated=escalated,
+  363:             _event_observer=event_observer,
+  364:         )
+
+  366:     async def complete(
+  367:         self,
+  368:         request: LLMRequest,
+  369:         *,
+  370:         _policy_snapshot: ModelUsagePolicy | None = None,
+  371:         _escalated: bool = False,
+  372:         _event_observer: Callable[[ModelTierEvent], None] | None = None,
+  373:     ) -> LLMResponse:
+  374:         # A session supplies its immutable policy snapshot. Ordinary
+  375:         # callers snapshot the current coordinator policy exactly once.
+  376:         policy = (
+  377:             self._get_policy_snapshot()
+  378:             if _policy_snapshot is None
+  379:             else _policy_snapshot
+  380:         )
+  381: 
+  382:         if not isinstance(policy, ModelUsagePolicy):
+  383:             raise TypeError("policy snapshot must be a ModelUsagePolicy.")
+  384: 
+  385:         if not isinstance(_escalated, bool):
+  386:             raise TypeError("_escalated must be bool.")
+  387: 
+  388:         if not isinstance(request, LLMRequest):
+  389:             raise TypeError("request must be an LLMRequest.")
+  390: 
+  391:         request_id = uuid.uuid4().hex
+  392: 
+  393:         def emit(event: ModelTierEvent) -> None:
+  394:             self._emit(event, observer=_event_observer)
+  395: 
+  396:         local = self._local
+  397:         cloud = self._cloud
+  398: 
+  399:         if _escalated:
+  400:             if policy is not ModelUsagePolicy.AUTO:
+  401:                 raise ModelTierConfigurationError(
+  402:                     "Semantic escalation requires the AUTO policy."
+  403:                 )
+  404: 
+  405:             return await self._call_cloud(
+  406:                 request,
+  407:                 request_id=request_id,
+  408:                 fallback_reason="semantic_model_escalation",
+  409:             )
+  410: 
+  411:         if policy is ModelUsagePolicy.LOCAL_ONLY:
+  412:             if local is None or not local.enabled:
+  413:                 raise ModelTierConfigurationError(
+  414:                     "LOCAL_ONLY requires an enabled local tier."
+  415:                 )
+  416: 
+  417:         elif policy is ModelUsagePolicy.CLOUD_ONLY:
+  418:             if cloud is None or not cloud.enabled:
+  419:                 raise ModelTierConfigurationError(
+  420:                     "CLOUD_ONLY requires an enabled cloud tier."
+  421:                 )
+  422:             return await self._call_cloud(
+  423:                 request,
+  424:                 request_id=request_id,
+  425:                 fallback_reason=None,
+  426:             )
+  427: 
+  428:         elif policy is ModelUsagePolicy.AUTO:
+  429:             if local is None or not local.enabled:
+  430:                 if cloud is None or not cloud.enabled:
+  431:                     raise ModelTierConfigurationError(
+  432:                         "AUTO requires at least one enabled model tier."
+  433:                     )
+  434:                 return await self._call_cloud(
+  435:                     request,
+  436:                     request_id=request_id,
+  437:                     fallback_reason="local_tier_unavailable",
+  438:                 )
+  439: 
+  440:         else:
+  441:             raise ModelTierConfigurationError(
+  442:                 "Unsupported model usage policy."
+  443:             )
+  444: 
+  445:         try:
+  446:             response = await local.client.complete(request)
+  447: 
+  448:             if not isinstance(response, LLMResponse):
+  449:                 raise TypeError("Local client returned a non-LLMResponse value.")
+  450: 
+  451:         except ModelProviderError as exc:
+  452:             identity_matches = (
+  453:                 exc.provider == local.provider
+  454:                 and exc.model_id == local.model_id
+  455:             )
+  456: 
+  457:             if not identity_matches or not exc.retryable:
+  458:                 emit(
+  459:                     ModelTierEvent(
+  460:                         tier=ModelTier.LOCAL,
+  461:                         model_id=local.model_id,
+  462:                         provider=local.provider,
+  463:                         outcome="failure",
+  464:                     request_id=request_id,
+  465:                     )
+  466:                 )
+  467:                 raise
+  468: 
+  469:             fallback_reason = (
+  470:                 f"local_retryable_provider_error:{exc.status_code}"
+  471:             )
+  472: 
+  473:             if policy is ModelUsagePolicy.LOCAL_ONLY:
+  474:                 emit(
+  475:                     ModelTierEvent(
+  476:                         tier=ModelTier.LOCAL,
+  477:                         model_id=local.model_id,
+  478:                         provider=local.provider,
+  479:                         outcome="failure",
+  480:                     request_id=request_id,
+  481:                     )
+  482:                 )
+  483:                 raise
+  484: 
+  485:             emit(
+  486:                 ModelTierEvent(
+  487:                     tier=ModelTier.LOCAL,
+  488:                     model_id=local.model_id,
+  489:                     provider=local.provider,
+  490:                     outcome="failure",
+  491:                     request_id=request_id,
+  492:                     fallback_reason=fallback_reason,
+  493:                 )
+  494:             )
+  495: 
+  496:             if cloud is None or not cloud.enabled:
+  497:                 raise ModelTierUnavailableError(
+  498:                     "Local tier failed with a retryable provider error, "
+  499:                     "but cloud fallback is unavailable.",
+  500:                     cause=exc,
+  501:                 ) from exc
+  502: 
+  503:             return await self._call_cloud(
+  504:                 request,
+  505:                 request_id=request_id,
+  506:                 fallback_reason=fallback_reason,
+  507:             )
+  508: 
+  509:         except (TimeoutError, ConnectionError) as exc:
+  510:             fallback_reason = f"local_network_failure:{type(exc).__name__}"
+  511: 
+  512:             if policy is ModelUsagePolicy.LOCAL_ONLY:
+  513:                 emit(
+  514:                     ModelTierEvent(
+  515:                         tier=ModelTier.LOCAL,
+  516:                         model_id=local.model_id,
+  517:                         provider=local.provider,
+  518:                         outcome="failure",
+  519:                     request_id=request_id,
+  520:                     )
+  521:                 )
+  522:                 raise
+  523: 
+  524:             emit(
+  525:                 ModelTierEvent(
+  526:                     tier=ModelTier.LOCAL,
+  527:                     model_id=local.model_id,
+  528:                     provider=local.provider,
+  529:                     outcome="failure",
+  530:                     request_id=request_id,
+  531:                     fallback_reason=fallback_reason,
+  532:                 )
+  533:             )
+  534: 
+  535:             if cloud is None or not cloud.enabled:
+  536:                 raise ModelTierUnavailableError(
+  537:                     "Local tier failed with a retryable network error, "
+  538:                     "but cloud fallback is unavailable.",
+  539:                     cause=exc,
+  540:                 ) from exc
+  541: 
+  542:             return await self._call_cloud(
+  543:                 request,
+  544:                 request_id=request_id,
+  545:                 fallback_reason=fallback_reason,
+  546:             )
+  547: 
+  548:         except Exception:
+  549:             emit(
+  550:                 ModelTierEvent(
+  551:                     tier=ModelTier.LOCAL,
+  552:                     model_id=local.model_id,
+  553:                     provider=local.provider,
+  554:                     outcome="failure",
+  555:                     request_id=request_id,
+  556:                 )
+  557:             )
+  558:             raise
+  559: 
+  560:         emit(
+  561:             ModelTierEvent(
+  562:                 tier=ModelTier.LOCAL,
+  563:                 model_id=local.model_id,
+  564:                 provider=local.provider,
+  565:                 outcome="success",
+  566:                 request_id=request_id,
+  567:             )
+  568:         )
+  569:         return response
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/model_runtime_config.py
+SHA256: 55191a49c5de494e48b49242a8633c6a32d97c0e2917b2dcd0f7c74091d994a2
+SIZE: 9995 bytes
+LINES: 308
+
+--- MODULE IMPORTS ---
+    3: from __future__ import annotations
+    5: import inspect
+    6: import math
+    7: import os
+    8: from collections.abc import Mapping
+    9: from dataclasses import dataclass, field
+   11: from rigby2d_agent.model_audit import JsonlModelAuditSink
+   13: from rigby2d_agent.llama_cpp_provider import LlamaCppProvider
+   14: from rigby2d_agent.local_model_provider import LocalModelConfig
+   15: from rigby2d_agent.model_tier_coordinator import (
+   16:     ModelTier,
+   17:     ModelTierCoordinator,
+   18:     ModelTierEndpoint,
+   19:     ModelUsagePolicy,
+   20: )
+   21: from rigby2d_agent.provider_factory import (
+   22:     PROVIDER_DEFAULTS,
+   23:     build_model_router_from_env,
+   24: )
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ModelRuntimeConfigurationError lines 27-28
+ClassDef: ModelRuntimeConfig lines 32-87
+FunctionDef: _parse_bool lines 90-98
+FunctionDef: _parse_timeout lines 101-113
+FunctionDef: load_model_runtime_config lines 116-190
+FunctionDef: _has_cloud_credentials lines 193-201
+FunctionDef: _combine_event_callbacks lines 204-232
+FunctionDef: build_model_tier_coordinator_from_env lines 235-308
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS ModelRuntimeConfig lines 32-87
+   46:     def __post_init__(self) -> None:
+   47:         if not isinstance(self.local_config, LocalModelConfig):
+   48:             raise TypeError("local_config must be a LocalModelConfig.")
+   49: 
+   50:         if not isinstance(self.local_enabled, bool):
+   51:             raise TypeError("local_enabled must be bool.")
+   52: 
+   53:         if not isinstance(self.cloud_enabled, bool):
+   54:             raise TypeError("cloud_enabled must be bool.")
+   55: 
+   56:         timeout = self.cloud_request_timeout
+   57:         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+   58:             raise TypeError("cloud_request_timeout must be a number.")
+   59: 
+   60:         if not math.isfinite(timeout) or timeout <= 0:
+   61:             raise ValueError(
+   62:                 "cloud_request_timeout must be a finite positive number."
+   63:             )
+   64: 
+   65:         object.__setattr__(self, "cloud_request_timeout", float(timeout))
+   66: 
+   67:         if not isinstance(self.usage_policy, ModelUsagePolicy):
+   68:             raise TypeError("usage_policy must be a ModelUsagePolicy.")
+   69: 
+   70:         if self.audit_path is not None:
+   71:             if not isinstance(self.audit_path, str):
+   72:                 raise TypeError("audit_path must be a string or None.")
+   73:             normalized_path = self.audit_path.strip()
+   74:             if not normalized_path:
+   75:                 raise ValueError("audit_path must not be empty.")
+   76:             object.__setattr__(self, "audit_path", normalized_path)
+
+
+--- RUNTIME BUILDER FUNCTIONS ---
+  235: def build_model_tier_coordinator_from_env(
+  236:     environ: Mapping[str, str] | None = None,
+  237:     *,
+  238:     event_callback=None,
+  239: ) -> ModelTierCoordinator:
+  240:     """Build the local-first coordinator using unified environment config.
+  241: 
+  242:     Missing cloud credentials mean that the optional cloud tier is absent.
+  243:     Once credentials are supplied, malformed cloud configuration is surfaced
+  244:     by the existing Provider Factory rather than silently ignored.
+  245:     """
+  246: 
+  247:     environment = os.environ if environ is None else environ
+  248:     config = load_model_runtime_config(environment)
+  249: 
+  250:     local_endpoint = None
+  251:     if config.local_enabled:
+  252:         local_provider = LlamaCppProvider(config.local_config)
+  253:         local_endpoint = ModelTierEndpoint(
+  254:             tier=ModelTier.LOCAL,
+  255:             model_id=config.local_config.model_id,
+  256:             provider="llama.cpp",
+  257:             client=local_provider,
+  258:         )
+  259: 
+  260:     cloud_endpoint = None
+  261:     if config.cloud_enabled and _has_cloud_credentials(environment):
+  262:         cloud_router = build_model_router_from_env(
+  263:             environment,
+  264:             request_timeout=config.cloud_request_timeout,
+  265:         )
+  266:         cloud_endpoint = ModelTierEndpoint(
+  267:             tier=ModelTier.CLOUD,
+  268:             model_id=cloud_router.model_id,
+  269:             client=cloud_router,
+  270:         )
+  271: 
+  272:     if (
+  273:         config.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+  274:         and cloud_endpoint is None
+  275:     ):
+  276:         raise ModelRuntimeConfigurationError(
+  277:             "CLOUD_ONLY requires an enabled cloud tier with valid credentials."
+  278:         )
+  279: 
+  280:     if (
+  281:         config.usage_policy is ModelUsagePolicy.LOCAL_ONLY
+  282:         and local_endpoint is None
+  283:     ):
+  284:         raise ModelRuntimeConfigurationError(
+  285:             "LOCAL_ONLY requires RIGBY_LOCAL_ENABLED=true."
+  286:         )
+  287: 
+  288:     if local_endpoint is None and cloud_endpoint is None:
+  289:         raise ModelRuntimeConfigurationError(
+  290:             "No model tier is enabled and configured."
+  291:         )
+  292: 
+  293:     audit_sink = (
+  294:         JsonlModelAuditSink(config.audit_path)
+  295:         if config.audit_path is not None
+  296:         else None
+  297:     )
+  298:     combined_callback = _combine_event_callbacks(
+  299:         audit_sink,
+  300:         event_callback,
+  301:     )
+  302: 
+  303:     return ModelTierCoordinator(
+  304:         local=local_endpoint,
+  305:         cloud=cloud_endpoint,
+  306:         event_callback=combined_callback,
+  307:         usage_policy=config.usage_policy,
+  308:     )
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/task_understanding.py
+SHA256: 8298e332772f481d5e72391ceeea06fd2bd4383b5338e64cc97acb51bf61833a
+SIZE: 14050 bytes
+LINES: 439
+
+--- MODULE IMPORTS ---
+    3: from __future__ import annotations
+    5: import json
+    6: import math
+    7: from dataclasses import dataclass
+    8: from typing import Any
+   10: from .llm_client import LLMClient, LLMMessage, LLMRequest, LLMResponse
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: TaskUnderstandingError lines 42-43
+ClassDef: TaskDefinition lines 47-107
+FunctionDef: _reject_duplicate_keys lines 159-165
+FunctionDef: _reject_nonstandard_constant lines 168-169
+FunctionDef: _require_string lines 172-180
+FunctionDef: _require_string_list lines 183-208
+FunctionDef: _apply_risk_floor lines 211-237
+FunctionDef: _build_task_definition lines 240-342
+ClassDef: TaskUnderstanding lines 345-439
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS TaskUnderstanding lines 345-439
+  348:     def __init__(
+  349:         self,
+  350:         llm_client: LLMClient,
+  351:         *,
+  352:         temperature: float = 0.1,
+  353:         max_output_tokens: int = 1200,
+  354:     ) -> None:
+  355:         if not callable(getattr(llm_client, "complete", None)):
+  356:             raise TypeError("llm_client must provide complete()")
+  357: 
+  358:         if (
+  359:             isinstance(temperature, bool)
+  360:             or not isinstance(temperature, (int, float))
+  361:             or not math.isfinite(temperature)
+  362:             or temperature < 0
+  363:         ):
+  364:             raise ValueError("temperature must be a finite non-negative number")
+  365: 
+  366:         if (
+  367:             isinstance(max_output_tokens, bool)
+  368:             or not isinstance(max_output_tokens, int)
+  369:             or max_output_tokens <= 0
+  370:         ):
+  371:             raise ValueError("max_output_tokens must be a positive integer")
+  372: 
+  373:         self.llm_client = llm_client
+  374:         self.temperature = float(temperature)
+  375:         self.max_output_tokens = max_output_tokens
+
+  377:     async def understand(self, task: str) -> TaskDefinition:
+  378:         if not isinstance(task, str) or not task.strip():
+  379:             raise ValueError("task must be a non-empty string")
+  380: 
+  381:         original_request = task.strip()
+  382: 
+  383:         request = LLMRequest(
+  384:             messages=(
+  385:                 LLMMessage(
+  386:                     role="system",
+  387:                     content=_SYSTEM_PROMPT,
+  388:                 ),
+  389:                 LLMMessage(
+  390:                     role="user",
+  391:                     content=original_request,
+  392:                 ),
+  393:             ),
+  394:             temperature=self.temperature,
+  395:             max_output_tokens=self.max_output_tokens,
+  396:         )
+  397: 
+  398:         try:
+  399:             response = await self.llm_client.complete(request)
+  400:         except Exception as exc:
+  401:             raise TaskUnderstandingError(
+  402:                 f"LLM task-understanding request failed: {exc}"
+  403:             ) from exc
+  404: 
+  405:         if not isinstance(response, LLMResponse):
+  406:             raise TaskUnderstandingError(
+  407:                 "LLM client returned an invalid response type"
+  408:             )
+  409: 
+  410:         message = response.message
+  411: 
+  412:         if message.role != "assistant":
+  413:             raise TaskUnderstandingError(
+  414:                 "LLM response must contain an assistant message"
+  415:             )
+  416: 
+  417:         if message.tool_calls:
+  418:             raise TaskUnderstandingError(
+  419:                 "Task understanding must not invoke tools"
+  420:             )
+  421: 
+  422:         content = message.content
+  423:         if not isinstance(content, str) or not content.strip():
+  424:             raise TaskUnderstandingError(
+  425:                 "LLM response content is empty"
+  426:             )
+  427: 
+  428:         try:
+  429:             payload = json.loads(
+  430:                 content,
+  431:                 object_pairs_hook=_reject_duplicate_keys,
+  432:                 parse_constant=_reject_nonstandard_constant,
+  433:             )
+  434:         except (json.JSONDecodeError, ValueError) as exc:
+  435:             raise TaskUnderstandingError(
+  436:                 f"LLM response is not strict valid JSON: {exc}"
+  437:             ) from exc
+  438: 
+  439:         return _build_task_definition(payload, original_request)
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/dynamic_planner.py
+SHA256: 5dee4cbcaa82d0285a55fddd15b05482f5845479ecf2756d8d2d4b453219e446
+SIZE: 19040 bytes
+LINES: 601
+
+--- MODULE IMPORTS ---
+    1: from __future__ import annotations
+    3: import json
+    4: import math
+    5: import re
+    6: from dataclasses import dataclass
+    7: from typing import Any, Mapping
+    9: from .llm_client import LLMClient, LLMMessage, LLMRequest, LLMResponse
+   10: from .task_understanding import TaskDefinition
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: PlanningError lines 13-14
+ClassDef: PlanStep lines 18-36
+ClassDef: ExecutionPlan lines 40-110
+FunctionDef: _reject_constant lines 163-164
+FunctionDef: _unique_object lines 167-173
+FunctionDef: _parse_json lines 176-192
+FunctionDef: _require_exact_keys lines 195-207
+FunctionDef: _require_text lines 210-223
+FunctionDef: _require_string_list lines 226-251
+FunctionDef: _validate_dag lines 254-294
+FunctionDef: _validate_plan lines 297-416
+ClassDef: DynamicPlanner lines 419-601
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS DynamicPlanner lines 419-601
+  422:     def __init__(
+  423:         self,
+  424:         llm_client: LLMClient,
+  425:         *,
+  426:         temperature: float = 0.1,
+  427:         max_output_tokens: int = 2400,
+  428:     ) -> None:
+  429:         if not callable(getattr(llm_client, "complete", None)):
+  430:             raise TypeError("llm_client must provide complete()")
+  431: 
+  432:         if (
+  433:             isinstance(temperature, bool)
+  434:             or not isinstance(temperature, (int, float))
+  435:             or not math.isfinite(temperature)
+  436:             or temperature < 0
+  437:         ):
+  438:             raise ValueError(
+  439:                 "temperature must be a finite non-negative number"
+  440:             )
+  441: 
+  442:         if (
+  443:             isinstance(max_output_tokens, bool)
+  444:             or not isinstance(max_output_tokens, int)
+  445:             or max_output_tokens <= 0
+  446:         ):
+  447:             raise ValueError(
+  448:                 "max_output_tokens must be a positive integer"
+  449:             )
+  450: 
+  451:         self.llm_client = llm_client
+  452:         self.temperature = float(temperature)
+  453:         self.max_output_tokens = max_output_tokens
+
+  464:     async def _request_plan(
+  465:         self,
+  466:         *,
+  467:         user_content: str,
+  468:         task: TaskDefinition,
+  469:         revision: int,
+  470:         is_replan: bool,
+  471:     ) -> ExecutionPlan:
+  472:         request = LLMRequest(
+  473:             messages=(
+  474:                 LLMMessage(role="system", content=_SYSTEM_PROMPT),
+  475:                 LLMMessage(role="user", content=user_content),
+  476:             ),
+  477:             tools=(),
+  478:             temperature=self.temperature,
+  479:             max_output_tokens=self.max_output_tokens,
+  480:         )
+  481: 
+  482:         try:
+  483:             response = await self.llm_client.complete(request)
+  484:         except Exception as exc:
+  485:             raise PlanningError(
+  486:                 f"LLM planning request failed: {exc}"
+  487:             ) from exc
+  488: 
+  489:         if not isinstance(response, LLMResponse):
+  490:             raise PlanningError("LLM client returned an invalid response type")
+  491: 
+  492:         if response.finish_reason == "length":
+  493:             raise PlanningError(
+  494:                 "LLM plan response was truncated by the output token limit"
+  495:             )
+  496: 
+  497:         message = response.message
+  498:         if message.role != "assistant":
+  499:             raise PlanningError("LLM plan response must be an assistant message")
+  500: 
+  501:         if message.tool_calls:
+  502:             raise PlanningError(
+  503:                 "Planner must not return tool calls"
+  504:             )
+  505: 
+  506:         payload = _parse_json(message.content or "")
+  507:         return _validate_plan(
+  508:             payload,
+  509:             revision=revision,
+  510:             expected_goal=task.goal,
+  511:             is_replan=is_replan,
+  512:         )
+
+  514:     async def plan(self, task: TaskDefinition) -> ExecutionPlan:
+  515:         """Create an initial plan from a validated task definition."""
+  516:         self._validate_task(task)
+  517: 
+  518:         user_content = json.dumps(
+  519:             {
+  520:                 "mode": "initial_plan",
+  521:                 "task_definition": task.to_dict(),
+  522:             },
+  523:             ensure_ascii=False,
+  524:             separators=(",", ":"),
+  525:             allow_nan=False,
+  526:         )
+  527: 
+  528:         return await self._request_plan(
+  529:             user_content=user_content,
+  530:             task=task,
+  531:             revision=1,
+  532:             is_replan=False,
+  533:         )
+
+  535:     async def replan(
+  536:         self,
+  537:         task: TaskDefinition,
+  538:         current_plan: ExecutionPlan,
+  539:         execution_feedback: str,
+  540:         *,
+  541:         current_state: Mapping[str, Any] | None = None,
+  542:     ) -> ExecutionPlan:
+  543:         """Generate a revised plan using execution feedback and current state."""
+  544:         self._validate_task(task)
+  545: 
+  546:         if not isinstance(current_plan, ExecutionPlan):
+  547:             raise TypeError("current_plan must be an ExecutionPlan")
+  548: 
+  549:         if current_plan.task_goal != task.goal:
+  550:             raise PlanningError(
+  551:                 "Current plan does not belong to this task goal"
+  552:             )
+  553: 
+  554:         feedback = _require_text(
+  555:             execution_feedback,
+  556:             "execution_feedback",
+  557:             max_length=20000,
+  558:         )
+  559: 
+  560:         if current_state is not None:
+  561:             if not isinstance(current_state, Mapping):
+  562:                 raise TypeError("current_state must be a mapping or None")
+  563:             try:
+  564:                 state_json = json.dumps(
+  565:                     dict(current_state),
+  566:                     ensure_ascii=False,
+  567:                     allow_nan=False,
+  568:                 )
+  569:             except (TypeError, ValueError) as exc:
+  570:                 raise PlanningError(
+  571:                     f"current_state must be JSON serializable: {exc}"
+  572:                 ) from exc
+  573:             if len(state_json) > 30000:
+  574:                 raise PlanningError("current_state exceeds 30000 characters")
+  575: 
+  576:         user_content = json.dumps(
+  577:             {
+  578:                 "mode": "replan",
+  579:                 "task_definition": task.to_dict(),
+  580:                 "current_plan": current_plan.to_dict(),
+  581:                 "execution_feedback": feedback,
+  582:                 "current_state": (
+  583:                     dict(current_state) if current_state is not None else {}
+  584:                 ),
+  585:                 "instructions": (
+  586:                     "Revise only what is necessary. Preserve completed work "
+  587:                     "where appropriate. Account for failures and new evidence. "
+  588:                     "Explain the changes in replan_rationale."
+  589:                 ),
+  590:             },
+  591:             ensure_ascii=False,
+  592:             separators=(",", ":"),
+  593:             allow_nan=False,
+  594:         )
+  595: 
+  596:         return await self._request_plan(
+  597:             user_content=user_content,
+  598:             task=task,
+  599:             revision=current_plan.revision + 1,
+  600:             is_replan=True,
+  601:         )
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/tool_execution_loop.py
+SHA256: 4aa52c192a6f38d4cb3d582bf23372849a7cbf47d26edb4b8ca8e339b69133cc
+SIZE: 15541 bytes
+LINES: 458
+
+--- MODULE IMPORTS ---
+    3: import json
+    4: import inspect
+    5: from collections.abc import Mapping
+    6: from dataclasses import dataclass
+    7: from typing import Any, Callable
+    9: from rigby2d_agent.llm_client import (
+   10:     LLMMessage,
+   11:     LLMRequest,
+   12:     LLMResponse,
+   13:     ToolSpec,
+   14: )
+   15: from rigby2d_agent.mcp_runtime import MCPRuntimeError
+   16: from rigby2d_agent.tool_validator import (
+   17:     ToolValidationError,
+   18:     ToolValidator,
+   19: )
+
+--- TOP-LEVEL DECLARATIONS ---
+ClassDef: ToolExecutionError lines 22-23
+ClassDef: ToolPermissionError lines 26-27
+ClassDef: ToolExecutionResult lines 31-46
+ClassDef: ToolExecutionLoop lines 49-458
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS ToolExecutionLoop lines 49-458
+   52:     def __init__(
+   53:         self,
+   54:         llm_client,
+   55:         mcp_runtime,
+   56:         retrieval: Mapping[str, Any],
+   57:         *,
+   58:         max_rounds: int = 8,
+   59:         max_tool_calls: int = 32,
+   60:         temperature: float | None = None,
+   61:         max_output_tokens: int | None = None,
+   62:         allow_project_edits: bool = False,
+   63:         allow_destructive_actions: bool = False,
+   64:         event_callback: Callable[..., Any] | None = None,
+   65:     ):
+   66:         if not callable(getattr(llm_client, "complete", None)):
+   67:             raise TypeError("llm_client must implement complete().")
+   68: 
+   69:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   70:             raise TypeError("mcp_runtime must implement call_tool().")
+   71: 
+   72:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   73:             raise TypeError("mcp_runtime must implement get_tool().")
+   74: 
+   75:         if not isinstance(allow_project_edits, bool):
+   76:             raise TypeError("allow_project_edits must be a bool.")
+   77: 
+   78:         if not isinstance(allow_destructive_actions, bool):
+   79:             raise TypeError("allow_destructive_actions must be a bool.")
+   80: 
+   81:         if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+   82:             raise TypeError("max_rounds must be an integer.")
+   83: 
+   84:         if isinstance(max_tool_calls, bool) or not isinstance(max_tool_calls, int):
+   85:             raise TypeError("max_tool_calls must be an integer.")
+   86: 
+   87:         if max_rounds <= 0:
+   88:             raise ValueError("max_rounds must be positive.")
+   89: 
+   90:         if max_tool_calls <= 0:
+   91:             raise ValueError("max_tool_calls must be positive.")
+   92: 
+   93:         self.llm_client = llm_client
+   94:         self.mcp_runtime = mcp_runtime
+   95:         self.validator = ToolValidator(retrieval)
+   96: 
+   97:         self.max_rounds = max_rounds
+   98:         self.max_tool_calls = max_tool_calls
+   99:         self.temperature = temperature
+  100:         self.max_output_tokens = max_output_tokens
+  101:         self.allow_project_edits = allow_project_edits
+  102:         self.allow_destructive_actions = allow_destructive_actions
+  103:         if event_callback is not None and not callable(event_callback):
+  104:             raise TypeError("event_callback must be callable.")
+  105:         self.event_callback = event_callback
+  106: 
+  107:         self.tools = tuple(
+  108:             ToolSpec(
+  109:                 name=item["name"],
+  110:                 description=item.get("description", ""),
+  111:                 input_schema=item["inputSchema"],
+  112:             )
+  113:             for item in retrieval["selected"]
+  114:         )
+
+  216:     async def run(
+  217:         self,
+  218:         task: str,
+  219:         system_prompt: str,
+  220:     ) -> ToolExecutionResult:
+  221:         if not isinstance(task, str) or not task.strip():
+  222:             raise ValueError("task must be a non-empty string.")
+  223: 
+  224:         if not isinstance(system_prompt, str) or not system_prompt.strip():
+  225:             raise ValueError("system_prompt must be a non-empty string.")
+  226: 
+  227:         messages = [
+  228:             LLMMessage(role="system", content=system_prompt),
+  229:             LLMMessage(role="user", content=task),
+  230:         ]
+  231: 
+  232:         rounds = 0
+  233:         calls = 0
+  234:         succeeded = 0
+  235:         failed = 0
+  236: 
+  237:         seen_ids = set()
+  238:         failed_fingerprints = set()
+  239: 
+  240:         for _ in range(self.max_rounds):
+  241:             request = LLMRequest(
+  242:                 messages=tuple(messages),
+  243:                 tools=self.tools,
+  244:                 temperature=self.temperature,
+  245:                 max_output_tokens=self.max_output_tokens,
+  246:             )
+  247: 
+  248:             response = await self.llm_client.complete(request)
+  249:             rounds += 1
+  250: 
+  251:             if not isinstance(response, LLMResponse):
+  252:                 raise ToolExecutionError(
+  253:                     "LLM client must return an LLMResponse."
+  254:                 )
+  255: 
+  256:             assistant_message = response.message
+  257: 
+  258:             if assistant_message.role != "assistant":
+  259:                 raise ToolExecutionError(
+  260:                     "LLM response must contain an assistant message."
+  261:                 )
+  262: 
+  263:             messages.append(assistant_message)
+  264: 
+  265:             tool_calls = assistant_message.tool_calls
+  266: 
+  267:             if not tool_calls:
+  268:                 if response.finish_reason == "length":
+  269:                     return self._result(
+  270:                         "incomplete",
+  271:                         messages,
+  272:                         rounds,
+  273:                         calls,
+  274:                         succeeded,
+  275:                         failed,
+  276:                         assistant_message.content,
+  277:                         response.finish_reason,
+  278:                     )
+  279: 
+  280:                 return self._result(
+  281:                     "model_completed",
+  282:                     messages,
+  283:                     rounds,
+  284:                     calls,
+  285:                     succeeded,
+  286:                     failed,
+  287:                     assistant_message.content,
+  288:                     response.finish_reason,
+  289:                 )
+  290: 
+  291:             current_ids = set()
+  292: 
+  293:             for tool_call in tool_calls:
+  294:                 if tool_call.id in seen_ids or tool_call.id in current_ids:
+  295:                     raise ToolExecutionError(
+  296:                         f"Duplicate tool call ID: {tool_call.id}"
+  297:                     )
+  298:                 current_ids.add(tool_call.id)
+  299: 
+  300:             seen_ids.update(current_ids)
+  301: 
+  302:             for index, tool_call in enumerate(tool_calls):
+  303:                 if calls >= self.max_tool_calls:
+  304:                     for remaining in tool_calls[index:]:
+  305:                         messages.append(
+  306:                             self._tool_message(
+  307:                                 remaining,
+  308:                                 self._error_payload(
+  309:                                     "tool_call_limit",
+  310:                                     "Maximum tool call count reached. "
+  311:                                     "This call was not executed.",
+  312:                                 ),
+  313:                             )
+  314:                         )
+  315: 
+  316:                     return self._result(
+  317:                         "max_tool_calls",
+  318:                         messages,
+  319:                         rounds,
+  320:                         calls,
+  321:                         succeeded,
+  322:                         failed,
+  323:                     )
+  324: 
+  325:                 calls += 1
+  326:                 await self._emit_event("started", tool_call)
+  327:                 fingerprint = self._fingerprint(
+  328:                     tool_call.name,
+  329:                     tool_call.arguments,
+  330:                 )
+  331: 
+  332:                 if fingerprint in failed_fingerprints:
+  333:                     failed += 1
+  334:                     await self._emit_event("failed", tool_call)
+  335:                     messages.append(
+  336:                         self._tool_message(
+  337:                             tool_call,
+  338:                             self._error_payload(
+  339:                                 "repeated_failure",
+  340:                                 "The same tool and arguments have already "
+  341:                                 "failed. Repeating this call is blocked. "
+  342:                                 "Change the arguments or choose another "
+  343:                                 "recovery strategy.",
+  344:                                 repeated=True,
+  345:                             ),
+  346:                         )
+  347:                     )
+  348:                     continue
+  349: 
+  350:                 try:
+  351:                     self.validator.validate_call(tool_call)
+  352: 
+  353:                     # Use the authoritative current runtime definition.
+  354:                     try:
+  355:                         runtime_tool = self.mcp_runtime.get_tool(tool_call.name)
+  356:                     except Exception as exc:
+  357:                         raise ToolPermissionError(
+  358:                             f"Unable to verify permissions for {tool_call.name!r}: "
+  359:                             f"{type(exc).__name__}: {exc}"
+  360:                         ) from exc
+  361: 
+  362:                     if not isinstance(runtime_tool, Mapping):
+  363:                         raise ToolPermissionError("Runtime tool definition is not a mapping.")
+  364:                     if runtime_tool.get("name") != tool_call.name:
+  365:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+  366:                     if not self._permission_allowed(
+  367:                         runtime_tool,
+  368:                         allow_project_edits=self.allow_project_edits,
+  369:                         allow_destructive_actions=self.allow_destructive_actions,
+  370:                     ):
+  371:                         raise ToolPermissionError(
+  372:                             f"Permission denied for tool {tool_call.name!r}: "
+  373:                             "missing or insufficient MCP annotations/permissions."
+  374:                         )
+  375: 
+  376:                     result = await self.mcp_runtime.call_tool(
+  377:                         tool_call.name,
+  378:                         dict(tool_call.arguments),
+  379:                     )
+  380: 
+  381:                     if not isinstance(result, Mapping):
+  382:                         raise ToolExecutionError(
+  383:                             "MCP call_tool() must return a mapping."
+  384:                         )
+  385: 
+  386:                     if result.get("isError"):
+  387:                         raise MCPRuntimeError(
+  388:                             self._serialize(result)
+  389:                         )
+  390: 
+  391:                     payload = {
+  392:                         "ok": True,
+  393:                         "result": result,
+  394:                     }
+  395: 
+  396:                     messages.append(
+  397:                         self._tool_message(tool_call, payload)
+  398:                     )
+  399:                     succeeded += 1
+  400: 
+  401:                 except ToolPermissionError as exc:
+  402:                     failed_fingerprints.add(fingerprint)
+  403:                     failed += 1
+  404:                     await self._emit_event("failed", tool_call)
+  405:                     messages.append(
+  406:                         self._tool_message(
+  407:                             tool_call,
+  408:                             self._error_payload("permission_denied", str(exc)),
+  409:                         )
+  410:                     )
+  411: 
+  412:                 except ToolValidationError as exc:
+  413:                     failed_fingerprints.add(fingerprint)
+  414:                     failed += 1
+  415:                     await self._emit_event("failed", tool_call)
+  416: 
+  417:                     messages.append(
+  418:                         self._tool_message(
+  419:                             tool_call,
+  420:                             self._error_payload(
+  421:                                 "validation_error",
+  422:                                 str(exc),
+  423:                             ),
+  424:                         )
+  425:                     )
+  426: 
+  427:                 except Exception as exc:
+  428:                     failed_fingerprints.add(fingerprint)
+  429:                     failed += 1
+  430:                     await self._emit_event("failed", tool_call)
+  431: 
+  432:                     error_type = (
+  433:                         "mcp_error"
+  434:                         if isinstance(exc, MCPRuntimeError)
+  435:                         else "execution_error"
+  436:                     )
+  437: 
+  438:                     messages.append(
+  439:                         self._tool_message(
+  440:                             tool_call,
+  441:                             self._error_payload(
+  442:                                 error_type,
+  443:                                 f"{type(exc).__name__}: {exc}",
+  444:                             ),
+  445:                         )
+  446:                     )
+  447: 
+  448:                 else:
+  449:                     await self._emit_event("succeeded", tool_call)
+  450: 
+  451:         return self._result(
+  452:             "max_rounds",
+  453:             messages,
+  454:             rounds,
+  455:             calls,
+  456:             succeeded,
+  457:             failed,
+  458:         )
+
+====================================================================================================
+SOURCE: src/rigby2d_agent/execution_controller.py
+SHA256: f2b9b86965e879dd5b78ba08dfa26d4638de83274762f4f9a898d020494e77c6
+SIZE: 55348 bytes
+LINES: 1315
+
+--- MODULE IMPORTS ---
+    4: from __future__ import annotations
+    6: import json
+    7: from dataclasses import dataclass
+    8: from typing import Any, Callable, Mapping
+   10: from .task_understanding import TaskDefinition
+   11: from .dynamic_planner import ExecutionPlan
+   12: from .tool_execution_loop import ToolExecutionLoop
+   13: from .task_state import TaskStateStore
+   14: import threading
+
+--- TOP-LEVEL DECLARATIONS ---
+FunctionDef: _resume_lock_for lines 22-35
+ClassDef: ExecutionControllerError lines 37-38
+ClassDef: NoToolsRetrievedError lines 41-42
+ClassDef: ExecutionReport lines 46-78
+ClassDef: ExecutionController lines 81-1315
+
+--- SELECTED IMPLEMENTATION METHODS ---
+
+### CLASS ExecutionController lines 81-1315
+   88:     def __init__(
+   89:         self,
+   90:         llm_client: Any,
+   91:         mcp_runtime: Any,
+   92:         tool_retriever: Any,
+   93:         task_understanding: Any,
+   94:         dynamic_planner: Any,
+   95:         task_verifier: Any = None,
+   96:         *,
+   97:         max_steps: int = 32,
+   98:         max_replans: int = 2,
+   99:         top_k: int = 8,
+  100:         max_rounds_per_step: int = 6,
+  101:         max_tool_calls_per_step: int = 12,
+  102:         allow_project_edits: bool = False,
+  103:         allow_destructive_actions: bool = False,
+  104:         temperature: float | None = 0.1,
+  105:         max_output_tokens: int | None = 1800,
+  106:         execution_loop_factory: Callable[..., Any] | None = None,
+  107:         task_state_store: TaskStateStore | None = None,
+  108:     ):
+  109:         if not callable(getattr(llm_client, "complete", None)):
+  110:             raise ExecutionControllerError("llm_client.complete is required.")
+  111:         if not callable(getattr(mcp_runtime, "list_tools", None)):
+  112:             raise ExecutionControllerError("mcp_runtime.list_tools is required.")
+  113:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+  114:             raise ExecutionControllerError("mcp_runtime.get_tool is required.")
+  115:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+  116:             raise ExecutionControllerError("mcp_runtime.call_tool is required.")
+  117:         if not callable(getattr(tool_retriever, "retrieve", None)):
+  118:             raise ExecutionControllerError("tool_retriever.retrieve is required.")
+  119:         if not callable(getattr(dynamic_planner, "plan", None)):
+  120:             raise ExecutionControllerError("dynamic_planner.plan is required.")
+  121:         if not callable(getattr(dynamic_planner, "replan", None)):
+  122:             raise ExecutionControllerError("dynamic_planner.replan is required.")
+  123:         if task_understanding is not None and not callable(
+  124:             getattr(task_understanding, "understand", None)
+  125:         ):
+  126:             raise ExecutionControllerError(
+  127:                 "task_understanding.understand is required."
+  128:             )
+  129:         for name, value in (
+  130:             ("max_steps", max_steps),
+  131:             ("max_replans", max_replans),
+  132:             ("top_k", top_k),
+  133:             ("max_rounds_per_step", max_rounds_per_step),
+  134:             ("max_tool_calls_per_step", max_tool_calls_per_step),
+  135:         ):
+  136:             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+  137:                 raise ExecutionControllerError(f"{name} must be a positive integer.")
+  138:         if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+  139:             raise ExecutionControllerError("max_replans must be an integer.")
+  140:         if max_replans < 0:
+  141:             raise ExecutionControllerError("max_replans cannot be negative.")
+  142:         if not isinstance(allow_project_edits, bool):
+  143:             raise ExecutionControllerError("allow_project_edits must be bool.")
+  144:         if not isinstance(allow_destructive_actions, bool):
+  145:             raise ExecutionControllerError("allow_destructive_actions must be bool.")
+  146: 
+  147:         self.llm_client = llm_client
+  148:         self.mcp_runtime = mcp_runtime
+  149:         self.tool_retriever = tool_retriever
+  150:         self.task_understanding = task_understanding
+  151:         self.dynamic_planner = dynamic_planner
+  152:         self.task_verifier = task_verifier
+  153:         self.max_steps = max_steps
+  154:         self.max_replans = max_replans
+  155:         self.top_k = top_k
+  156:         self.max_rounds_per_step = max_rounds_per_step
+  157:         self.max_tool_calls_per_step = max_tool_calls_per_step
+  158:         self.allow_project_edits = allow_project_edits
+  159:         self.allow_destructive_actions = allow_destructive_actions
+  160:         self.temperature = temperature
+  161:         self.max_output_tokens = max_output_tokens
+  162:         self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+  163: 
+  164:         if task_state_store is not None:
+  165:             for method_name in (
+  166:                 "create",
+  167:                 "load",
+  168:                 "transition_task",
+  169:                 "transition_step",
+  170:                 "record_step_progress",
+  171:                 "apply_replan",
+  172:             ):
+  173:                 if not callable(getattr(task_state_store, method_name, None)):
+  174:                     raise ExecutionControllerError(
+  175:                         f"task_state_store.{method_name} is required."
+  176:                     )
+  177: 
+  178:         self.task_state_store = task_state_store
+
+  217:     def _make_loop(self, retrieval, event_callback=None):
+  218:         options = {
+  219:             "llm_client": self.llm_client,
+  220:             "mcp_runtime": self.mcp_runtime,
+  221:             "retrieval": retrieval,
+  222:             "max_rounds": self.max_rounds_per_step,
+  223:             "max_tool_calls": self.max_tool_calls_per_step,
+  224:             "temperature": self.temperature,
+  225:             "max_output_tokens": self.max_output_tokens,
+  226:             "allow_project_edits": self.allow_project_edits,
+  227:             "allow_destructive_actions": self.allow_destructive_actions,
+  228:         }
+  229: 
+  230:         # Do not alter legacy factory calls when persistence is disabled.
+  231:         if event_callback is not None:
+  232:             options["event_callback"] = event_callback
+  233: 
+  234:         return self.execution_loop_factory(**options)
+
+  282:     async def _resume_unlocked(
+  283:         self,
+  284:         task_id: str,
+  285:         *,
+  286:         project_path: str | None = None,
+  287:         animation_name: str | None = None,
+  288:     ) -> ExecutionReport:
+  289:         """Resume a persisted task after explicit human authorization.
+  290: 
+  291:         This method never re-understands or replans the task. Completed steps
+  292:         are preserved, and only persisted ready/pending steps are considered.
+  293:         """
+  294:         if self.task_state_store is None:
+  295:             raise ExecutionControllerError(
+  296:                 "resume requires a configured task_state_store."
+  297:             )
+  298: 
+  299:         if not isinstance(task_id, str) or not task_id.strip():
+  300:             raise ExecutionControllerError("task_id must be a non-empty string.")
+  301: 
+  302:         state = self.task_state_store.load(task_id)
+  303: 
+  304:         if (
+  305:             state.status != "executing"
+  306:             or state.execution_status != "manual_resume_authorized"
+  307:         ):
+  308:             raise ExecutionControllerError(
+  309:                 "Task is not in the manually authorized resume state."
+  310:             )
+  311: 
+  312:         # Authorization is durable audit data, not an in-memory flag.
+  313:         # Recognized audit records are parsed strictly: malformed records
+  314:         # must never be silently ignored during an interrupted-task resume.
+  315:         resume_records = []
+  316:         retry_records = {}
+  317: 
+  318:         resume_prefix = "manual_resume_authorization:v1:"
+  319:         retry_prefix = "manual_retry_authorization:v1:"
+  320: 
+  321:         for warning in state.warnings:
+  322:             if not isinstance(warning, str):
+  323:                 continue
+  324: 
+  325:             if warning.startswith(resume_prefix):
+  326:                 raw = warning[len(resume_prefix):]
+  327:                 try:
+  328:                     payload = json.loads(raw)
+  329:                 except (TypeError, ValueError) as exc:
+  330:                     raise ExecutionControllerError(
+  331:                         "An authorization audit record contains invalid JSON."
+  332:                     ) from exc
+  333: 
+  334:                 required = {
+  335:                     "source_revision",
+  336:                     "reviewer_rationale",
+  337:                     "acknowledge_possible_duplicate_side_effects",
+  338:                     "authorized_step_ids",
+  339:                 }
+  340:                 if not isinstance(payload, dict) or set(payload) != required:
+  341:                     raise ExecutionControllerError(
+  342:                         "A task-resume authorization audit record has invalid fields."
+  343:                     )
+  344: 
+  345:                 source_revision = payload["source_revision"]
+  346:                 rationale = payload["reviewer_rationale"]
+  347:                 authorized = payload["authorized_step_ids"]
+  348: 
+  349:                 if (
+  350:                     isinstance(source_revision, bool)
+  351:                     or not isinstance(source_revision, int)
+  352:                     or source_revision < 0
+  353:                     or not isinstance(rationale, str)
+  354:                     or not rationale.strip()
+  355:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+  356:                     or not isinstance(authorized, list)
+  357:                     or any(not isinstance(item, str) or not item.strip() for item in authorized)
+  358:                     or len(authorized) != len(set(authorized))
+  359:                 ):
+  360:                     raise ExecutionControllerError(
+  361:                         "A task-resume authorization audit record is invalid."
+  362:                     )
+  363: 
+  364:                 resume_records.append(payload)
+  365: 
+  366:             elif warning.startswith(retry_prefix):
+  367:                 raw = warning[len(retry_prefix):]
+  368:                 try:
+  369:                     payload = json.loads(raw)
+  370:                 except (TypeError, ValueError) as exc:
+  371:                     raise ExecutionControllerError(
+  372:                         "An authorization audit record contains invalid JSON."
+  373:                     ) from exc
+  374: 
+  375:                 required = {
+  376:                     "step_id",
+  377:                     "source_revision",
+  378:                     "reviewer_rationale",
+  379:                     "acknowledge_possible_duplicate_side_effects",
+  380:                 }
+  381:                 if not isinstance(payload, dict) or set(payload) != required:
+  382:                     raise ExecutionControllerError(
+  383:                         "A step-retry authorization audit record has invalid fields."
+  384:                     )
+  385: 
+  386:                 source_revision = payload["source_revision"]
+  387:                 rationale = payload["reviewer_rationale"]
+  388:                 step_id = payload["step_id"]
+  389: 
+  390:                 if (
+  391:                     not isinstance(step_id, str)
+  392:                     or not step_id.strip()
+  393:                     or isinstance(source_revision, bool)
+  394:                     or not isinstance(source_revision, int)
+  395:                     or source_revision < 0
+  396:                     or not isinstance(rationale, str)
+  397:                     or not rationale.strip()
+  398:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+  399:                 ):
+  400:                     raise ExecutionControllerError(
+  401:                         "A step-retry authorization audit record is invalid."
+  402:                     )
+  403: 
+  404:                 retry_records[step_id] = payload
+  405: 
+  406:         if not resume_records:
+  407:             raise ExecutionControllerError(
+  408:                 "Missing manual task-resume authorization audit record."
+  409:             )
+  410: 
+  411:         authorization = resume_records[-1]
+  412:         authorization_source_revision = authorization["source_revision"]
+  413: 
+  414:         if authorization_source_revision >= state.revision:
+  415:             raise ExecutionControllerError(
+  416:                 "Resume authorization source revision is not earlier than the current task revision."
+  417:             )
+  418: 
+  419:         definition_data = state.task_definition
+  420:         plan_data = state.plan
+  421: 
+  422:         if not isinstance(definition_data, Mapping):
+  423:             raise ExecutionControllerError("Persisted task definition is invalid.")
+  424:         if not isinstance(plan_data, Mapping):
+  425:             raise ExecutionControllerError("Persisted execution plan is invalid.")
+  426: 
+  427:         definition = TaskDefinition.from_dict(dict(definition_data))
+  428:         plan = ExecutionPlan.from_dict(
+  429:             dict(plan_data),
+  430:             expected_goal=definition.goal,
+  431:         )
+  432: 
+  433:         if plan.task_goal != definition.goal:
+  434:             raise ExecutionControllerError(
+  435:                 "Persisted plan goal does not match the task definition."
+  436:             )
+  437: 
+  438:         state_steps = {
+  439:             item["step_id"]: item
+  440:             for item in state.steps
+  441:         }
+  442:         plan_ids = [step.step_id for step in plan.steps]
+  443: 
+  444:         if len(plan_ids) != len(set(plan_ids)):
+  445:             raise ExecutionControllerError("Persisted plan contains duplicate step IDs.")
+  446: 
+  447:         if set(state_steps) != set(plan_ids):
+  448:             raise ExecutionControllerError(
+  449:                 "Persisted plan steps do not match TaskState steps."
+  450:             )
+  451: 
+  452:         # A task-level authorization must describe exactly the steps that
+  453:         # were ready or pending when authorization was recorded.
+  454:         resumable_ids = [
+  455:             step.step_id
+  456:             for step in plan.steps
+  457:             if state_steps[step.step_id]["status"] in {"ready", "pending"}
+  458:         ]
+  459: 
+  460:         authorized_ids = authorization.get("authorized_step_ids")
+  461:         if (
+  462:             not isinstance(authorized_ids, list)
+  463:             or any(not isinstance(item, str) or not item.strip() for item in authorized_ids)
+  464:             or len(authorized_ids) != len(set(authorized_ids))
+  465:             or set(authorized_ids) != set(resumable_ids)
+  466:         ):
+  467:             raise ExecutionControllerError(
+  468:                 "Resume authorization step list does not match persisted resumable steps."
+  469:             )
+  470: 
+  471:         for step in plan.steps:
+  472:             record = state_steps[step.step_id]
+  473:             status = record["status"]
+  474: 
+  475:             if status in {"failed", "running"}:
+  476:                 raise ExecutionControllerError(
+  477:                     f"Step {step.step_id!r} still requires individual retry authorization."
+  478:                 )
+  479: 
+  480:             if status == "ready" and any(
+  481:                 marker in str(error)
+  482:                 for error in record.get("error", "").splitlines()
+  483:                 for marker in ("Interrupted by process shutdown",)
+  484:             ):
+  485:                 retry = retry_records.get(step.step_id)
+  486:                 if (
+  487:                     not isinstance(retry, dict)
+  488:                     or retry.get("step_id") != step.step_id
+  489:                     or retry.get(
+  490:                         "acknowledge_possible_duplicate_side_effects"
+  491:                     ) is not True
+  492:                     or retry.get("source_revision", authorization_source_revision)
+  493:                     >= authorization_source_revision
+  494:                     or not isinstance(retry.get("reviewer_rationale"), str)
+  495:                     or not retry["reviewer_rationale"].strip()
+  496:                 ):
+  497:                     raise ExecutionControllerError(
+  498:                         f"Interrupted step {step.step_id!r} lacks valid prior retry authorization."
+  499:                     )
+  500: 
+  501:             if status not in {"completed", "ready", "pending"}:
+  502:                 raise ExecutionControllerError(
+  503:                     f"Step {step.step_id!r} has unsupported resume status {status!r}."
+  504:                 )
+  505: 
+  506:         reports = []
+  507:         completed = set()
+  508:         for step in plan.steps:
+  509:             record = state_steps[step.step_id]
+  510:             if record["status"] == "completed":
+  511:                 completed.add(step.step_id)
+  512:                 reports.append({
+  513:                     "step_id": step.step_id,
+  514:                     "objective": step.objective,
+  515:                     "plan_revision": plan.revision,
+  516:                     "status": "completed",
+  517:                     "tool_calls": record["tool_calls"],
+  518:                     "tool_calls_succeeded": record["tool_calls_succeeded"],
+  519:                     "tool_calls_failed": record["tool_calls_failed"],
+  520:                     "final_message": record["final_message"],
+  521:                     "evidence": record["evidence"],
+  522:                 })
+  523: 
+  524:         errors = []
+  525:         warnings = [
+  526:             item for item in state.warnings
+  527:             if isinstance(item, str)
+  528:             and not item.startswith("manual_resume_authorization:v1:")
+  529:             and not item.startswith("manual_retry_authorization:v1:")
+  530:         ]
+  531:         verification = None
+  532:         state_revision = state.revision
+  533:         executed_steps = 0
+  534: 
+  535:         def make_resume_report(status, execution_status, latest_state):
+  536:             return ExecutionReport(
+  537:                 status=status,
+  538:                 execution_status=execution_status,
+  539:                 task_definition=dict(latest_state.task_definition),
+  540:                 plan=dict(latest_state.plan),
+  541:                 steps=tuple(dict(item) for item in reports),
+  542:                 verification=(
+  543:                     dict(verification)
+  544:                     if isinstance(verification, Mapping)
+  545:                     else None
+  546:                 ),
+  547:                 replans=latest_state.replans,
+  548:                 tool_calls=latest_state.tool_calls,
+  549:                 errors=tuple(errors),
+  550:                 warnings=tuple(warnings),
+  551:                 clarification_questions=tuple(
+  552:                     definition.clarification_questions
+  553:                 ),
+  554:             )
+  555: 
+  556:         for step in plan.steps:
+  557:             latest = self.task_state_store.load(task_id)
+  558:             record = next(
+  559:                 item for item in latest.steps
+  560:                 if item["step_id"] == step.step_id
+  561:             )
+  562: 
+  563:             if record["status"] == "completed":
+  564:                 continue
+  565: 
+  566:             if step.step_id not in resumable_ids:
+  567:                 raise ExecutionControllerError(
+  568:                     f"Step {step.step_id!r} was not authorized for resume."
+  569:                 )
+  570: 
+  571:             if not set(step.depends_on).issubset(completed):
+  572:                 errors.append(
+  573:                     f"Dependencies are not completed for step {step.step_id}."
+  574:                 )
+  575:                 latest = self.task_state_store.transition_task(
+  576:                     task_id,
+  577:                     "blocked",
+  578:                     execution_status="resume_dependency_blocked",
+  579:                     expected_revision=latest.revision,
+  580:                 )
+  581:                 return make_resume_report("blocked", "resume_dependency_blocked", latest)
+  582: 
+  583:             if executed_steps >= self.max_steps:
+  584:                 errors.append("Maximum resume step execution limit reached.")
+  585:                 latest = self.task_state_store.transition_task(
+  586:                     task_id,
+  587:                     "blocked",
+  588:                     execution_status="resume_limit_reached",
+  589:                     expected_revision=latest.revision,
+  590:                 )
+  591:                 return make_resume_report("blocked", "resume_limit_reached", latest)
+  592: 
+  593:             executed_steps += 1
+  594:             step_record = {
+  595:                 "step_id": step.step_id,
+  596:                 "objective": step.objective,
+  597:                 "plan_revision": plan.revision,
+  598:                 "status": "started",
+  599:                 "tool_calls": 0,
+  600:                 "tool_calls_succeeded": 0,
+  601:                 "tool_calls_failed": 0,
+  602:                 "final_message": "",
+  603:             }
+  604: 
+  605:             try:
+  606:                 if record["status"] == "pending":
+  607:                     latest = self.task_state_store.transition_step(
+  608:                         task_id,
+  609:                         step.step_id,
+  610:                         "ready",
+  611:                         expected_revision=latest.revision,
+  612:                     )
+  613: 
+  614:                 latest = self.task_state_store.transition_step(
+  615:                     task_id,
+  616:                     step.step_id,
+  617:                     "running",
+  618:                     expected_revision=latest.revision,
+  619:                 )
+  620:                 state_revision = latest.revision
+  621: 
+  622:                 available_tools = self.mcp_runtime.list_tools()
+  623:                 retrieval_query = self._retrieval_query(definition, step)
+  624:                 retrieval = self.tool_retriever.retrieve(
+  625:                     retrieval_query,
+  626:                     available_tools,
+  627:                     top_k=self.top_k,
+  628:                 )
+  629: 
+  630:                 selected = retrieval.get("selected")
+  631:                 if not isinstance(selected, list) or not selected:
+  632:                     raise NoToolsRetrievedError(
+  633:                         "Tool retrieval returned no usable tools."
+  634:                     )
+  635: 
+  636:                 async def event_callback(event, tool_call):
+  637:                     nonlocal state_revision
+  638:                     updated = self.task_state_store.record_step_progress(
+  639:                         task_id,
+  640:                         step.step_id,
+  641:                         event,
+  642:                         expected_revision=state_revision,
+  643:                     )
+  644:                     state_revision = updated.revision
+  645: 
+  646:                 loop = self._make_loop(
+  647:                     retrieval,
+  648:                     event_callback=event_callback,
+  649:                 )
+  650: 
+  651:                 completed_context = [
+  652:                     {
+  653:                         "step_id": item["step_id"],
+  654:                         "objective": item["objective"],
+  655:                         "final_message": item["final_message"],
+  656:                     }
+  657:                     for item in reports
+  658:                     if item["status"] == "completed"
+  659:                 ]
+  660: 
+  661:                 system_prompt = self._step_prompt(
+  662:                     definition,
+  663:                     plan,
+  664:                     step,
+  665:                     completed_context,
+  666:                 )
+  667: 
+  668:                 result = await loop.run(
+  669:                     task=step.objective,
+  670:                     system_prompt=system_prompt,
+  671:                 )
+  672: 
+  673:                 latest = self.task_state_store.load(task_id)
+  674:                 persisted_step = next(
+  675:                     item for item in latest.steps
+  676:                     if item["step_id"] == step.step_id
+  677:                 )
+  678: 
+  679:                 cumulative_calls = persisted_step["tool_calls"]
+  680:                 cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+  681:                 cumulative_failed = persisted_step["tool_calls_failed"]
+  682: 
+  683:                 step_record.update({
+  684:                     "status": result.status,
+  685:                     "tool_calls": cumulative_calls,
+  686:                     "tool_calls_succeeded": cumulative_succeeded,
+  687:                     "tool_calls_failed": cumulative_failed,
+  688:                     "final_message": result.final_message or "",
+  689:                     "finish_reason": result.finish_reason,
+  690:                 })
+  691: 
+  692:                 step_ok = (
+  693:                     result.status == "model_completed"
+  694:                     and cumulative_succeeded > 0
+  695:                     and cumulative_failed == 0
+  696:                     and bool(result.final_message)
+  697:                 )
+  698: 
+  699:                 if step_ok:
+  700:                     evidence = {
+  701:                         "tool_calls": cumulative_calls,
+  702:                         "tool_calls_succeeded": cumulative_succeeded,
+  703:                         "tool_calls_failed": cumulative_failed,
+  704:                     }
+  705:                     latest = self.task_state_store.transition_step(
+  706:                         task_id,
+  707:                         step.step_id,
+  708:                         "completed",
+  709:                         evidence=evidence,
+  710:                         final_message=result.final_message,
+  711:                         tool_calls=cumulative_calls,
+  712:                         tool_calls_succeeded=cumulative_succeeded,
+  713:                         tool_calls_failed=cumulative_failed,
+  714:                         expected_revision=latest.revision,
+  715:                     )
+  716:                     state_revision = latest.revision
+  717:                     step_record["status"] = "completed"
+  718:                     completed.add(step.step_id)
+  719:                     reports.append(step_record)
+  720:                     continue
+  721: 
+  722:                 latest = self.task_state_store.transition_step(
+  723:                     task_id,
+  724:                     step.step_id,
+  725:                     "failed",
+  726:                     error=(
+  727:                         "Resumed step did not produce sufficient successful "
+  728:                         "tool execution evidence."
+  729:                     ),
+  730:                     expected_revision=latest.revision,
+  731:                 )
+  732:                 state_revision = latest.revision
+  733:                 step_record["status"] = "failed"
+  734:                 reports.append(step_record)
+  735:                 errors.append(
+  736:                     f"Resumed step {step.step_id} did not produce sufficient evidence."
+  737:                 )
+  738: 
+  739:                 latest = self.task_state_store.transition_task(
+  740:                     task_id,
+  741:                     "blocked",
+  742:                     execution_status="resume_step_failed",
+  743:                     expected_revision=latest.revision,
+  744:                 )
+  745:                 return make_resume_report("blocked", "resume_step_failed", latest)
+  746: 
+  747:             except Exception as exc:
+  748:                 errors.append(
+  749:                     f"Resume step {step.step_id}: {type(exc).__name__}: {exc}"
+  750:                 )
+  751:                 latest = self.task_state_store.load(task_id)
+  752:                 current = next(
+  753:                     item for item in latest.steps
+  754:                     if item["step_id"] == step.step_id
+  755:                 )
+  756: 
+  757:                 if current["status"] in {"ready", "running"}:
+  758:                     latest = self.task_state_store.transition_step(
+  759:                         task_id,
+  760:                         step.step_id,
+  761:                         "failed",
+  762:                         error=f"{type(exc).__name__}: {exc}",
+  763:                         expected_revision=latest.revision,
+  764:                     )
+  765: 
+  766:                 if latest.status == "executing":
+  767:                     latest = self.task_state_store.transition_task(
+  768:                         task_id,
+  769:                         "blocked",
+  770:                         execution_status="resume_step_failed",
+  771:                         expected_revision=latest.revision,
+  772:                     )
+  773: 
+  774:                 step_record["status"] = "failed"
+  775:                 step_record["error"] = f"{type(exc).__name__}: {exc}"
+  776:                 reports.append(step_record)
+  777:                 return make_resume_report("blocked", "resume_step_failed", latest)
+  778: 
+  779:         latest = self.task_state_store.load(task_id)
+  780: 
+  781:         if any(item["status"] != "completed" for item in latest.steps):
+  782:             errors.append("Resume ended with one or more incomplete steps.")
+  783:             if latest.status == "executing":
+  784:                 latest = self.task_state_store.transition_task(
+  785:                     task_id,
+  786:                     "blocked",
+  787:                     execution_status="resume_incomplete",
+  788:                     expected_revision=latest.revision,
+  789:                 )
+  790:             return make_resume_report("blocked", "resume_incomplete", latest)
+  791: 
+  792:         if self.task_verifier is not None and project_path is not None:
+  793:             try:
+  794:                 verification = await self.task_verifier.verify(
+  795:                     definition.original_request,
+  796:                     project_path,
+  797:                     animation_name=animation_name,
+  798:                 )
+  799:                 if not isinstance(verification, Mapping):
+  800:                     warnings.append(
+  801:                         "TaskVerifier returned a non-mapping result."
+  802:                     )
+  803:                     verification = None
+  804:             except Exception as exc:
+  805:                 warnings.append(
+  806:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+  807:                 )
+  808: 
+  809:         warnings.append(
+  810:             "Task-level acceptance remains unverified: the current "
+  811:             "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+  812:         )
+  813: 
+  814:         latest = self.task_state_store.transition_task(
+  815:             task_id,
+  816:             "needs_review",
+  817:             execution_status="execution_completed",
+  818:             expected_revision=latest.revision,
+  819:         )
+  820: 
+  821:         return make_resume_report("needs_review", "execution_completed", latest)
+
+  841:     async def run(
+  842:         self,
+  843:         task: str | TaskDefinition,
+  844:         *,
+  845:         project_path: str | None = None,
+  846:         animation_name: str | None = None,
+  847:         task_id: str | None = None,
+  848:     ) -> ExecutionReport:
+  849:         errors: list[str] = []
+  850:         warnings: list[str] = []
+  851:         reports: list[dict[str, Any]] = []
+  852:         verification = None
+  853:         total_tool_calls = 0
+  854:         replans = 0
+  855:         state_revision = None
+  856:         persisted = False
+  857: 
+  858:         def make_report(*args, **kwargs):
+  859:             nonlocal state_revision
+  860: 
+  861:             report = self._report(*args, **kwargs)
+  862: 
+  863:             if not persisted:
+  864:                 return report
+  865: 
+  866:             target = {
+  867:                 "needs_review": "needs_review",
+  868:                 "blocked": "blocked",
+  869:                 "failed": "failed",
+  870:             }.get(report.status)
+  871: 
+  872:             if target is not None:
+  873:                 current = self.task_state_store.transition_task(
+  874:                     task_id,
+  875:                     target,
+  876:                     execution_status=report.execution_status,
+  877:                     expected_revision=state_revision,
+  878:                 )
+  879:                 state_revision = current.revision
+  880: 
+  881:             return report
+  882: 
+  883:         try:
+  884:             if isinstance(task, TaskDefinition):
+  885:                 definition = task
+  886:             elif isinstance(task, str) and task.strip():
+  887:                 if self.task_understanding is None:
+  888:                     raise ExecutionControllerError(
+  889:                         "A TaskUnderstanding instance is required for string tasks."
+  890:                     )
+  891:                 definition = await self.task_understanding.understand(task)
+  892:             else:
+  893:                 raise ExecutionControllerError(
+  894:                     "task must be a non-empty string or TaskDefinition."
+  895:                 )
+  896: 
+  897:             if not isinstance(definition, TaskDefinition):
+  898:                 raise ExecutionControllerError(
+  899:                     "TaskUnderstanding did not return TaskDefinition."
+  900:                 )
+  901: 
+  902:             self._task_dict(definition)
+  903: 
+  904:             if definition.clarification_required:
+  905:                 return make_report(
+  906:                     "clarification_required", "not_started", definition, None,
+  907:                     reports, None, 0, 0, errors, warnings,
+  908:                     definition.clarification_questions,
+  909:                 )
+  910: 
+  911:             if self.task_state_store is not None:
+  912:                 if (
+  913:                     not isinstance(task_id, str)
+  914:                     or not task_id.strip()
+  915:                 ):
+  916:                     raise ExecutionControllerError(
+  917:                         "task_id is required when TaskStateStore is enabled."
+  918:                     )
+  919: 
+  920:             plan = await self.dynamic_planner.plan(definition)
+  921:             if not isinstance(plan, ExecutionPlan):
+  922:                 raise ExecutionControllerError(
+  923:                     "DynamicPlanner.plan did not return ExecutionPlan."
+  924:                 )
+  925:             if plan.task_goal != definition.goal:
+  926:                 raise ExecutionControllerError("Initial plan goal does not match task.")
+  927:             self._plan_dict(plan)
+  928: 
+  929:             if self.task_state_store is not None:
+  930:                 state = self.task_state_store.create(
+  931:                     task_id,
+  932:                     task_definition=self._task_dict(definition),
+  933:                     plan=self._plan_dict(plan),
+  934:                 )
+  935:                 state_revision = state.revision
+  936: 
+  937:                 state = self.task_state_store.transition_task(
+  938:                     task_id,
+  939:                     "planning",
+  940:                     execution_status="planning",
+  941:                     expected_revision=state_revision,
+  942:                 )
+  943:                 state_revision = state.revision
+  944: 
+  945:                 state = self.task_state_store.transition_task(
+  946:                     task_id,
+  947:                     "executing",
+  948:                     execution_status="executing",
+  949:                     expected_revision=state_revision,
+  950:                 )
+  951:                 state_revision = state.revision
+  952:                 persisted = True
+  953: 
+  954:             completed: set[str] = set()
+  955:             failed_signatures: set[tuple[str, str]] = set()
+  956:             executed_steps = 0
+  957: 
+  958:             while True:
+  959:                 pending = [
+  960:                     step for step in plan.steps
+  961:                     if step.step_id not in completed
+  962:                 ]
+  963:                 if not pending:
+  964:                     break
+  965:                 if executed_steps >= self.max_steps:
+  966:                     errors.append("Maximum total step execution limit reached.")
+  967:                     return make_report(
+  968:                         "blocked", "limit_reached", definition, plan,
+  969:                         reports, verification, replans, total_tool_calls,
+  970:                         errors, warnings,
+  971:                     )
+  972: 
+  973:                 ready = [
+  974:                     step for step in pending
+  975:                     if set(step.depends_on).issubset(completed)
+  976:                 ]
+  977:                 if not ready:
+  978:                     errors.append(
+  979:                         "No executable step is ready; dependency graph is blocked."
+  980:                     )
+  981:                     return make_report(
+  982:                         "blocked", "blocked", definition, plan,
+  983:                         reports, verification, replans, total_tool_calls,
+  984:                         errors, warnings,
+  985:                     )
+  986: 
+  987:                 step = ready[0]
+  988:                 signature = self._step_signature(step)
+  989:                 if signature in failed_signatures:
+  990:                     errors.append(
+  991:                         f"Refusing to repeat previously failed step: {step.step_id}"
+  992:                     )
+  993:                     return make_report(
+  994:                         "blocked", "blocked", definition, plan,
+  995:                         reports, verification, replans, total_tool_calls,
+  996:                         errors, warnings,
+  997:                     )
+  998: 
+  999:                 executed_steps += 1
+ 1000:                 step_record = {
+ 1001:                     "step_id": step.step_id,
+ 1002:                     "objective": step.objective,
+ 1003:                     "plan_revision": plan.revision,
+ 1004:                     "status": "started",
+ 1005:                     "tool_calls": 0,
+ 1006:                     "tool_calls_succeeded": 0,
+ 1007:                     "tool_calls_failed": 0,
+ 1008:                     "final_message": "",
+ 1009:                 }
+ 1010: 
+ 1011:                 try:
+ 1012:                     if persisted:
+ 1013:                         state = self.task_state_store.transition_step(
+ 1014:                             task_id,
+ 1015:                             step.step_id,
+ 1016:                             "ready",
+ 1017:                             expected_revision=state_revision,
+ 1018:                         )
+ 1019:                         state_revision = state.revision
+ 1020: 
+ 1021:                         state = self.task_state_store.transition_step(
+ 1022:                             task_id,
+ 1023:                             step.step_id,
+ 1024:                             "running",
+ 1025:                             expected_revision=state_revision,
+ 1026:                         )
+ 1027:                         state_revision = state.revision
+ 1028: 
+ 1029:                     available_tools = self.mcp_runtime.list_tools()
+ 1030:                     retrieval_query = self._retrieval_query(definition, step)
+ 1031:                     retrieval = self.tool_retriever.retrieve(
+ 1032:                         retrieval_query,
+ 1033:                         available_tools,
+ 1034:                         top_k=self.top_k,
+ 1035:                     )
+ 1036:                     selected = retrieval.get("selected")
+ 1037:                     if not isinstance(selected, list) or not selected:
+ 1038:                         raise NoToolsRetrievedError(
+ 1039:                             "Tool retrieval returned no usable tools."
+ 1040:                         )
+ 1041: 
+ 1042:                     event_callback = None
+ 1043: 
+ 1044:                     if persisted:
+ 1045:                         async def event_callback(event, tool_call):
+ 1046:                             nonlocal state_revision
+ 1047:                             state = self.task_state_store.record_step_progress(
+ 1048:                                 task_id,
+ 1049:                                 step.step_id,
+ 1050:                                 event,
+ 1051:                                 expected_revision=state_revision,
+ 1052:                             )
+ 1053:                             state_revision = state.revision
+ 1054: 
+ 1055:                     loop = self._make_loop(
+ 1056:                         retrieval,
+ 1057:                         event_callback=event_callback,
+ 1058:                     )
+ 1059:                     completed_context = [
+ 1060:                         {
+ 1061:                             "step_id": item["step_id"],
+ 1062:                             "objective": item["objective"],
+ 1063:                             "final_message": item["final_message"],
+ 1064:                         }
+ 1065:                         for item in reports
+ 1066:                         if item["status"] == "completed"
+ 1067:                     ]
+ 1068:                     system_prompt = self._step_prompt(
+ 1069:                         definition, plan, step, completed_context
+ 1070:                     )
+ 1071:                     result = await loop.run(
+ 1072:                         task=step.objective,
+ 1073:                         system_prompt=system_prompt,
+ 1074:                     )
+ 1075:                     step_record.update({
+ 1076:                         "status": result.status,
+ 1077:                         "tool_calls": result.tool_calls,
+ 1078:                         "tool_calls_succeeded": result.tool_calls_succeeded,
+ 1079:                         "tool_calls_failed": result.tool_calls_failed,
+ 1080:                         "final_message": result.final_message or "",
+ 1081:                         "finish_reason": result.finish_reason,
+ 1082:                     })
+ 1083:                     total_tool_calls += result.tool_calls
+ 1084: 
+ 1085:                     # A model's final text alone is not execution evidence.
+ 1086:                     step_ok = (
+ 1087:                         result.status == "model_completed"
+ 1088:                         and result.tool_calls_succeeded > 0
+ 1089:                         and result.tool_calls_failed == 0
+ 1090:                         and bool(result.final_message)
+ 1091:                     )
+ 1092:                     if step_ok:
+ 1093:                         if persisted:
+ 1094:                             state = self.task_state_store.transition_step(
+ 1095:                                 task_id,
+ 1096:                                 step.step_id,
+ 1097:                                 "completed",
+ 1098:                                 evidence={
+ 1099:                                     "tool_calls": result.tool_calls,
+ 1100:                                     "tool_calls_succeeded": result.tool_calls_succeeded,
+ 1101:                                     "tool_calls_failed": result.tool_calls_failed,
+ 1102:                                 },
+ 1103:                                 final_message=result.final_message,
+ 1104:                                 tool_calls=result.tool_calls,
+ 1105:                                 tool_calls_succeeded=result.tool_calls_succeeded,
+ 1106:                                 tool_calls_failed=result.tool_calls_failed,
+ 1107:                                 expected_revision=state_revision,
+ 1108:                             )
+ 1109:                             state_revision = state.revision
+ 1110: 
+ 1111:                         step_record["status"] = "completed"
+ 1112:                         completed.add(step.step_id)
+ 1113:                         reports.append(step_record)
+ 1114:                         continue
+ 1115: 
+ 1116:                     if persisted:
+ 1117:                         state = self.task_state_store.transition_step(
+ 1118:                             task_id,
+ 1119:                             step.step_id,
+ 1120:                             "failed",
+ 1121:                             error=(
+ 1122:                                 "Step did not produce sufficient successful "
+ 1123:                                 "tool execution evidence."
+ 1124:                             ),
+ 1125:                             expected_revision=state_revision,
+ 1126:                         )
+ 1127:                         state_revision = state.revision
+ 1128: 
+ 1129:                     step_record["status"] = "failed"
+ 1130:                     reports.append(step_record)
+ 1131:                     failed_signatures.add(signature)
+ 1132:                     errors.append(
+ 1133:                         f"Step {step.step_id} did not produce sufficient "
+ 1134:                         "successful tool execution evidence."
+ 1135:                     )
+ 1136: 
+ 1137:                 except NoToolsRetrievedError as exc:
+ 1138:                     if persisted:
+ 1139:                         state = self.task_state_store.transition_step(
+ 1140:                             task_id,
+ 1141:                             step.step_id,
+ 1142:                             "failed",
+ 1143:                             error=f"{type(exc).__name__}: {exc}",
+ 1144:                             expected_revision=state_revision,
+ 1145:                         )
+ 1146:                         state_revision = state.revision
+ 1147: 
+ 1148:                     step_record["status"] = "failed"
+ 1149:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1150:                     reports.append(step_record)
+ 1151:                     errors.append(
+ 1152:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1153:                     )
+ 1154:                     return make_report(
+ 1155:                         "blocked", "step_failed", definition, plan,
+ 1156:                         reports, verification, replans, total_tool_calls,
+ 1157:                         errors, warnings,
+ 1158:                     )
+ 1159:                 except Exception as exc:
+ 1160:                     if persisted:
+ 1161:                         try:
+ 1162:                             latest = self.task_state_store.load(task_id)
+ 1163:                             current_step = next(
+ 1164:                                 item for item in latest.steps
+ 1165:                                 if item["step_id"] == step.step_id
+ 1166:                             )
+ 1167:                             if current_step["status"] in {"ready", "running"}:
+ 1168:                                 state = self.task_state_store.transition_step(
+ 1169:                                     task_id,
+ 1170:                                     step.step_id,
+ 1171:                                     "failed",
+ 1172:                                     error=f"{type(exc).__name__}: {exc}",
+ 1173:                                     expected_revision=latest.revision,
+ 1174:                                 )
+ 1175:                                 state_revision = state.revision
+ 1176:                         except Exception:
+ 1177:                             # Preserve the original exception. A still-running
+ 1178:                             # state is safer than fabricating a completed result.
+ 1179:                             pass
+ 1180: 
+ 1181:                     step_record["status"] = "failed"
+ 1182:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1183:                     reports.append(step_record)
+ 1184:                     failed_signatures.add(signature)
+ 1185:                     errors.append(
+ 1186:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1187:                     )
+ 1188: 
+ 1189:                 if replans >= self.max_replans:
+ 1190:                     return make_report(
+ 1191:                         "blocked", "step_failed", definition, plan,
+ 1192:                         reports, verification, replans, total_tool_calls,
+ 1193:                         errors, warnings,
+ 1194:                     )
+ 1195: 
+ 1196:                 feedback = (
+ 1197:                     f"Step {step.step_id} failed. "
+ 1198:                     f"Objective: {step.objective}. "
+ 1199:                     f"Observed result: {step_record.get('error') or step_record.get('final_message')}. "
+ 1200:                     "Do not assume the step succeeded. Propose a revised plan."
+ 1201:                 )
+ 1202:                 current_state = {
+ 1203:                     "completed_step_ids": sorted(completed),
+ 1204:                     "failed_step_id": step.step_id,
+ 1205:                     "failed_step_objective": step.objective,
+ 1206:                     "step_reports": reports[-12:],
+ 1207:                     "remaining_step_ids": [
+ 1208:                         item.step_id for item in plan.steps
+ 1209:                         if item.step_id not in completed
+ 1210:                     ],
+ 1211:                 }
+ 1212:                 try:
+ 1213:                     new_plan = await self.dynamic_planner.replan(
+ 1214:                         definition,
+ 1215:                         plan,
+ 1216:                         feedback,
+ 1217:                         current_state=current_state,
+ 1218:                     )
+ 1219:                 except Exception as exc:
+ 1220:                     errors.append(
+ 1221:                         f"Replanning failed: {type(exc).__name__}: {exc}"
+ 1222:                     )
+ 1223:                     return make_report(
+ 1224:                         "blocked", "replanning_failed", definition, plan,
+ 1225:                         reports, verification, replans, total_tool_calls,
+ 1226:                         errors, warnings,
+ 1227:                     )
+ 1228: 
+ 1229:                 if not isinstance(new_plan, ExecutionPlan):
+ 1230:                     errors.append("Replanner returned an invalid plan object.")
+ 1231:                     return make_report(
+ 1232:                         "blocked", "replanning_failed", definition, plan,
+ 1233:                         reports, verification, replans, total_tool_calls,
+ 1234:                         errors, warnings,
+ 1235:                     )
+ 1236:                 if new_plan.task_goal != definition.goal:
+ 1237:                     errors.append("Replanned goal differs from the original task.")
+ 1238:                     return make_report(
+ 1239:                         "blocked", "replanning_rejected", definition, plan,
+ 1240:                         reports, verification, replans, total_tool_calls,
+ 1241:                         errors, warnings,
+ 1242:                     )
+ 1243:                 if new_plan.revision != plan.revision + 1:
+ 1244:                     errors.append("Replanned revision is not sequential.")
+ 1245:                     return make_report(
+ 1246:                         "blocked", "replanning_rejected", definition, plan,
+ 1247:                         reports, verification, replans, total_tool_calls,
+ 1248:                         errors, warnings,
+ 1249:                     )
+ 1250:                 if not self._preserves_completed(plan, new_plan, completed):
+ 1251:                     errors.append(
+ 1252:                         "Replan attempted to remove or alter a completed step."
+ 1253:                     )
+ 1254:                     return make_report(
+ 1255:                         "blocked", "replanning_rejected", definition, plan,
+ 1256:                         reports, verification, replans, total_tool_calls,
+ 1257:                         errors, warnings,
+ 1258:                     )
+ 1259:                 self._plan_dict(new_plan)
+ 1260: 
+ 1261:                 if persisted:
+ 1262:                     try:
+ 1263:                         state = self.task_state_store.apply_replan(
+ 1264:                             task_id,
+ 1265:                             self._plan_dict(new_plan),
+ 1266:                             expected_revision=state_revision,
+ 1267:                         )
+ 1268:                         state_revision = state.revision
+ 1269:                     except Exception as exc:
+ 1270:                         errors.append(
+ 1271:                             "Replan persistence failed; in-memory plan was not "
+ 1272:                             f"changed: {type(exc).__name__}: {exc}"
+ 1273:                         )
+ 1274:                         return make_report(
+ 1275:                             "blocked", "replanning_persistence_failed",
+ 1276:                             definition, plan, reports, verification,
+ 1277:                             replans, total_tool_calls, errors, warnings,
+ 1278:                         )
+ 1279: 
+ 1280:                 # Memory is updated only after durable persistence succeeds.
+ 1281:                 plan = new_plan
+ 1282:                 replans += 1
+ 1283: 
+ 1284:             if self.task_verifier is not None and project_path is not None:
+ 1285:                 try:
+ 1286:                     verification = await self.task_verifier.verify(
+ 1287:                         definition.original_request,
+ 1288:                         project_path,
+ 1289:                         animation_name=animation_name,
+ 1290:                     )
+ 1291:                     if not isinstance(verification, Mapping):
+ 1292:                         warnings.append("TaskVerifier returned a non-mapping result.")
+ 1293:                         verification = None
+ 1294:                 except Exception as exc:
+ 1295:                     warnings.append(
+ 1296:                         f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1297:                     )
+ 1298: 
+ 1299:             warnings.append(
+ 1300:                 "Task-level acceptance remains unverified: the current "
+ 1301:                 "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1302:             )
+ 1303:             return make_report(
+ 1304:                 "needs_review", "execution_completed", definition, plan,
+ 1305:                 reports, verification, replans, total_tool_calls,
+ 1306:                 errors, warnings,
+ 1307:             )
+ 1308: 
+ 1309:         except Exception as exc:
+ 1310:             errors.append(f"{type(exc).__name__}: {exc}")
+ 1311:             return make_report(
+ 1312:                 "failed", "not_completed", None, None,
+ 1313:                 reports, verification, replans, total_tool_calls,
+ 1314:                 errors, warnings,
+ 1315:             )
+
+====================================================================================================
+TEST INVENTORY: tests/test_task_understanding.py
+SHA256: 3b1c5775fdbe85f2932e0dcaaddcdc22cb041675d102ef07a3706505db3b85cb
+SIZE: 9633 bytes
+LINES: 337
+TEST COUNT: 27
+   68-   85: test_valid_task_definition
+   88-   98: test_task_definition_to_dict_is_json_serializable
+  101-  109: test_task_definition_is_immutable
+  112-  116: test_malformed_json_is_rejected
+  119-  124: test_markdown_code_fence_is_rejected
+  127-  131: test_non_object_json_is_rejected
+  134-  141: test_missing_required_field_is_rejected
+  144-  149: test_unknown_field_is_rejected
+  152-  157: test_wrong_array_type_is_rejected
+  160-  165: test_empty_array_items_are_rejected
+  168-  173: test_duplicate_array_items_are_rejected
+  176-  181: test_wrong_boolean_type_is_rejected
+  184-  189: test_unknown_operation_is_rejected
+  192-  201: test_modify_operation_escalates_risk_to_medium
+  204-  213: test_delete_operation_escalates_risk_to_high
+  216-  225: test_program_never_downgrades_model_risk
+  228-  233: test_invalid_risk_level_is_rejected
+  236-  244: test_clarification_requires_questions
+  247-  255: test_questions_are_rejected_when_clarification_is_not_required
+  258-  270: test_valid_clarification_is_preserved
+  273-  281: test_duplicate_json_keys_are_rejected
+  284-  290: test_empty_user_task_is_rejected_before_llm_call
+  293-  297: test_invalid_response_type_is_rejected
+  300-  316: test_tool_call_response_is_rejected
+  319-  323: test_llm_exception_is_wrapped
+  326-  330: test_constructor_rejects_invalid_token_limit
+  333-  337: test_constructor_rejects_invalid_temperature
+
+--- SELECTED TEST BODIES ---
+  192: def test_modify_operation_escalates_risk_to_medium():
+  193:     payload = make_payload(
+  194:         risk_level="low",
+  195:         allowed_operations=["inspect", "modify"],
+  196:     )
+  197:     client = FakeLLM(response=make_response(json.dumps(payload)))
+  198: 
+  199:     result = run_understanding(client)
+  200: 
+  201:     assert result.risk_level == "medium"
+
+  204: def test_delete_operation_escalates_risk_to_high():
+  205:     payload = make_payload(
+  206:         risk_level="low",
+  207:         allowed_operations=["delete"],
+  208:     )
+  209:     client = FakeLLM(response=make_response(json.dumps(payload)))
+  210: 
+  211:     result = run_understanding(client)
+  212: 
+  213:     assert result.risk_level == "high"
+
+  300: def test_tool_call_response_is_rejected():
+  301:     response = LLMResponse(
+  302:         message=LLMMessage(
+  303:             role="assistant",
+  304:             tool_calls=(
+  305:                 ToolCall(
+  306:                     id="call_001",
+  307:                     name="inspect_project",
+  308:                     arguments={"path": "TestCharacter"},
+  309:                 ),
+  310:             ),
+  311:         )
+  312:     )
+  313:     client = FakeLLM(response=response)
+  314: 
+  315:     with pytest.raises(TaskUnderstandingError, match="must not invoke tools"):
+  316:         run_understanding(client)
+
+====================================================================================================
+TEST INVENTORY: tests/test_dynamic_planner.py
+SHA256: 4aedfbd245d59b017d42d3b22fdc8398f091480d617f80d475df1388d3448ddb
+SIZE: 11677 bytes
+LINES: 379
+TEST COUNT: 30
+   94-  104: test_initial_plan_returns_execution_plan
+  107-  111: test_plan_is_json_serializable
+  114-  117: test_plan_does_not_expose_tool_specs
+  120-  124: test_initial_plan_requires_empty_replan_rationale
+  127-  131: test_unknown_top_level_field_rejected
+  134-  139: test_permission_field_is_rejected
+  142-  147: test_unknown_step_field_rejected
+  150-  155: test_duplicate_step_ids_rejected
+  158-  163: test_unknown_dependency_rejected
+  166-  171: test_self_dependency_rejected
+  174-  179: test_dependency_cycle_rejected
+  182-  187: test_non_topological_order_is_allowed_when_dag_is_valid
+  190-  195: test_empty_verification_criteria_rejected
+  198-  203: test_invalid_step_id_rejected
+  206-  210: test_wrong_task_goal_rejected
+  213-  220: test_duplicate_json_keys_rejected
+  223-  227: test_non_json_response_rejected
+  230-  234: test_non_object_json_rejected
+  237-  240: test_truncated_response_rejected
+  243-  254: test_tool_call_response_rejected
+  257-  260: test_llm_exception_is_wrapped
+  263-  271: test_clarification_required_blocks_planning
+  274-  277: test_invalid_task_type_rejected
+  280-  285: test_invalid_constructor_parameters_rejected
+  288-  312: test_replan_increments_revision_and_uses_feedback
+  315-  327: test_replan_requires_rationale
+  330-  341: test_replan_rejects_wrong_task_plan
+  344-  349: test_replan_rejects_empty_feedback
+  352-  364: test_current_state_must_be_json_serializable
+  367-  379: test_current_state_must_be_mapping
+
+--- SELECTED TEST BODIES ---
+  134: def test_permission_field_is_rejected():
+  135:     payload = make_payload()
+  136:     payload["permissions"] = ["modify"]
+  137:     planner, _ = planner_for(payload)
+  138:     with pytest.raises(PlanningError, match="unknown"):
+  139:         run(planner.plan(make_task()))
+
+  243: def test_tool_call_response_rejected():
+  244:     planner, _ = planner_for(
+  245:         tool_calls=(
+  246:             ToolCall(
+  247:                 id="call_1",
+  248:                 name="inspect_project",
+  249:                 arguments={"path": "TestCharacter"},
+  250:             ),
+  251:         )
+  252:     )
+  253:     with pytest.raises(PlanningError, match="tool calls"):
+  254:         run(planner.plan(make_task()))
+
+====================================================================================================
+TEST INVENTORY: tests/test_tool_execution_loop.py
+SHA256: b63e7e2a19f03cf181f4f36c5096dbfdecc14a6ef39b7c81298e8a7d2716d89c
+SIZE: 13457 bytes
+LINES: 491
+TEST COUNT: 19
+  100-  129: test_multi_round_tool_execution_and_final_answer decorators=['pytest.mark.asyncio']
+  133-  158: test_invalid_arguments_are_returned_to_model decorators=['pytest.mark.asyncio']
+  162-  184: test_mcp_failure_is_reported_and_same_call_is_blocked decorators=['pytest.mark.asyncio']
+  188-  201: test_changed_arguments_can_be_retried decorators=['pytest.mark.asyncio']
+  205-  223: test_max_rounds_stops_execution decorators=['pytest.mark.asyncio']
+  227-  255: test_max_tool_calls_stops_remaining_calls decorators=['pytest.mark.asyncio']
+  259-  273: test_duplicate_tool_call_ids_are_rejected decorators=['pytest.mark.asyncio']
+  277-  294: test_unlisted_tool_is_never_executed decorators=['pytest.mark.asyncio']
+  298-  307: test_write_tool_is_blocked_by_default decorators=['pytest.mark.asyncio']
+  311-  318: test_write_tool_runs_when_project_edits_are_enabled decorators=['pytest.mark.asyncio']
+  322-  329: test_destructive_tool_requires_both_permissions decorators=['pytest.mark.asyncio']
+  333-  343: test_destructive_tool_runs_only_when_both_permissions_enabled decorators=['pytest.mark.asyncio']
+  347-  355: test_missing_annotations_are_denied decorators=['pytest.mark.asyncio']
+  359-  369: test_final_answer_without_tool_calls decorators=['pytest.mark.asyncio']
+  373-  389: test_length_finish_reason_is_incomplete decorators=['pytest.mark.asyncio']
+  392-  410: test_invalid_limits_are_rejected
+  414-  435: test_started_event_failure_prevents_mcp_execution decorators=['pytest.mark.asyncio']
+  439-  463: test_mcp_failure_emits_failed_event decorators=['pytest.mark.asyncio']
+  467-  491: test_succeeded_event_failure_is_not_misreported_as_tool_failure decorators=['pytest.mark.asyncio']
+
+--- SELECTED TEST BODIES ---
+  227: async def test_max_tool_calls_stops_remaining_calls():
+  228:     llm = FakeLLM([
+  229:         assistant_tool(
+  230:             call("call_1"),
+  231:             call("call_2"),
+  232:         )
+  233:     ])
+  234:     mcp = FakeMCP()
+  235: 
+  236:     loop = ToolExecutionLoop(
+  237:         llm,
+  238:         mcp,
+  239:         retrieval(),
+  240:         max_tool_calls=1,
+  241:     )
+  242: 
+  243:     result = await loop.run("Inspect.", "Expert.")
+  244: 
+  245:     assert result.status == "max_tool_calls"
+  246:     assert len(mcp.calls) == 1
+  247:     assert result.tool_calls == 1
+  248: 
+  249:     tool_messages = [
+  250:         item for item in result.messages if item.role == "tool"
+  251:     ]
+  252: 
+  253:     assert len(tool_messages) == 2
+  254:     assert tool_messages[1].tool_call_id == "call_2"
+  255:     assert "tool_call_limit" in tool_messages[1].content
+
+  259: async def test_duplicate_tool_call_ids_are_rejected():
+  260:     llm = FakeLLM([
+  261:         assistant_tool(
+  262:             call("duplicate"),
+  263:             call("duplicate"),
+  264:         )
+  265:     ])
+  266:     mcp = FakeMCP()
+  267: 
+  268:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  269: 
+  270:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+  271:         await loop.run("Inspect.", "Expert.")
+  272: 
+  273:     assert mcp.calls == []
+
+  322: async def test_destructive_tool_requires_both_permissions():
+  323:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  324:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  325:     mcp = FakeMCP(annotations=annotations)
+  326:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations), allow_project_edits=True)
+  327:     result = await loop.run("Convert project.", "Expert.")
+  328:     assert result.tool_calls_failed == 1
+  329:     assert mcp.calls == []
+
+  333: async def test_destructive_tool_runs_only_when_both_permissions_enabled():
+  334:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  335:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  336:     mcp = FakeMCP(annotations=annotations)
+  337:     loop = ToolExecutionLoop(
+  338:         llm, mcp, retrieval(annotations),
+  339:         allow_project_edits=True, allow_destructive_actions=True,
+  340:     )
+  341:     result = await loop.run("Convert project.", "Expert.")
+  342:     assert result.tool_calls_succeeded == 1
+  343:     assert len(mcp.calls) == 1
+
+  359: async def test_final_answer_without_tool_calls():
+  360:     llm = FakeLLM([assistant_final("No tools needed.")])
+  361:     mcp = FakeMCP()
+  362: 
+  363:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  364:     result = await loop.run("Explain.", "Expert.")
+  365: 
+  366:     assert result.status == "model_completed"
+  367:     assert result.final_message == "No tools needed."
+  368:     assert result.rounds == 1
+  369:     assert result.tool_calls == 0
+
+====================================================================================================
+TEST INVENTORY: tests/test_execution_controller.py
+SHA256: 6fffd8fffab809fb41a19aac817b2ea88fe06e01b2f6d1f30c426da0e171f61a
+SIZE: 28143 bytes
+LINES: 901
+TEST COUNT: 24
+  187-  198: test_executes_plan_step_and_returns_needs_review
+  201-  205: test_string_task_uses_task_understanding
+  208-  219: test_clarification_stops_before_planning_or_tools
+  222-  232: test_dependency_order_is_respected
+  235-  244: test_each_step_gets_fresh_tool_retrieval_and_loop
+  247-  253: test_no_tool_retrieval_blocks_execution
+  256-  261: test_model_text_without_successful_tool_call_is_not_completion
+  264-  271: test_tool_failure_is_not_counted_as_completed
+  274-  305: test_failed_step_replans_with_bounded_feedback
+  308-  332: test_replan_cannot_remove_completed_step
+  335-  349: test_replan_cannot_repeat_identical_failed_step
+  352-  361: test_max_step_limit_is_enforced
+  364-  374: test_verifier_result_is_reported_but_acceptance_is_not_claimed
+  377-  379: test_invalid_constructor_limits_are_rejected
+  382-  390: test_report_to_dict_returns_json_compatible_data
+  517-  543: test_resume_preserves_completed_steps_and_cumulative_unknown_calls
+  546-  557: test_resume_rejects_missing_task_level_authorization
+  560-  589: test_resume_failure_blocks_task_without_replanning
+  591-  666: test_concurrent_resume_is_rejected_without_corrupting_active_resume
+  678-  697: test_resume_rejects_invalid_task_authorization_audit
+  700-  719: test_resume_rejects_future_task_authorization_revision
+  722-  741: test_resume_rejects_unhashable_authorized_step_id
+  744-  763: test_resume_rejects_invalid_interrupted_step_retry_audit
+  768-  901: test_resume_success_event_persistence_failure_preserves_unknown_outcome
+
+--- SELECTED TEST BODIES ---
+  256: def test_model_text_without_successful_tool_call_is_not_completion():
+  257:     instance, _ = controller(result=FakeResult(tool_calls=0, succeeded=0))
+  258:     report = run(instance.run(make_task()))
+  259: 
+  260:     assert report.status == "blocked"
+  261:     assert report.steps[0]["status"] == "failed"
+
+====================================================================================================
+TEST INVENTORY: tests/test_model_escalation.py
+SHA256: 945d0fbaade41f4f0ca06f33a2565279cedec9ced8aeaf6aff1a5e77f7fb040a
+SIZE: 8073 bytes
+LINES: 286
+TEST COUNT: 18
+   38-   43: test_valid_escalation_request_parses_and_normalizes
+   46-   50: test_escalation_request_is_immutable
+   53-   57: test_wrong_tool_name_is_rejected
+   60-   67: test_missing_argument_is_rejected
+   70-   77: test_unknown_argument_is_rejected
+   91-   98: test_invalid_argument_values_are_rejected decorators=["pytest.mark.parametrize('field,value', [('reason', ''), ('reason', ' ' * 2), ('unresolved_problem', ''), ('remaining_objective', ''), ('context_summary', ''), ('attempted_approaches', 'not-an-array')])"]
+  101-  108: test_reason_length_limit_is_enforced
+  111-  118: test_attempted_approach_count_limit_is_enforced
+  121-  128: test_attempted_approach_item_length_limit_is_enforced
+  131-  138: test_non_string_approach_is_rejected
+  141-  152: test_tool_spec_is_strict_and_has_no_extra_properties
+  155-  160: test_tool_spec_returns_independent_schema_objects
+  163-  186: test_event_serialization_is_allowlisted
+  200-  209: test_invalid_event_values_are_rejected decorators=["pytest.mark.parametrize('kwargs', [{'phase': 'unknown'}, {'outcome': 'maybe'}, {'reason_code': 'UpperCase'}, {'reason_code': 'contains spaces'}, {'timestamp': 'not-a-timestamp'}, {'timestamp': '2026-12-24T12:00:00'}])"]
+  212-  236: test_audit_sink_appends_jsonl_records
+  239-  245: test_audit_sink_rejects_wrong_event_type
+  248-  261: test_audit_sink_does_not_create_missing_parent
+  264-  286: test_audit_sink_serializes_concurrent_appends
+
+--- SELECTED TEST BODIES ---
+   38: def test_valid_escalation_request_parses_and_normalizes():
+   39:     request = ModelEscalationRequest.from_tool_call(escalation_call())
+   40: 
+   41:     assert request.reason.startswith("The local model")
+   42:     assert len(request.attempted_approaches) == 2
+   43:     assert request.remaining_objective == "Produce a valid dependency plan."
+
+   46: def test_escalation_request_is_immutable():
+   47:     request = ModelEscalationRequest.from_tool_call(escalation_call())
+   48: 
+   49:     with pytest.raises((AttributeError, TypeError)):
+   50:         request.reason = "changed"
+
+====================================================================================================
+TEST INVENTORY: tests/test_model_escalation_session.py
+SHA256: 1f551a7cae34c583ba76b59eb4b02405ef1125cc8b0475ea0c9abe00d7e22538
+SIZE: 10137 bytes
+LINES: 357
+TEST COUNT: 13
+   92-  128: test_session_starts_local_and_continues_on_cloud_after_acceptance decorators=['pytest.mark.asyncio']
+  131-  141: test_escalation_before_successful_local_response_is_rejected
+  145-  161: test_local_only_session_never_escalates decorators=['pytest.mark.asyncio']
+  165-  180: test_cloud_only_session_rejects_semantic_escalation decorators=['pytest.mark.asyncio']
+  184-  197: test_technical_fallback_marks_session_as_already_on_cloud decorators=['pytest.mark.asyncio']
+  201-  213: test_disabled_cloud_rejects_escalation decorators=['pytest.mark.asyncio']
+  217-  235: test_session_accepts_only_one_escalation decorators=['pytest.mark.asyncio']
+  239-  255: test_session_policy_is_snapshotted_at_creation decorators=['pytest.mark.asyncio']
+  259-  279: test_concurrent_sessions_have_independent_escalation_state decorators=['pytest.mark.asyncio']
+  283-  302: test_escalation_audit_sink_failure_does_not_change_session decorators=['pytest.mark.asyncio']
+  305-  312: test_async_escalation_callback_is_rejected
+  316-  339: test_escalation_audit_contains_no_prompt_or_context decorators=['pytest.mark.asyncio']
+  343-  357: test_cancelled_local_request_cannot_be_escalated decorators=['pytest.mark.asyncio']
+
+--- SELECTED TEST BODIES ---
+  131: def test_escalation_before_successful_local_response_is_rejected():
+  132:     local = FakeClient()
+  133:     cloud = FakeClient()
+  134:     session = make_coordinator(
+  135:         make_local(local), make_cloud(cloud)
+  136:     ).create_escalation_session()
+  137: 
+  138:     assert session.request_escalation(
+  139:         make_escalation_request(), phase="planning"
+  140:     ) is False
+  141:     assert session.escalated is False
+
+  145: async def test_local_only_session_never_escalates():
+  146:     local = FakeClient()
+  147:     cloud = FakeClient()
+  148:     session = make_coordinator(
+  149:         make_local(local),
+  150:         make_cloud(cloud),
+  151:         ModelUsagePolicy.LOCAL_ONLY,
+  152:     ).create_escalation_session()
+  153: 
+  154:     await session.complete(make_request())
+  155: 
+  156:     assert session.request_escalation(
+  157:         make_escalation_request(), phase="execution"
+  158:     ) is False
+  159:     assert await session.complete(make_request())
+  160:     assert local.calls == 2
+  161:     assert cloud.calls == 0
+
+  165: async def test_cloud_only_session_rejects_semantic_escalation():
+  166:     local = FakeClient()
+  167:     cloud = FakeClient()
+  168:     session = make_coordinator(
+  169:         make_local(local),
+  170:         make_cloud(cloud),
+  171:         ModelUsagePolicy.CLOUD_ONLY,
+  172:     ).create_escalation_session()
+  173: 
+  174:     await session.complete(make_request())
+  175: 
+  176:     assert session.request_escalation(
+  177:         make_escalation_request(), phase="execution"
+  178:     ) is False
+  179:     assert local.calls == 0
+  180:     assert cloud.calls == 1
+
+  201: async def test_disabled_cloud_rejects_escalation():
+  202:     local = FakeClient()
+  203:     cloud = FakeClient()
+  204:     session = make_coordinator(
+  205:         make_local(local), make_cloud(cloud, enabled=False)
+  206:     ).create_escalation_session()
+  207: 
+  208:     await session.complete(make_request())
+  209: 
+  210:     assert session.request_escalation(
+  211:         make_escalation_request(), phase="execution"
+  212:     ) is False
+  213:     assert cloud.calls == 0
+
+  217: async def test_session_accepts_only_one_escalation():
+  218:     local = FakeClient()
+  219:     cloud = FakeClient()
+  220:     session = make_coordinator(
+  221:         make_local(local), make_cloud(cloud)
+  222:     ).create_escalation_session()
+  223: 
+  224:     await session.complete(make_request())
+  225: 
+  226:     assert session.request_escalation(
+  227:         make_escalation_request(), phase="execution"
+  228:     ) is True
+  229:     assert session.request_escalation(
+  230:         make_escalation_request(), phase="execution"
+  231:     ) is False
+  232: 
+  233:     await session.complete(make_request())
+  234:     assert local.calls == 1
+  235:     assert cloud.calls == 1
+
+  259: async def test_concurrent_sessions_have_independent_escalation_state():
+  260:     local = FakeClient()
+  261:     cloud = FakeClient()
+  262:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  263:     first = coordinator.create_escalation_session()
+  264:     second = coordinator.create_escalation_session()
+  265: 
+  266:     await first.complete(make_request())
+  267:     await second.complete(make_request())
+  268: 
+  269:     assert first.request_escalation(
+  270:         make_escalation_request(), phase="execution"
+  271:     ) is True
+  272: 
+  273:     await first.complete(make_request())
+  274:     await second.complete(make_request())
+  275: 
+  276:     assert local.calls == 3
+  277:     assert cloud.calls == 1
+  278:     assert first.escalated is True
+  279:     assert second.escalated is False
+
+  283: async def test_escalation_audit_sink_failure_does_not_change_session():
+  284:     local = FakeClient()
+  285:     cloud = FakeClient()
+  286:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  287: 
+  288:     def broken_sink(event):
+  289:         raise OSError("audit unavailable")
+  290: 
+  291:     session = coordinator.create_escalation_session(
+  292:         event_callback=broken_sink
+  293:     )
+  294:     await session.complete(make_request())
+  295: 
+  296:     assert session.request_escalation(
+  297:         make_escalation_request(), phase="execution"
+  298:     ) is True
+  299:     await session.complete(make_request())
+  300: 
+  301:     assert local.calls == 1
+  302:     assert cloud.calls == 1
+
+  305: def test_async_escalation_callback_is_rejected():
+  306:     async def callback(event):
+  307:         return None
+  308: 
+  309:     coordinator = make_coordinator(make_local(FakeClient()), None)
+  310: 
+  311:     with pytest.raises(TypeError, match="synchronous"):
+  312:         coordinator.create_escalation_session(event_callback=callback)
+
+  316: async def test_escalation_audit_contains_no_prompt_or_context(tmp_path):
+  317:     local = FakeClient()
+  318:     cloud = FakeClient()
+  319:     path = tmp_path / "escalation.jsonl"
+  320:     sink = JsonlModelEscalationAuditSink(path)
+  321:     session = make_coordinator(
+  322:         make_local(local), make_cloud(cloud)
+  323:     ).create_escalation_session(event_callback=sink)
+  324: 
+  325:     await session.complete(make_request())
+  326:     assert session.request_escalation(
+  327:         make_escalation_request(), phase="execution"
+  328:     ) is True
+  329: 
+  330:     records = [
+  331:         json.loads(line)
+  332:         for line in path.read_text(encoding="utf-8").splitlines()
+  333:     ]
+  334:     assert len(records) == 2
+  335:     assert records[0]["outcome"] == "requested"
+  336:     assert records[1]["outcome"] == "accepted"
+  337:     assert "context_summary" not in records[0]
+  338:     assert "unresolved_problem" not in records[0]
+  339:     assert "prompt" not in records[0]
+
+  343: async def test_cancelled_local_request_cannot_be_escalated():
+  344:     class CancelledClient:
+  345:         async def complete(self, request):
+  346:             raise asyncio.CancelledError()
+  347: 
+  348:     session = make_coordinator(
+  349:         make_local(CancelledClient()), make_cloud(FakeClient())
+  350:     ).create_escalation_session()
+  351: 
+  352:     with pytest.raises(asyncio.CancelledError):
+  353:         await session.complete(make_request())
+  354: 
+  355:     assert session.request_escalation(
+  356:         make_escalation_request(), phase="execution"
+  357:     ) is False
+
+====================================================================================================
+TEST INVENTORY: tests/test_model_tier_coordinator.py
+SHA256: e00eae6ceacc6522b048220b5032970abc42018923020e89c7745eb0021e60f5
+SIZE: 29001 bytes
+LINES: 1006
+TEST COUNT: 47
+   84-  102: test_local_success_does_not_call_cloud decorators=['pytest.mark.asyncio']
+  113-  134: test_retryable_network_failure_uses_cloud decorators=['pytest.mark.asyncio', "pytest.mark.parametrize('error', [TimeoutError('local timed out'), ConnectionError('local connection failed')])"]
+  138-  157: test_retryable_matching_provider_error_uses_cloud decorators=['pytest.mark.asyncio']
+  178-  191: test_provider_identity_mismatch_never_uses_cloud decorators=['pytest.mark.asyncio', "pytest.mark.parametrize('error', [ModelProviderError('wrong provider', provider='other-provider', model_id=LOCAL_MODEL, status_code=503), ModelProviderError('wrong model', provider='llama.cpp', model_id='different-model', status_code=503)])"]
+  195-  214: test_non_retryable_provider_error_does_not_use_cloud decorators=['pytest.mark.asyncio']
+  218-  231: test_malformed_local_output_does_not_use_cloud decorators=['pytest.mark.asyncio']
+  235-  248: test_unknown_local_exception_does_not_use_cloud decorators=['pytest.mark.asyncio']
+  252-  271: test_cloud_failure_never_returns_to_local decorators=['pytest.mark.asyncio']
+  275-  288: test_disabled_local_uses_cloud_directly decorators=['pytest.mark.asyncio']
+  292-  302: test_missing_cloud_after_local_retryable_failure_is_explicit decorators=['pytest.mark.asyncio']
+  306-  312: test_no_enabled_tier_is_configuration_error decorators=['pytest.mark.asyncio']
+  316-  324: test_cloud_only_configuration_works_without_local decorators=['pytest.mark.asyncio']
+  328-  348: test_event_callback_failure_does_not_change_model_result decorators=['pytest.mark.asyncio']
+  352-  369: test_event_callback_failure_does_not_block_cloud_fallback decorators=['pytest.mark.asyncio']
+  372-  379: test_local_and_cloud_may_use_different_model_ids
+  382-  397: test_cloud_endpoint_rejects_model_id_mismatch
+  400-  406: test_local_endpoint_requires_provider_identity
+  409-  413: test_endpoint_is_immutable
+  416-  433: test_event_is_immutable_and_validated
+  436-  450: test_constructor_rejects_wrong_tier_assignment
+  453-  455: test_invalid_event_callback_is_rejected
+  458-  468: test_event_normalizes_model_id_provider_and_fallback_reason
+  471-  478: test_event_rejects_invalid_outcome_type
+  481-  497: test_event_rejects_blank_provider_and_fallback_reason
+  500-  505: test_async_event_callback_is_rejected
+  508-  514: test_async_callable_event_callback_is_rejected
+  517-  531: test_sync_event_callback_returning_awaitable_is_isolated
+  534-  539: test_usage_policy_defaults_to_auto_and_is_read_only
+  542-  544: test_constructor_rejects_invalid_usage_policy
+  547-  551: test_set_usage_policy_rejects_invalid_type
+  555-  576: test_local_only_never_uses_cloud_after_retryable_provider_error decorators=['pytest.mark.asyncio']
+  580-  588: test_local_only_requires_enabled_local_endpoint decorators=['pytest.mark.asyncio']
+  592-  606: test_cloud_only_never_calls_local decorators=['pytest.mark.asyncio']
+  610-  621: test_cloud_only_requires_enabled_cloud_endpoint decorators=['pytest.mark.asyncio']
+  625-  642: test_auto_policy_can_be_restored_after_runtime_change decorators=['pytest.mark.asyncio']
+  646-  686: test_inflight_request_keeps_policy_snapshot_after_policy_change decorators=['pytest.mark.asyncio']
+  690-  703: test_auto_with_disabled_local_uses_cloud_directly decorators=['pytest.mark.asyncio']
+  707-  715: test_auto_without_any_enabled_tier_is_configuration_error decorators=['pytest.mark.asyncio']
+  719-  748: test_event_callback_policy_change_does_not_change_current_request decorators=['pytest.mark.asyncio']
+  752-  807: test_concurrent_requests_keep_independent_policy_snapshots decorators=['pytest.mark.asyncio']
+  811-  835: test_local_cancellation_does_not_trigger_cloud_fallback decorators=['pytest.mark.asyncio']
+  839-  867: test_cloud_cancellation_does_not_return_to_local decorators=['pytest.mark.asyncio']
+  871-  902: test_cloud_failure_event_preserves_fallback_reason decorators=['pytest.mark.asyncio']
+  906-  940: test_audit_events_share_request_id_across_local_cloud_fallback decorators=['pytest.mark.asyncio']
+  944-  961: test_audit_sink_write_failure_does_not_change_model_result decorators=['pytest.mark.asyncio']
+  964-  978: test_model_tier_event_serializes_only_allowlisted_fields
+  981- 1006: test_jsonl_audit_sink_serializes_concurrent_appends
+
+--- SELECTED TEST BODIES ---
+  811: async def test_local_cancellation_does_not_trigger_cloud_fallback():
+  812:     class CancelledLocalClient:
+  813:         def __init__(self):
+  814:             self.calls = 0
+  815: 
+  816:         async def complete(self, request):
+  817:             self.calls += 1
+  818:             raise asyncio.CancelledError()
+  819: 
+  820:     local = CancelledLocalClient()
+  821:     cloud = FakeClient()
+  822:     events = []
+  823: 
+  824:     coordinator = ModelTierCoordinator(
+  825:         local_endpoint(local),
+  826:         cloud_endpoint(cloud),
+  827:         event_callback=events.append,
+  828:     )
+  829: 
+  830:     with pytest.raises(asyncio.CancelledError):
+  831:         await coordinator.complete(request())
+  832: 
+  833:     assert local.calls == 1
+  834:     assert cloud.calls == 0
+  835:     assert events == []
+
+  839: async def test_cloud_cancellation_does_not_return_to_local():
+  840:     local = FakeClient(error=TimeoutError("local timeout"))
+  841: 
+  842:     class CancelledCloudClient:
+  843:         def __init__(self):
+  844:             self.calls = 0
+  845: 
+  846:         async def complete(self, request):
+  847:             self.calls += 1
+  848:             raise asyncio.CancelledError()
+  849: 
+  850:     cloud = CancelledCloudClient()
+  851:     events = []
+  852: 
+  853:     coordinator = ModelTierCoordinator(
+  854:         local_endpoint(local),
+  855:         cloud_endpoint(cloud),
+  856:         event_callback=events.append,
+  857:     )
+  858: 
+  859:     with pytest.raises(asyncio.CancelledError):
+  860:         await coordinator.complete(request())
+  861: 
+  862:     assert local.calls == 1
+  863:     assert cloud.calls == 1
+  864:     assert len(events) == 1
+  865:     assert events[0].tier is ModelTier.LOCAL
+  866:     assert events[0].outcome == "failure"
+  867:     assert events[0].fallback_reason is not None
+
+====================================================================================================
+TEST INVENTORY: tests/test_model_runtime_config.py
+SHA256: fd442aff5ac5a5bccdea3dc6d5c29d017cb7f1b5cbc7379b8467ec62d616abba
+SIZE: 9828 bytes
+LINES: 314
+TEST COUNT: 26
+   15-   22: test_default_config_is_local_first_auto
+   25-   36: test_local_configuration_uses_existing_config_contract
+   39-   45: test_runtime_config_repr_redacts_local_api_key
+   52-   54: test_boolean_true_values decorators=["pytest.mark.parametrize('value', ['true', '1', 'yes', 'on', 'TRUE'])"]
+   61-   63: test_boolean_false_values decorators=["pytest.mark.parametrize('value', ['false', '0', 'no', 'off', 'FALSE'])"]
+   66-   68: test_invalid_boolean_is_rejected
+   72-   74: test_invalid_local_timeout_is_rejected decorators=["pytest.mark.parametrize('value', ['0', '-1', 'nan', 'inf', 'invalid'])"]
+   78-   80: test_invalid_cloud_timeout_is_rejected decorators=["pytest.mark.parametrize('value', ['0', '-1', 'nan', 'inf', 'invalid'])"]
+   83-   88: test_invalid_policy_is_rejected
+   91-   93: test_config_rejects_non_boolean_enable_flags
+   96-  103: test_builder_uses_local_and_skips_missing_cloud_credentials
+  106-  113: test_builder_supports_local_only_policy_without_cloud
+  116-  123: test_builder_rejects_cloud_only_when_credentials_are_missing
+  126-  134: test_builder_rejects_local_only_when_local_is_disabled
+  137-  145: test_builder_rejects_when_both_tiers_are_unavailable
+  148-  158: test_explicit_cloud_disable_ignores_available_credentials
+  161-  174: test_builder_constructs_cloud_router_when_credentials_exist
+  177-  183: test_configured_cloud_credentials_with_missing_model_id_are_rejected
+  186-  192: test_configured_cloud_credentials_with_missing_native_model_are_rejected
+  206-  213: test_audit_path_is_optional_and_loaded_from_environment
+  216-  221: test_empty_audit_path_is_rejected
+  224-  243: test_builder_sends_events_to_audit_and_user_callback
+  246-  259: test_audit_write_failure_does_not_skip_user_callback
+  262-  283: test_user_callback_failure_does_not_skip_audit_write
+  286-  303: test_audit_path_appends_across_builder_restarts
+  306-  314: test_combined_callback_rejects_async_callback
+
+--- SELECTED TEST BODIES ---
+====================================================================================================
+SESSION / ESCALATION REFERENCES
+
+src/rigby2d_agent/model_escalation.py
+   15: MODEL_ESCALATION_TOOL_NAME = "request_model_escalation"
+
+src/rigby2d_agent/model_escalation_session.py
+   20: class ModelEscalationSession:
+  101: return await self._coordinator._complete_session_request(
+  108: def request_escalation(
+
+src/rigby2d_agent/model_tier_coordinator.py
+  250: def create_escalation_session(self, *, event_callback=None):
+  253: ModelEscalationSession,
+  256: return ModelEscalationSession(
+  350: async def _complete_session_request(
+
+tests/test_model_escalation_session.py
+  101: session = coordinator.create_escalation_session(
+  111: accepted = session.request_escalation(
+  136: ).create_escalation_session()
+  138: assert session.request_escalation(
+  152: ).create_escalation_session()
+  156: assert session.request_escalation(
+  172: ).create_escalation_session()
+  176: assert session.request_escalation(
+  189: ).create_escalation_session()
+  195: assert session.request_escalation(
+  206: ).create_escalation_session()
+  210: assert session.request_escalation(
+  222: ).create_escalation_session()
+  226: assert session.request_escalation(
+  229: assert session.request_escalation(
+  243: session = coordinator.create_escalation_session()
+  251: assert session.request_escalation(
+  263: first = coordinator.create_escalation_session()
+  264: second = coordinator.create_escalation_session()
+  269: assert first.request_escalation(
+  291: session = coordinator.create_escalation_session(
+  296: assert session.request_escalation(
+  312: coordinator.create_escalation_session(event_callback=callback)
+  323: ).create_escalation_session(event_callback=sink)
+  326: assert session.request_escalation(
+  350: ).create_escalation_session()
+  355: assert session.request_escalation(
+
+====================================================================================================
+GIT STATUS -- READ ONLY
+ M src/rigby2d_agent/dynamic_planner.py
+ M src/rigby2d_agent/execution_controller.py
+ M src/rigby2d_agent/model_router.py
+ M src/rigby2d_agent/task_state.py
+ M src/rigby2d_agent/task_understanding.py
+ M src/rigby2d_agent/tool_execution_loop.py
+ M tests/test_execution_controller.py
+ M tests/test_model_router.py
+ M tests/test_task_state.py
+ M tests/test_tool_execution_loop.py
+?? backups/v2.4.3-b-foundation-20261222-151441/
+?? backups/v2.4.3-b-resume-20261222-211442/
+?? backups/v2.4.3-b-resume-20261222-214426/
+?? backups/v2.4.3-b-resume-20261222-215155/
+?? backups/v2.4.3-b-resume-final-20261222-214727/
+?? backups/v2.4.3-b-resume-final-20261222-215321/
+?? backups/v2.4.3-b-resume-fix-20261222-212613/
+?? backups/v2.4.3-b-resume-fix-20261222-212635/
+?? backups/v2.4.3-b-resume-retry-20261222-215242/
+?? backups/v2.4.3-b1-concurrency-test-20261222-224928/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224423/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224712/
+?? backups/v2.4.3-c-audit-hardening-20261223-113214/
+?? backups/v2.4.3-c-audit-hardening-20261223-113358/
+?? backups/v2.4.3-c-audit-hardening-20261223-114011/
+?? backups/v2.4.3-c-test-import-20261223-113507/
+?? backups/v2.4.3-d1-success-event-20261223-115957/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120343/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120834/
+?? backups/v2.4.3-d3-persistence-tests-20261223-122209/
+?? backups/v2.4.3-stage-a-20261222-150434/
+?? backups/v2.4.3-stage-a-20261222-150725/
+?? backups/v2.4.3-stage-a-fixed-20261222-150541/
+?? backups/v3.0-a-model-router-error-20261223-134810-586859/
+?? backups/v3.0-a-model-router-error-retry-20261223-134843-675866/
+?? backups/v3.0-b-model-tier-coordinator-20261223-143502-820/
+?? backups/v3.0-b-review-hardening-20261223-153216-297877/
+?? backups/v3.0-b-review-hardening-retry-20261223-153326-538724/
+?? backups/v3.0-c-test-constructor-fix-20261223-153710-631061/
+?? backups/v3.0-c-usage-policy-20261223-153647-163031/
+?? backups/v3.0-d-asyncio-decorator-fix-20261223-154031-251029/
+?? backups/v3.0-d-event-concurrency-tests-20261223-154002-713649/
+?? backups/v3.0-e-doc-review-20261223-205539/
+?? backups/v31a-audit-20261223-211245/
+?? backups/v31a-audit-final-20261223-211607/
+?? backups/v31a-audit-final2-20261223-211717/
+?? backups/v31a-audit-fix-20261223-211430/
+?? backups/v31b-runtime-config-20261223-213426/
+?? backups/v31c-audit-integration-20261223-225448/
+?? backups/v32a-protocol-20261224-150511/
+?? backups/v32b-session-20261225-112717/
+?? src/rigby2d_agent/model_audit.py
+?? src/rigby2d_agent/model_escalation.py
+?? src/rigby2d_agent/model_escalation_session.py
+?? src/rigby2d_agent/model_runtime_config.py
+?? src/rigby2d_agent/model_tier_coordinator.py
+?? tests/test_model_escalation.py
+?? tests/test_model_escalation_session.py
+?? tests/test_model_runtime_config.py
+?? tests/test_model_tier_coordinator.py
+?? tests/test_model_tier_integration.py
+?? tests/test_v243b_deserialization.py
+GIT STATUS EXIT: 0
