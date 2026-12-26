@@ -1,0 +1,804 @@
+﻿====================================================================================================
+FILE=src\rigby2d_agent\model_escalation.py
+SHA256=59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+BYTES=10685
+    1: from __future__ import annotations
+...
+    3: import json
+    4: import re
+    5: import threading
+    6: import uuid
+    7: from dataclasses import dataclass, field
+    8: from datetime import datetime, timedelta, timezone
+    9: from pathlib import Path
+   10: from typing import Any, Mapping
+...
+   12: from rigby2d_agent.llm_client import ToolCall, ToolSpec
+...
+   68: 
+   69: 
+   70: @dataclass(frozen=True, slots=True)
+   71: class ModelEscalationRequest:
+   72:     """Validated, model-generated request to ask for a stronger model."""
+   73: 
+   74:     reason: str
+   75:     unresolved_problem: str
+   76:     attempted_approaches: tuple[str, ...]
+   77:     remaining_objective: str
+   78:     context_summary: str
+   79: 
+   80:     def __post_init__(self) -> None:
+   81:         object.__setattr__(
+   82:             self, "reason",
+   83:             _validated_text(self.reason, "reason", _REASON_MAX),
+   84:         )
+   85:         object.__setattr__(
+   86:             self, "unresolved_problem",
+   87:             _validated_text(
+   88:                 self.unresolved_problem,
+   89:                 "unresolved_problem",
+   90:                 _UNRESOLVED_MAX,
+   91:             ),
+   92:         )
+   93:         object.__setattr__(
+   94:             self, "remaining_objective",
+   95:             _validated_text(
+   96:                 self.remaining_objective,
+   97:                 "remaining_objective",
+   98:                 _OBJECTIVE_MAX,
+   99:             ),
+  100:         )
+  101:         object.__setattr__(
+  102:             self, "context_summary",
+  103:             _validated_text(
+  104:                 self.context_summary,
+  105:                 "context_summary",
+  106:                 _CONTEXT_MAX,
+  107:             ),
+  108:         )
+  109: 
+  110:         if not isinstance(self.attempted_approaches, tuple):
+  111:             raise ModelEscalationValidationError(
+  112:                 "attempted_approaches must be a tuple."
+  113:             )
+  114: 
+  115:         if len(self.attempted_approaches) > _APPROACH_COUNT_MAX:
+  116:             raise ModelEscalationValidationError(
+  117:                 "attempted_approaches contains too many entries."
+  118:             )
+  119: 
+  120:         normalized = tuple(
+  121:             _validated_text(
+  122:                 item,
+  123:                 f"attempted_approaches[{index}]",
+  124:                 _APPROACH_MAX,
+  125:             )
+  126:             for index, item in enumerate(self.attempted_approaches)
+  127:         )
+  128:         object.__setattr__(self, "attempted_approaches", normalized)
+  129: 
+  130:     @classmethod
+  131:     def from_tool_call(cls, call: ToolCall) -> ModelEscalationRequest:
+  132:         """Parse only the designated internal escalation tool call."""
+  133:         if not isinstance(call, ToolCall):
+  134:             raise TypeError("call must be a ToolCall.")
+  135: 
+  136:         if call.name != MODEL_ESCALATION_TOOL_NAME:
+  137:             raise ModelEscalationValidationError(
+  138:                 "Unexpected model-escalation tool name."
+  139:             )
+  140: 
+  141:         if not isinstance(call.arguments, Mapping):
+  142:             raise ModelEscalationValidationError(
+  143:                 "Escalation arguments must be a mapping."
+  144:             )
+  145: 
+  146:         required = {
+  147:             "reason",
+  148:             "unresolved_problem",
+  149:             "attempted_approaches",
+  150:             "remaining_objective",
+  151:             "context_summary",
+  152:         }
+  153: 
+  154:         actual = set(call.arguments)
+  155:         if actual != required:
+  156:             missing = sorted(required - actual)
+  157:             unknown = sorted(actual - required)
+  158:             raise ModelEscalationValidationError(
+  159:                 f"Invalid escalation fields; missing={missing}, "
+  160:                 f"unknown={unknown}."
+  161:             )
+  162: 
+  163:         approaches = call.arguments["attempted_approaches"]
+  164:         if not isinstance(approaches, (list, tuple)):
+  165:             raise ModelEscalationValidationError(
+  166:                 "attempted_approaches must be an array."
+  167:             )
+  168: 
+  169:         return cls(
+  170:             reason=call.arguments["reason"],
+  171:             unresolved_problem=call.arguments["unresolved_problem"],
+  172:             attempted_approaches=tuple(approaches),
+  173:             remaining_objective=call.arguments["remaining_objective"],
+  174:             context_summary=call.arguments["context_summary"],
+  175:         )
+  176: 
+  177: 
+  178: def model_escalation_tool_spec() -> ToolSpec:
+  179:     """Return a fresh platform-independent internal tool specification."""
+  180:     return ToolSpec(
+...
+  238: 
+  239: 
+  240: @dataclass(frozen=True, slots=True)
+  241: class ModelEscalationEvent:
+  242:     """Allowlisted audit record; deliberately excludes prompt contents."""
+  243: 
+  244:     request_id: str
+  245:     phase: str
+  246:     outcome: str
+  247:     reason_code: str | None = None
+  248:     task_id: str | None = None
+  249:     timestamp: str = field(default_factory=_utc_timestamp)
+  250: 
+  251:     def __post_init__(self) -> None:
+  252:         object.__setattr__(
+  253:             self, "request_id",
+  254:             _validated_text(self.request_id, "request_id", 128),
+  255:         )
+  256: 
+  257:         if self.phase not in _PHASES:
+  258:             raise ModelEscalationValidationError(
+  259:                 "phase is not a supported escalation phase."
+  260:             )
+  261: 
+  262:         if self.outcome not in _OUTCOMES:
+  263:             raise ModelEscalationValidationError(
+  264:                 "outcome is not a supported escalation outcome."
+  265:             )
+  266: 
+  267:         if self.reason_code is not None:
+  268:             if (
+  269:                 not isinstance(self.reason_code, str)
+  270:                 or not _REASON_CODE_PATTERN.fullmatch(self.reason_code)
+  271:             ):
+  272:                 raise ModelEscalationValidationError(
+  273:                     "reason_code must be a lowercase snake-case code."
+  274:                 )
+  275: 
+  276:         if self.task_id is not None:
+  277:             object.__setattr__(
+  278:                 self, "task_id",
+  279:                 _validated_text(self.task_id, "task_id", _TASK_ID_MAX),
+  280:             )
+  281: 
+  282:         timestamp = _validated_text(
+  283:             self.timestamp, "timestamp", 64
+  284:         )
+  285:         try:
+  286:             parsed = datetime.fromisoformat(
+  287:                 timestamp.replace("Z", "+00:00")
+  288:             )
+  289:         except ValueError as exc:
+  290:             raise ModelEscalationValidationError(
+  291:                 "timestamp must be a valid ISO-8601 value."
+  292:             ) from exc
+  293: 
+  294:         if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+  295:             raise ModelEscalationValidationError(
+  296:                 "timestamp must use UTC."
+  297:             )
+  298: 
+  299:         object.__setattr__(self, "timestamp", timestamp)
+  300: 
+  301:     def to_dict(self) -> dict[str, str | None]:
+  302:         """Return a strict allowlisted representation."""
+  303:         return {
+  304:             "schema_version": "1.0",
+  305:             "request_id": self.request_id,
+  306:             "timestamp": self.timestamp,
+  307:             "task_id": self.task_id,
+  308:             "phase": self.phase,
+  309:             "outcome": self.outcome,
+  310:             "reason_code": self.reason_code,
+  311:         }
+  312: 
+  313: 
+  314: class JsonlModelEscalationAuditSink:
+  315:     """Thread-safe append-only JSONL sink for escalation events.
+  316: 
+====================================================================================================
+FILE=src\rigby2d_agent\model_escalation_session.py
+SHA256=367c0f1602c7bd8c591d6c02d0e721d43d96030cb75ac5bc9829701e28c1bd3b
+BYTES=6529
+    1: from __future__ import annotations
+    2: 
+    3: import asyncio
+    4: import inspect
+    5: import threading
+    6: import uuid
+    7: from typing import Callable
+    8: 
+    9: from rigby2d_agent.model_escalation import (
+   10:     ModelEscalationEvent,
+   11:     ModelEscalationRequest,
+   12: )
+   13: from rigby2d_agent.model_tier_coordinator import (
+   14:     ModelTier,
+   15:     ModelTierCoordinator,
+   16:     ModelUsagePolicy,
+   17: )
+   18: 
+   19: 
+   20: class ModelEscalationSession:
+   21:     """Task-scoped model session with explicit semantic escalation.
+   22: 
+   23:     The session snapshots the coordinator policy at creation time.
+   24:     It never accesses model endpoints directly. Model calls and cloud
+   25:     continuation are delegated to controlled coordinator methods.
+   26:     """
+   27: 
+   28:     def __init__(
+   29:         self,
+   30:         coordinator: ModelTierCoordinator,
+   31:         *,
+   32:         policy_snapshot: ModelUsagePolicy,
+   33:         event_callback: Callable[[ModelEscalationEvent], None] | None = None,
+   34:     ) -> None:
+   35:         if not isinstance(coordinator, ModelTierCoordinator):
+   36:             raise TypeError("coordinator must be a ModelTierCoordinator.")
+   37: 
+   38:         if not isinstance(policy_snapshot, ModelUsagePolicy):
+   39:             raise TypeError("policy_snapshot must be a ModelUsagePolicy.")
+   40: 
+   41:         if event_callback is not None and not callable(event_callback):
+   42:             raise TypeError("event_callback must be callable or None.")
+   43: 
+   44:         if event_callback is not None and (
+   45:             inspect.iscoroutinefunction(event_callback)
+   46:             or inspect.iscoroutinefunction(
+   47:                 getattr(event_callback, "__call__", None)
+   48:             )
+   49:         ):
+   50:             raise TypeError("event_callback must be synchronous.")
+   51: 
+   52:         self._coordinator = coordinator
+   53:         self._policy_snapshot = policy_snapshot
+   54:         self._event_callback = event_callback
+   55:         self._state_lock = threading.RLock()
+   56:         self._request_lock = asyncio.Lock()
+   57:         self._last_successful_tier: ModelTier | None = None
+   58:         self._escalated = False
+   59: 
+   60:     @property
+   61:     def policy_snapshot(self) -> ModelUsagePolicy:
+   62:         return self._policy_snapshot
+   63: 
+   64:     @property
+   65:     def escalated(self) -> bool:
+   66:         with self._state_lock:
+   67:             return self._escalated
+   68: 
+   69:     def _emit(self, event: ModelEscalationEvent) -> None:
+   70:         callback = self._event_callback
+   71:         if callback is None:
+   72:             return
+   73: 
+   74:         try:
+   75:             result = callback(event)
+   76:             if inspect.isawaitable(result):
+   77:                 close = getattr(result, "close", None)
+   78:                 if callable(close):
+   79:                     close()
+   80:                 raise TypeError(
+   81:                     "event_callback must be synchronous and return None."
+   82:                 )
+   83:         except Exception:
+   84:             # Audit failures must never alter model execution.
+   85:             return
+   86: 
+   87:     async def complete(self, request):
+   88:         """Complete one request using this session's policy snapshot."""
+   89:         async with self._request_lock:
+   90:             with self._state_lock:
+   91:                 self._last_successful_tier = None
+   92:                 escalated = self._escalated
+   93: 
+   94:             def observe_tier(event) -> None:
+   95:                 with self._state_lock:
+   96:                     if event.outcome == "success":
+   97:                         self._last_successful_tier = event.tier
+   98:                     else:
+   99:                         self._last_successful_tier = None
+  100: 
+  101:             return await self._coordinator._complete_session_request(
+  102:                 request,
+  103:                 policy_snapshot=self._policy_snapshot,
+  104:                 escalated=escalated,
+  105:                 event_observer=observe_tier,
+  106:             )
+  107: 
+  108:     def request_escalation(
+  109:         self,
+  110:         request: ModelEscalationRequest,
+  111:         *,
+  112:         phase: str,
+  113:         task_id: str | None = None,
+  114:         request_id: str | None = None,
+  115:         before_accept: Callable[[ModelEscalationRequest, str], None] | None = None,
+  116:     ) -> bool:
+  117:         """Accept at most one local-to-cloud semantic escalation.
+  118: 
+  119:         Returns True only when the next request in this session will
+  120:         continue on the cloud tier.
+  121:         """
+  122:         if not isinstance(request, ModelEscalationRequest):
+  123:             raise TypeError(
+  124:                 "request must be a ModelEscalationRequest."
+  125:             )
+  126: 
+  127:         if before_accept is not None and not callable(before_accept):
+  128:             raise TypeError("before_accept must be callable or None.")
+  129:         if before_accept is not None and (
+  130:             inspect.iscoroutinefunction(before_accept)
+  131:             or inspect.iscoroutinefunction(getattr(before_accept, "__call__", None))
+  132:         ):
+  133:             raise TypeError("before_accept must be synchronous.")
+  134:         event_id = request_id if request_id is not None else uuid.uuid4().hex
+  135: 
+  136:         # Construct first so phase, request_id and task_id are validated
+  137:         # before any state transition occurs.
+  138:         self._emit(
+  139:             ModelEscalationEvent(
+  140:                 request_id=event_id,
+  141:                 task_id=task_id,
+  142:                 phase=phase,
+  143:                 outcome="requested",
+  144:                 reason_code="model_requested_escalation",
+  145:             )
+  146:         )
+  147: 
+  148:         with self._state_lock:
+  149:             rejection_code = None
+  150: 
+  151:             if self._escalated:
+  152:                 rejection_code = "already_escalated"
+  153:             elif self._policy_snapshot is ModelUsagePolicy.LOCAL_ONLY:
+  154:                 rejection_code = "local_only_policy"
+  155:             elif self._policy_snapshot is ModelUsagePolicy.CLOUD_ONLY:
+  156:                 rejection_code = "cloud_only_policy"
+  157:             elif self._last_successful_tier is ModelTier.CLOUD:
+  158:                 rejection_code = "already_on_cloud"
+  159:             elif self._last_successful_tier is not ModelTier.LOCAL:
+  160:                 rejection_code = "no_successful_local_response"
+  161:             else:
+  162:                 endpoint = self._coordinator.cloud_endpoint
+  163:                 if endpoint is None or not endpoint.enabled:
+  164:                     rejection_code = "cloud_unavailable"
+  165: 
+  166:             accepted = rejection_code is None
+  167:             if accepted:
+  168:                 if before_accept is not None:
+  169:                     before_accept(request, phase)
+  170:                 self._escalated = True
+  171: 
+  172:         self._emit(
+  173:             ModelEscalationEvent(
+  174:                 request_id=event_id,
+  175:                 task_id=task_id,
+  176:                 phase=phase,
+  177:                 outcome="accepted" if accepted else "rejected",
+  178:                 reason_code=(
+  179:                     "local_capability_insufficient"
+  180:                     if accepted
+  181:                     else rejection_code
+  182:                 ),
+  183:             )
+  184:         )
+  185: 
+  186:         return accepted
+====================================================================================================
+FILE=tests\test_model_escalation_session.py
+SHA256=2ac597c904815e734d063feb16e90fca9b25b1ba234e0c93a80d5007698ffaec
+BYTES=13290
+   45: 
+   46: 
+   47: def make_escalation_request():
+   48:     return ModelEscalationRequest(
+   49:         reason="The local model cannot make further progress.",
+   50:         unresolved_problem="The remaining constraints are unresolved.",
+   51:         attempted_approaches=("Checked the constraints.",),
+   52:         remaining_objective="Complete the requested task.",
+   53:         context_summary="The current task context is preserved.",
+   54:     )
+   55: 
+   56: 
+   57: def make_local(client, enabled=True):
+   58:     return ModelTierEndpoint(
+   59:         tier=ModelTier.LOCAL,
+   60:         model_id=LOCAL_MODEL,
+   61:         provider="llama.cpp",
+   62:         client=client,
+   63:         enabled=enabled,
+   64:     )
+   65: 
+   66: 
+   67: def make_cloud(client, enabled=True):
+   68:     router = ModelRouter(
+   69:         primary=ModelEndpoint(
+   70:             provider="cloud-primary",
+   71:             model_id=CLOUD_MODEL,
+   72:             client=client,
+   73:         )
+   74:     )
+   75:     return ModelTierEndpoint(
+   76:         tier=ModelTier.CLOUD,
+   77:         model_id=CLOUD_MODEL,
+   78:         client=router,
+   79:         enabled=enabled,
+   80:     )
+   81: 
+   82: 
+...
+   90: 
+   91: @pytest.mark.asyncio
+   92: async def test_session_starts_local_and_continues_on_cloud_after_acceptance():
+   93:     local = FakeClient(LLMResponse(
+   94:         message=LLMMessage(role="assistant", content="local response")
+   95:     ))
+   96:     cloud = FakeClient(LLMResponse(
+   97:         message=LLMMessage(role="assistant", content="cloud continuation")
+   98:     ))
+   99:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  100:     events = []
+  101:     session = coordinator.create_escalation_session(
+  102:         event_callback=events.append
+  103:     )
+  104:     request = make_request()
+  105: 
+  106:     first = await session.complete(request)
+  107:     assert first.message.content == "local response"
+  108:     assert local.calls == 1
+  109:     assert cloud.calls == 0
+  110: 
+  111:     accepted = session.request_escalation(
+  112:         make_escalation_request(),
+  113:         phase="execution",
+  114:         task_id="task-001",
+  115:         request_id="escalation-001",
+  116:     )
+  117:     assert accepted is True
+  118:     assert session.escalated is True
+  119: 
+  120:     second = await session.complete(request)
+  121:     assert second.message.content == "cloud continuation"
+  122:     assert local.calls == 1
+  123:     assert cloud.calls == 1
+  124:     assert cloud.requests[0] is request
+  125:     assert [event.outcome for event in events] == [
+  126:         "requested", "accepted"
+  127:     ]
+  128:     assert events[-1].reason_code == "local_capability_insufficient"
+  129: 
+  130: 
+  131: def test_escalation_before_successful_local_response_is_rejected():
+  132:     local = FakeClient()
+  133:     cloud = FakeClient()
+  134:     session = make_coordinator(
+  135:         make_local(local), make_cloud(cloud)
+  136:     ).create_escalation_session()
+  137: 
+  138:     assert session.request_escalation(
+  139:         make_escalation_request(), phase="planning"
+  140:     ) is False
+  141:     assert session.escalated is False
+  142: 
+  143: 
+  144: @pytest.mark.asyncio
+  145: async def test_local_only_session_never_escalates():
+  146:     local = FakeClient()
+  147:     cloud = FakeClient()
+  148:     session = make_coordinator(
+  149:         make_local(local),
+  150:         make_cloud(cloud),
+  151:         ModelUsagePolicy.LOCAL_ONLY,
+  152:     ).create_escalation_session()
+  153: 
+  154:     await session.complete(make_request())
+  155: 
+  156:     assert session.request_escalation(
+  157:         make_escalation_request(), phase="execution"
+  158:     ) is False
+  159:     assert await session.complete(make_request())
+  160:     assert local.calls == 2
+  161:     assert cloud.calls == 0
+  162: 
+  163: 
+  164: @pytest.mark.asyncio
+  165: async def test_cloud_only_session_rejects_semantic_escalation():
+  166:     local = FakeClient()
+  167:     cloud = FakeClient()
+  168:     session = make_coordinator(
+  169:         make_local(local),
+  170:         make_cloud(cloud),
+  171:         ModelUsagePolicy.CLOUD_ONLY,
+  172:     ).create_escalation_session()
+  173: 
+  174:     await session.complete(make_request())
+  175: 
+  176:     assert session.request_escalation(
+  177:         make_escalation_request(), phase="execution"
+  178:     ) is False
+  179:     assert local.calls == 0
+  180:     assert cloud.calls == 1
+  181: 
+  182: 
+  183: @pytest.mark.asyncio
+  184: async def test_technical_fallback_marks_session_as_already_on_cloud():
+  185:     local = FakeClient(error=TimeoutError("local timeout"))
+  186:     cloud = FakeClient()
+  187:     session = make_coordinator(
+  188:         make_local(local), make_cloud(cloud)
+  189:     ).create_escalation_session()
+  190: 
+  191:     await session.complete(make_request())
+  192: 
+  193:     assert local.calls == 1
+  194:     assert cloud.calls == 1
+  195:     assert session.request_escalation(
+  196:         make_escalation_request(), phase="execution"
+  197:     ) is False
+  198: 
+  199: 
+  200: @pytest.mark.asyncio
+  201: async def test_disabled_cloud_rejects_escalation():
+  202:     local = FakeClient()
+  203:     cloud = FakeClient()
+  204:     session = make_coordinator(
+  205:         make_local(local), make_cloud(cloud, enabled=False)
+  206:     ).create_escalation_session()
+  207: 
+  208:     await session.complete(make_request())
+  209: 
+  210:     assert session.request_escalation(
+  211:         make_escalation_request(), phase="execution"
+  212:     ) is False
+  213:     assert cloud.calls == 0
+  214: 
+  215: 
+  216: @pytest.mark.asyncio
+  217: async def test_session_accepts_only_one_escalation():
+  218:     local = FakeClient()
+  219:     cloud = FakeClient()
+  220:     session = make_coordinator(
+  221:         make_local(local), make_cloud(cloud)
+  222:     ).create_escalation_session()
+  223: 
+  224:     await session.complete(make_request())
+  225: 
+  226:     assert session.request_escalation(
+  227:         make_escalation_request(), phase="execution"
+  228:     ) is True
+  229:     assert session.request_escalation(
+  230:         make_escalation_request(), phase="execution"
+  231:     ) is False
+  232: 
+  233:     await session.complete(make_request())
+  234:     assert local.calls == 1
+  235:     assert cloud.calls == 1
+  236: 
+  237: 
+  238: @pytest.mark.asyncio
+  239: async def test_session_policy_is_snapshotted_at_creation():
+  240:     local = FakeClient()
+  241:     cloud = FakeClient()
+  242:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  243:     session = coordinator.create_escalation_session()
+  244: 
+  245:     coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+  246: 
+  247:     await session.complete(make_request())
+  248:     assert local.calls == 1
+  249:     assert cloud.calls == 0
+  250: 
+  251:     assert session.request_escalation(
+  252:         make_escalation_request(), phase="execution"
+  253:     ) is True
+  254:     await session.complete(make_request())
+  255:     assert cloud.calls == 1
+  256: 
+  257: 
+  258: @pytest.mark.asyncio
+  259: async def test_concurrent_sessions_have_independent_escalation_state():
+  260:     local = FakeClient()
+  261:     cloud = FakeClient()
+  262:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  263:     first = coordinator.create_escalation_session()
+  264:     second = coordinator.create_escalation_session()
+  265: 
+  266:     await first.complete(make_request())
+  267:     await second.complete(make_request())
+  268: 
+  269:     assert first.request_escalation(
+  270:         make_escalation_request(), phase="execution"
+  271:     ) is True
+  272: 
+  273:     await first.complete(make_request())
+  274:     await second.complete(make_request())
+  275: 
+  276:     assert local.calls == 3
+  277:     assert cloud.calls == 1
+  278:     assert first.escalated is True
+  279:     assert second.escalated is False
+  280: 
+  281: 
+  282: @pytest.mark.asyncio
+  283: async def test_escalation_audit_sink_failure_does_not_change_session():
+  284:     local = FakeClient()
+  285:     cloud = FakeClient()
+  286:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  287: 
+  288:     def broken_sink(event):
+  289:         raise OSError("audit unavailable")
+  290: 
+  291:     session = coordinator.create_escalation_session(
+  292:         event_callback=broken_sink
+  293:     )
+  294:     await session.complete(make_request())
+  295: 
+  296:     assert session.request_escalation(
+  297:         make_escalation_request(), phase="execution"
+  298:     ) is True
+  299:     await session.complete(make_request())
+  300: 
+  301:     assert local.calls == 1
+  302:     assert cloud.calls == 1
+  303: 
+  304: 
+  305: def test_async_escalation_callback_is_rejected():
+  306:     async def callback(event):
+  307:         return None
+  308: 
+  309:     coordinator = make_coordinator(make_local(FakeClient()), None)
+  310: 
+  311:     with pytest.raises(TypeError, match="synchronous"):
+  312:         coordinator.create_escalation_session(event_callback=callback)
+  313: 
+  314: 
+  315: @pytest.mark.asyncio
+  316: async def test_escalation_audit_contains_no_prompt_or_context(tmp_path):
+  317:     local = FakeClient()
+  318:     cloud = FakeClient()
+  319:     path = tmp_path / "escalation.jsonl"
+  320:     sink = JsonlModelEscalationAuditSink(path)
+  321:     session = make_coordinator(
+  322:         make_local(local), make_cloud(cloud)
+  323:     ).create_escalation_session(event_callback=sink)
+  324: 
+  325:     await session.complete(make_request())
+  326:     assert session.request_escalation(
+  327:         make_escalation_request(), phase="execution"
+  328:     ) is True
+  329: 
+  330:     records = [
+  331:         json.loads(line)
+  332:         for line in path.read_text(encoding="utf-8").splitlines()
+  333:     ]
+  334:     assert len(records) == 2
+  335:     assert records[0]["outcome"] == "requested"
+  336:     assert records[1]["outcome"] == "accepted"
+  337:     assert "context_summary" not in records[0]
+  338:     assert "unresolved_problem" not in records[0]
+  339:     assert "prompt" not in records[0]
+  340: 
+  341: 
+  342: @pytest.mark.asyncio
+  343: async def test_cancelled_local_request_cannot_be_escalated():
+  344:     class CancelledClient:
+  345:         async def complete(self, request):
+  346:             raise asyncio.CancelledError()
+  347: 
+  348:     session = make_coordinator(
+  349:         make_local(CancelledClient()), make_cloud(FakeClient())
+  350:     ).create_escalation_session()
+  351: 
+  352:     with pytest.raises(asyncio.CancelledError):
+  353:         await session.complete(make_request())
+  354: 
+  355:     assert session.request_escalation(
+  356:         make_escalation_request(), phase="execution"
+  357:     ) is False
+  358: 
+  359: 
+...
+  362: 
+  363: @pytest.mark.asyncio
+  364: async def test_real_session_before_accept_persists_before_state_transition():
+  365:     local = FakeClient(LLMResponse(
+  366:         message=LLMMessage(role="assistant", content="local response")
+  367:     ))
+  368:     cloud = FakeClient(LLMResponse(
+  369:         message=LLMMessage(role="assistant", content="cloud response")
+  370:     ))
+  371:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  372:     session = coordinator.create_escalation_session()
+  373: 
+  374:     await session.complete(make_request())
+  375:     observations = []
+  376: 
+  377:     def persist_before_accept(request, phase):
+  378:         observations.append({
+  379:             "escalated_during_callback": session.escalated,
+  380:             "request": request,
+  381:             "phase": phase,
+  382:         })
+  383: 
+  384:     accepted = session.request_escalation(
+  385:         make_escalation_request(),
+  386:         phase="execution",
+  387:         task_id="v33c1-real-session-success",
+  388:         before_accept=persist_before_accept,
+  389:     )
+  390: 
+  391:     assert accepted is True
+  392:     assert len(observations) == 1
+  393:     assert observations[0]["escalated_during_callback"] is False
+  394:     assert observations[0]["phase"] == "execution"
+  395:     assert session.escalated is True
+  396: 
+  397: 
+  398: @pytest.mark.asyncio
+  399: async def test_real_session_persistence_failure_prevents_escalation():
+  400:     local = FakeClient(LLMResponse(
+  401:         message=LLMMessage(role="assistant", content="local response")
+  402:     ))
+  403:     cloud = FakeClient(LLMResponse(
+  404:         message=LLMMessage(role="assistant", content="cloud response")
+  405:     ))
+  406:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  407:     session = coordinator.create_escalation_session()
+  408: 
+  409:     await session.complete(make_request())
+  410:     callback_observations = []
+  411: 
+  412:     def failed_persistence(request, phase):
+  413:         callback_observations.append(session.escalated)
+  414:         raise OSError("simulated handoff persistence failure")
+  415: 
+  416:     with pytest.raises(OSError, match="simulated handoff persistence failure"):
+  417:         session.request_escalation(
+  418:             make_escalation_request(),
+  419:             phase="execution",
+  420:             task_id="v33c1-real-session-failure",
+  421:             before_accept=failed_persistence,
+  422:         )
+  423: 
+  424:     assert callback_observations == [False]
+  425:     assert session.escalated is False
+  426: 
+  427: 
+  428: def test_real_session_rejection_does_not_call_before_accept():
+  429:     local = FakeClient(LLMResponse(
+  430:         message=LLMMessage(role="assistant", content="unused")
+  431:     ))
+  432:     cloud = FakeClient(LLMResponse(
+  433:         message=LLMMessage(role="assistant", content="unused")
+  434:     ))
+  435:     coordinator = make_coordinator(make_local(local), make_cloud(cloud))
+  436:     session = coordinator.create_escalation_session()
+  437:     callback_calls = []
+  438: 
+  439:     def persist_before_accept(request, phase):
+  440:         callback_calls.append((request, phase))
+  441: 
+  442:     accepted = session.request_escalation(
+  443:         make_escalation_request(),
+  444:         phase="execution",
+  445:         task_id="v33c1-real-session-ineligible",
+  446:         before_accept=persist_before_accept,
+  447:     )
+  448: 
+  449:     assert accepted is False
+  450:     assert callback_calls == []
+  451:     assert session.escalated is False
