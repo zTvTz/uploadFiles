@@ -1,0 +1,10 @@
+BASELINE SOURCE: 7664c6215f89884cdafb067574e322b99b5f3b78e950adf14ec71736908ca537
+BASELINE TESTS: 87dafc0ca2836b8de66cecc4fb073389971bc9512304e8421898f23b59241811
+
+FAILURE: RuntimeError('Source baseline SHA256 mismatch.')
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v33b-implementation-20261226-144320-661.py", line 82, in <module>
+    raise RuntimeError("Source baseline SHA256 mismatch.")
+RuntimeError: Source baseline SHA256 mismatch.
+
+No project source was modified before verified backup.
