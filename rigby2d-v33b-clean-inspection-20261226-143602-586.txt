@@ -1,0 +1,677 @@
+﻿RIGBY2D V3.3-B CLEAN INSPECTION
+Time: 2026-12-26T14:36:02.5960530+08:00
+Project: D:\AIProjects\Rigby2D-Agent
+
+==================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_handoff.py
+SIZE: 14621
+LINES: 371
+SHA256: 7664C6215F89884CDAFB067574E322B99B5F3B78E950ADF14EC71736908CA537
+==================================================
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any, Mapping
+
+from .model_escalation import ModelEscalationRequest
+
+
+_SCHEMA = "1.0"
+_STATUSES = {"pending", "claimed", "completed", "abandoned"}
+_PHASES = {"task_understanding", "planning", "execution"}
+_TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+class ModelEscalationHandoffError(RuntimeError):
+    """Invalid or conflicting durable model-escalation handoff."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _timestamp(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ModelEscalationHandoffError(f"{name} must be non-empty text.")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ModelEscalationHandoffError(f"Invalid {name}.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset().total_seconds() != 0:
+        raise ModelEscalationHandoffError(f"{name} must use UTC.")
+    return value
+
+
+def _nonnegative(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ModelEscalationHandoffError(
+            f"{name} must be a non-negative integer."
+        )
+    return value
+
+
+def _text(value: Any, name: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ModelEscalationHandoffError(f"{name} must be non-empty text.")
+    if len(value) > maximum:
+        raise ModelEscalationHandoffError(f"{name} is too long.")
+    return value
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ModelEscalationHandoffError(
+                f"Duplicate JSON field: {key}"
+            )
+        result[key] = value
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class ModelEscalationHandoff:
+    handoff_id: str
+    task_id: str
+    step_id: str
+    plan_revision: int
+    source_task_revision: int
+    request: ModelEscalationRequest
+    phase: str
+    revision: int = 0
+    status: str = "pending"
+    claim_id: str | None = None
+    created_at: str = ""
+    updated_at: str = ""
+
+    def __post_init__(self):
+        _text(self.handoff_id, "handoff_id", 128)
+        if not isinstance(self.task_id, str) or not _TASK_ID.fullmatch(self.task_id):
+            raise ModelEscalationHandoffError("Invalid task_id.")
+        _text(self.step_id, "step_id", 128)
+        if self.phase not in _PHASES:
+            raise ModelEscalationHandoffError("Invalid phase.")
+        if not isinstance(self.request, ModelEscalationRequest):
+            raise ModelEscalationHandoffError("Invalid escalation request.")
+        if isinstance(self.plan_revision, bool) or not isinstance(
+            self.plan_revision, int
+        ) or self.plan_revision < 1:
+            raise ModelEscalationHandoffError("Invalid plan_revision.")
+        _nonnegative(self.source_task_revision, "source_task_revision")
+        _nonnegative(self.revision, "revision")
+        if self.status not in _STATUSES:
+            raise ModelEscalationHandoffError("Invalid handoff status.")
+        if self.claim_id is not None:
+            _text(self.claim_id, "claim_id", 128)
+        if self.status == "pending" and self.claim_id is not None:
+            raise ModelEscalationHandoffError(
+                "Pending handoff cannot have a claim_id."
+            )
+        if self.status != "pending" and self.claim_id is None:
+            raise ModelEscalationHandoffError(
+                "Claimed or terminal handoff requires claim_id."
+            )
+        if self.created_at:
+            _timestamp(self.created_at, "created_at")
+        if self.updated_at:
+            _timestamp(self.updated_at, "updated_at")
+
+    def to_dict(self) -> dict[str, Any]:
+        request = self.request
+        return {
+            "schema_version": _SCHEMA,
+            "handoff_id": self.handoff_id,
+            "task_id": self.task_id,
+            "step_id": self.step_id,
+            "plan_revision": self.plan_revision,
+            "source_task_revision": self.source_task_revision,
+            "phase": self.phase,
+            "request": {
+                "reason": request.reason,
+                "unresolved_problem": request.unresolved_problem,
+                "attempted_approaches": list(request.attempted_approaches),
+                "remaining_objective": request.remaining_objective,
+                "context_summary": request.context_summary,
+            },
+            "revision": self.revision,
+            "status": self.status,
+            "claim_id": self.claim_id,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]):
+        if not isinstance(data, Mapping):
+            raise ModelEscalationHandoffError("Record must be a mapping.")
+        expected = {
+            "schema_version", "handoff_id", "task_id", "step_id",
+            "plan_revision", "source_task_revision", "phase", "request",
+            "revision", "status", "claim_id", "created_at", "updated_at",
+        }
+        if set(data) != expected:
+            raise ModelEscalationHandoffError("Invalid handoff record fields.")
+        if data["schema_version"] != _SCHEMA:
+            raise ModelEscalationHandoffError("Unsupported schema version.")
+        request_data = data["request"]
+        request_fields = {
+            "reason", "unresolved_problem", "attempted_approaches",
+            "remaining_objective", "context_summary",
+        }
+        if not isinstance(request_data, dict) or set(request_data) != request_fields:
+            raise ModelEscalationHandoffError("Invalid request fields.")
+        approaches = request_data["attempted_approaches"]
+        if not isinstance(approaches, list):
+            raise ModelEscalationHandoffError("Invalid attempted_approaches.")
+        request = ModelEscalationRequest(
+            reason=request_data["reason"],
+            unresolved_problem=request_data["unresolved_problem"],
+            attempted_approaches=tuple(approaches),
+            remaining_objective=request_data["remaining_objective"],
+            context_summary=request_data["context_summary"],
+        )
+        return cls(
+            handoff_id=data["handoff_id"],
+            task_id=data["task_id"],
+            step_id=data["step_id"],
+            plan_revision=data["plan_revision"],
+            source_task_revision=data["source_task_revision"],
+            phase=data["phase"],
+            request=request,
+            revision=data["revision"],
+            status=data["status"],
+            claim_id=data["claim_id"],
+            created_at=_timestamp(data["created_at"], "created_at"),
+            updated_at=_timestamp(data["updated_at"], "updated_at"),
+        )
+
+
+@contextmanager
+def _file_lock(path: Path):
+    key = str(path.resolve())
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(key, threading.RLock())
+
+    with lock:
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+b") as stream:
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"0")
+                stream.flush()
+            stream.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+class ModelEscalationHandoffStore:
+    """Independent atomic JSON store with revision CAS and process locks."""
+
+    def __init__(self, directory: str | Path):
+        if not isinstance(directory, (str, Path)):
+            raise TypeError("directory must be a path.")
+        self.directory = Path(directory).expanduser().resolve()
+        self.directory.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, task_id: str, step_id: str, plan_revision: int) -> Path:
+        if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+            raise ModelEscalationHandoffError("Invalid task_id.")
+        _text(step_id, "step_id", 128)
+        if isinstance(plan_revision, bool) or not isinstance(plan_revision, int) or plan_revision < 1:
+            raise ModelEscalationHandoffError("Invalid plan_revision.")
+        digest = hashlib.sha256(step_id.encode("utf-8")).hexdigest()
+        path = (self.directory / f"{task_id}-p{plan_revision}-{digest}.json").resolve()
+        if path.parent != self.directory:
+            raise ModelEscalationHandoffError("Handoff path escapes directory.")
+        return path
+
+    def _read_unlocked(self, path: Path, task_id: str, step_id: str):
+        if not path.is_file():
+            raise ModelEscalationHandoffError("Handoff not found.")
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw, object_pairs_hook=_unique_pairs)
+            record = ModelEscalationHandoff.from_dict(data)
+        except ModelEscalationHandoffError:
+            raise
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise ModelEscalationHandoffError(
+                f"Cannot read handoff: {type(exc).__name__}: {exc}"
+            ) from exc
+        if record.task_id != task_id or record.step_id != step_id:
+            raise ModelEscalationHandoffError("Handoff identity mismatch.")
+        return record
+
+    def _write_unlocked(self, path: Path, record: ModelEscalationHandoff):
+        payload = json.dumps(
+            record.to_dict(), ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"),
+        ) + "\n"
+        fd, temporary = tempfile.mkstemp(
+            prefix=path.name + ".", suffix=".tmp", dir=str(self.directory)
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def create(
+        self, *, task_id: str, step_id: str, plan_revision: int,
+        source_task_revision: int, request: ModelEscalationRequest,
+        phase: str,
+    ) -> ModelEscalationHandoff:
+        import uuid
+        path = self._path(task_id, step_id, plan_revision)
+        now = _now()
+        record = ModelEscalationHandoff(
+            handoff_id=uuid.uuid4().hex,
+            task_id=task_id,
+            step_id=step_id,
+            plan_revision=plan_revision,
+            source_task_revision=source_task_revision,
+            request=request,
+            phase=phase,
+            revision=0,
+            status="pending",
+            claim_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        with _file_lock(path):
+            if path.exists():
+                raise ModelEscalationHandoffError(
+                    "A handoff already exists for this task step and plan revision."
+                )
+            self._write_unlocked(path, record)
+        return record
+
+    def load(self, *, task_id: str, step_id: str, plan_revision: int = 1) -> ModelEscalationHandoff:
+        path = self._path(task_id, step_id, plan_revision)
+        with _file_lock(path):
+            return self._read_unlocked(path, task_id, step_id)
+
+    def _transition(
+        self, *, task_id: str, step_id: str, plan_revision: int, expected_revision: int,
+        expected_status: str, new_status: str, claim_id: str,
+    ) -> ModelEscalationHandoff:
+        _nonnegative(expected_revision, "expected_revision")
+        _text(claim_id, "claim_id", 128)
+        path = self._path(task_id, step_id, plan_revision)
+        with _file_lock(path):
+            current = self._read_unlocked(path, task_id, step_id)
+            if current.revision != expected_revision:
+                raise ModelEscalationHandoffError("Stale handoff revision.")
+            if current.status != expected_status:
+                raise ModelEscalationHandoffError(
+                    f"Invalid transition from {current.status}."
+                )
+            if current.status == "claimed" and current.claim_id != claim_id:
+                raise ModelEscalationHandoffError("Claim owner mismatch.")
+            updated = replace(
+                current,
+                revision=current.revision + 1,
+                status=new_status,
+                claim_id=claim_id,
+                updated_at=_now(),
+            )
+            self._write_unlocked(path, updated)
+            return updated
+
+    def claim(
+        self, *, task_id: str, step_id: str, plan_revision: int,
+        expected_revision: int, claim_id: str,
+    ) -> ModelEscalationHandoff:
+        return self._transition(
+            task_id=task_id, step_id=step_id, plan_revision=plan_revision,
+            expected_revision=expected_revision,
+            expected_status="pending", new_status="claimed",
+            claim_id=claim_id,
+        )
+
+    def complete(
+        self, *, task_id: str, step_id: str, plan_revision: int,
+        expected_revision: int, claim_id: str,
+    ) -> ModelEscalationHandoff:
+        return self._transition(
+            task_id=task_id, step_id=step_id, plan_revision=plan_revision,
+            expected_revision=expected_revision,
+            expected_status="claimed", new_status="completed",
+            claim_id=claim_id,
+        )
+
+    def abandon(
+        self, *, task_id: str, step_id: str, plan_revision: int,
+        expected_revision: int, claim_id: str,
+    ) -> ModelEscalationHandoff:
+        return self._transition(
+            task_id=task_id, step_id=step_id, plan_revision=plan_revision,
+            expected_revision=expected_revision,
+            expected_status="claimed", new_status="abandoned",
+            claim_id=claim_id,
+        )
+
+
+==================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_handoff.py
+SIZE: 6325
+LINES: 201
+SHA256: 87DAFC0CA2836B8DE66CECC4FB073389971BC9512304E8421898F23B59241811
+==================================================
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from rigby2d_agent.model_escalation import ModelEscalationRequest
+from rigby2d_agent.model_escalation_handoff import (
+    ModelEscalationHandoffError,
+    ModelEscalationHandoffStore,
+)
+
+
+def request():
+    return ModelEscalationRequest(
+        reason="insufficient_progress",
+        unresolved_problem="The local model cannot resolve the dependency.",
+        attempted_approaches=("Checked the project structure.",),
+        remaining_objective="Complete the pending implementation step.",
+        context_summary="Earlier completed steps must remain untouched.",
+    )
+
+
+def create(store, plan_revision=1):
+    return store.create(
+        task_id="task-v33",
+        step_id="step-alpha",
+        plan_revision=plan_revision,
+        source_task_revision=12,
+        request=request(),
+        phase="execution",
+    )
+
+
+def test_handoff_round_trip_survives_store_recreation(tmp_path):
+    first = ModelEscalationHandoffStore(tmp_path)
+    original = create(first)
+
+    second = ModelEscalationHandoffStore(tmp_path)
+    loaded = second.load(task_id="task-v33", step_id="step-alpha")
+
+    assert loaded == original
+    assert loaded.request.context_summary == (
+        "Earlier completed steps must remain untouched."
+    )
+
+
+def test_handoff_rejects_duplicate_creation(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+
+    with pytest.raises(ModelEscalationHandoffError):
+        create(store)
+
+
+def test_handoff_claim_complete_state_machine(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+
+    claimed = store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=0, claim_id="worker-a",
+    )
+    assert claimed.status == "claimed"
+    assert claimed.revision == 1
+
+    completed = store.complete(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=1, claim_id="worker-a",
+    )
+    assert completed.status == "completed"
+    assert completed.revision == 2
+
+
+def test_handoff_rejects_wrong_claim_owner(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+    store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=0, claim_id="worker-a",
+    )
+
+    with pytest.raises(ModelEscalationHandoffError):
+        store.complete(
+            task_id="task-v33", step_id="step-alpha", plan_revision=1,
+            expected_revision=1, claim_id="worker-b",
+        )
+
+
+def test_handoff_rejects_stale_revision(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+    store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=0, claim_id="worker-a",
+    )
+
+    with pytest.raises(ModelEscalationHandoffError):
+        store.complete(
+            task_id="task-v33", step_id="step-alpha", plan_revision=1,
+            expected_revision=0, claim_id="worker-a",
+        )
+
+
+def test_handoff_concurrent_claim_has_single_winner(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+
+    def attempt(claim_id):
+        try:
+            return store.claim(
+                task_id="task-v33", step_id="step-alpha", plan_revision=1,
+                expected_revision=0, claim_id=claim_id,
+            )
+        except ModelEscalationHandoffError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, ("worker-a", "worker-b")))
+
+    winners = [item for item in results if item is not None]
+    assert len(winners) == 1
+    assert winners[0].status == "claimed"
+    assert store.load(
+        task_id="task-v33", step_id="step-alpha"
+    ).revision == 1
+
+
+def test_handoff_rejects_unknown_schema_fields(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+    path = next(tmp_path.glob("task-v33-*.json"))
+    import json
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["unexpected"] = True
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ModelEscalationHandoffError):
+        store.load(task_id="task-v33", step_id="step-alpha")
+
+
+def test_handoff_rejects_corrupt_json(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+    path = next(tmp_path.glob("task-v33-*.json"))
+    path.write_text('{"schema_version":', encoding="utf-8")
+
+    with pytest.raises(ModelEscalationHandoffError):
+        store.load(task_id="task-v33", step_id="step-alpha")
+
+
+def test_handoff_abandon_is_terminal(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+    create(store)
+    store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=0, claim_id="worker-a",
+    )
+    abandoned = store.abandon(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=1, claim_id="worker-a",
+    )
+    assert abandoned.status == "abandoned"
+
+    with pytest.raises(ModelEscalationHandoffError):
+        store.claim(
+            task_id="task-v33", step_id="step-alpha", plan_revision=1,
+            expected_revision=2, claim_id="worker-b",
+        )
+
+def test_handoffs_are_isolated_by_plan_revision(tmp_path):
+    store = ModelEscalationHandoffStore(tmp_path)
+
+    first = create(store, plan_revision=1)
+    second = create(store, plan_revision=2)
+
+    assert first.plan_revision == 1
+    assert second.plan_revision == 2
+    assert first.handoff_id != second.handoff_id
+
+    loaded_first = store.load(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1
+    )
+    loaded_second = store.load(
+        task_id="task-v33", step_id="step-alpha", plan_revision=2
+    )
+
+    assert loaded_first == first
+    assert loaded_second == second
+
+    claimed_first = store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=1,
+        expected_revision=0, claim_id="worker-a",
+    )
+    claimed_second = store.claim(
+        task_id="task-v33", step_id="step-alpha", plan_revision=2,
+        expected_revision=0, claim_id="worker-b",
+    )
+
+    assert claimed_first.status == "claimed"
+    assert claimed_second.status == "claimed"
+    assert claimed_first.claim_id != claimed_second.claim_id
+
+
+
+==================================================
+GIT STATUS
+==================================================
+ M src/rigby2d_agent/dynamic_planner.py
+ M src/rigby2d_agent/execution_controller.py
+ M src/rigby2d_agent/model_router.py
+ M src/rigby2d_agent/task_state.py
+ M src/rigby2d_agent/task_understanding.py
+ M src/rigby2d_agent/tool_execution_loop.py
+ M tests/test_execution_controller.py
+ M tests/test_model_router.py
+ M tests/test_task_state.py
+ M tests/test_tool_execution_loop.py
+?? backups/v2.4.3-b-foundation-20261222-151441/
+?? backups/v2.4.3-b-resume-20261222-211442/
+?? backups/v2.4.3-b-resume-20261222-214426/
+?? backups/v2.4.3-b-resume-20261222-215155/
+?? backups/v2.4.3-b-resume-final-20261222-214727/
+?? backups/v2.4.3-b-resume-final-20261222-215321/
+?? backups/v2.4.3-b-resume-fix-20261222-212613/
+?? backups/v2.4.3-b-resume-fix-20261222-212635/
+?? backups/v2.4.3-b-resume-retry-20261222-215242/
+?? backups/v2.4.3-b1-concurrency-test-20261222-224928/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224423/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224712/
+?? backups/v2.4.3-c-audit-hardening-20261223-113214/
+?? backups/v2.4.3-c-audit-hardening-20261223-113358/
+?? backups/v2.4.3-c-audit-hardening-20261223-114011/
+?? backups/v2.4.3-c-test-import-20261223-113507/
+?? backups/v2.4.3-d1-success-event-20261223-115957/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120343/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120834/
+?? backups/v2.4.3-d3-persistence-tests-20261223-122209/
+?? backups/v2.4.3-stage-a-20261222-150434/
+?? backups/v2.4.3-stage-a-20261222-150725/
+?? backups/v2.4.3-stage-a-fixed-20261222-150541/
+?? backups/v3.0-a-model-router-error-20261223-134810-586859/
+?? backups/v3.0-a-model-router-error-retry-20261223-134843-675866/
+?? backups/v3.0-b-model-tier-coordinator-20261223-143502-820/
+?? backups/v3.0-b-review-hardening-20261223-153216-297877/
+?? backups/v3.0-b-review-hardening-retry-20261223-153326-538724/
+?? backups/v3.0-c-test-constructor-fix-20261223-153710-631061/
+?? backups/v3.0-c-usage-policy-20261223-153647-163031/
+?? backups/v3.0-d-asyncio-decorator-fix-20261223-154031-251029/
+?? backups/v3.0-d-event-concurrency-tests-20261223-154002-713649/
+?? backups/v3.0-e-doc-review-20261223-205539/
+?? backups/v31a-audit-20261223-211245/
+?? backups/v31a-audit-final-20261223-211607/
+?? backups/v31a-audit-final2-20261223-211717/
+?? backups/v31a-audit-fix-20261223-211430/
+?? backups/v31b-runtime-config-20261223-213426/
+?? backups/v31c-audit-integration-20261223-225448/
+?? backups/v32a-protocol-20261224-150511/
+?? backups/v32b-session-20261225-112717/
+?? backups/v32c-c1-20261225-115720/
+?? backups/v32c-c2-20261225-124956/
+?? backups/v32c-c2-20261225-125019/
+?? backups/v32c-c3-controller-20261225-140431/
+?? backups/v32d-integration-20261225-142325/
+?? backups/v32d-integration-20261225-142357/
+?? src/rigby2d_agent/model_audit.py
+?? src/rigby2d_agent/model_escalation.py
+?? src/rigby2d_agent/model_escalation_flow.py
+?? src/rigby2d_agent/model_escalation_handoff.py
+?? src/rigby2d_agent/model_escalation_session.py
+?? src/rigby2d_agent/model_runtime_config.py
+?? src/rigby2d_agent/model_tier_coordinator.py
+?? tests/test_execution_controller_escalation_session.py
+?? tests/test_model_escalation.py
+?? tests/test_model_escalation_flow.py
+?? tests/test_model_escalation_handoff.py
+?? tests/test_model_escalation_integration.py
+?? tests/test_model_escalation_session.py
+?? tests/test_model_runtime_config.py
+?? tests/test_model_tier_coordinator.py
+?? tests/test_model_tier_integration.py
+?? tests/test_tool_execution_escalation.py
+?? tests/test_v243b_deserialization.py
+
+GIT DIFF STAT:
+
+
+==================================================
+EXISTING V33 BACKUP DIRECTORIES
+==================================================
