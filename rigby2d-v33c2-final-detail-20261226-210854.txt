@@ -1,0 +1,522 @@
+==========================================================================================
+FILE=src/rigby2d_agent/model_escalation_handoff.py
+SHA256=28a87953065c8a6b3049eaa5972b7eda95a421b1f67023f748cbf693a196efd8
+
+--- ModelEscalationHandoff LINES 74-225 ---
+   74: class ModelEscalationHandoff:
+   75:     handoff_id: str
+   76:     task_id: str
+   77:     step_id: str
+   78:     plan_revision: int
+   79:     source_task_revision: int
+   80:     request: ModelEscalationRequest
+   81:     phase: str
+   82:     revision: int = 0
+   83:     status: str = "pending"
+   84:     claim_id: str | None = None
+   85:     claim_expires_at: str | None = None
+   86:     fencing_token: int = 0
+   87:     schema_version: str = "1.1"
+   88:     created_at: str = ""
+   89:     updated_at: str = ""
+   90: 
+   91:     def __post_init__(self):
+   92:         _text(self.handoff_id, "handoff_id", 128)
+   93:         if not isinstance(self.task_id, str) or not _TASK_ID.fullmatch(self.task_id):
+   94:             raise ModelEscalationHandoffError("Invalid task_id.")
+   95:         _text(self.step_id, "step_id", 128)
+   96:         if self.phase not in _PHASES:
+   97:             raise ModelEscalationHandoffError("Invalid phase.")
+   98:         if not isinstance(self.request, ModelEscalationRequest):
+   99:             raise ModelEscalationHandoffError("Invalid escalation request.")
+  100:         if isinstance(self.plan_revision, bool) or not isinstance(
+  101:             self.plan_revision, int
+  102:         ) or self.plan_revision < 1:
+  103:             raise ModelEscalationHandoffError("Invalid plan_revision.")
+  104:         _nonnegative(self.source_task_revision, "source_task_revision")
+  105:         _nonnegative(self.revision, "revision")
+  106:         if self.status not in _STATUSES:
+  107:             raise ModelEscalationHandoffError("Invalid handoff status.")
+  108:         if self.claim_id is not None:
+  109:             _text(self.claim_id, "claim_id", 128)
+  110:         if self.status == "pending" and self.claim_id is not None:
+  111:             raise ModelEscalationHandoffError(
+  112:                 "Pending handoff cannot have a claim_id."
+  113:             )
+  114:         if self.status != "pending" and self.claim_id is None:
+  115:             raise ModelEscalationHandoffError(
+  116:                 "Claimed or terminal handoff requires claim_id."
+  117:             )
+  118:         if self.schema_version not in {"1.0", "1.1"}:
+  119:             raise ModelEscalationHandoffError("Unsupported schema version.")
+  120:         _nonnegative(self.fencing_token, "fencing_token")
+  121:         if self.schema_version == "1.1":
+  122:             if self.status != "pending" and self.claim_expires_at is None:
+  123:                 raise ModelEscalationHandoffError("Claim lease is required.")
+  124:             if self.status == "pending" and self.claim_expires_at is not None:
+  125:                 raise ModelEscalationHandoffError("Pending handoff cannot have a lease.")
+  126:             if self.status != "pending" and self.fencing_token < 1:
+  127:                 raise ModelEscalationHandoffError("Claim fencing token must be positive.")
+  128:         if self.claim_expires_at is not None:
+  129:             _timestamp(self.claim_expires_at, "claim_expires_at")
+  130:         if self.created_at:
+  131:             _timestamp(self.created_at, "created_at")
+  132:         if self.updated_at:
+  133:             _timestamp(self.updated_at, "updated_at")
+  134: 
+  135:     def to_dict(self) -> dict[str, Any]:
+  136:         request = self.request
+  137:         data = {
+  138:             "schema_version": self.schema_version,
+  139:             "handoff_id": self.handoff_id,
+  140:             "task_id": self.task_id,
+  141:             "step_id": self.step_id,
+  142:             "plan_revision": self.plan_revision,
+  143:             "source_task_revision": self.source_task_revision,
+  144:             "phase": self.phase,
+  145:             "request": {
+  146:                 "reason": request.reason,
+  147:                 "unresolved_problem": request.unresolved_problem,
+  148:                 "attempted_approaches": list(request.attempted_approaches),
+  149:                 "remaining_objective": request.remaining_objective,
+  150:                 "context_summary": request.context_summary,
+  151:             },
+  152:             "revision": self.revision,
+  153:             "status": self.status,
+  154:             "claim_id": self.claim_id,
+  155:             "created_at": self.created_at,
+  156:             "updated_at": self.updated_at,
+  157:         }
+  158:         if self.schema_version == "1.1":
+  159:             data["claim_expires_at"] = self.claim_expires_at
+  160:             data["fencing_token"] = self.fencing_token
+  161:         return data
+  162: 
+  163:     @classmethod
+  164:     def from_dict(cls, data: Mapping[str, Any]):
+  165:         if not isinstance(data, Mapping):
+  166:             raise ModelEscalationHandoffError("Record must be a mapping.")
+  167: 
+  168:         schema = data.get("schema_version")
+  169:         common = {
+  170:             "schema_version", "handoff_id", "task_id", "step_id",
+  171:             "plan_revision", "source_task_revision", "phase", "request",
+  172:             "revision", "status", "claim_id", "created_at", "updated_at",
+  173:         }
+  174: 
+  175:         if schema == "1.0":
+  176:             expected = common
+  177:             lease_expiry = None
+  178:             fencing_token = 0
+  179:         elif schema == "1.1":
+  180:             expected = common | {"claim_expires_at", "fencing_token"}
+  181:             lease_expiry = data.get("claim_expires_at")
+  182:             fencing_token = data.get("fencing_token")
+  183:         else:
+  184:             raise ModelEscalationHandoffError("Unsupported schema version.")
+  185: 
+  186:         if set(data) != expected:
+  187:             raise ModelEscalationHandoffError("Invalid handoff record fields.")
+  188: 
+  189:         request_data = data["request"]
+  190:         request_fields = {
+  191:             "reason", "unresolved_problem", "attempted_approaches",
+  192:             "remaining_objective", "context_summary",
+  193:         }
+  194:         if not isinstance(request_data, dict) or set(request_data) != request_fields:
+  195:             raise ModelEscalationHandoffError("Invalid request fields.")
+  196: 
+  197:         approaches = request_data["attempted_approaches"]
+  198:         if not isinstance(approaches, list):
+  199:             raise ModelEscalationHandoffError("Invalid attempted_approaches.")
+  200: 
+  201:         request = ModelEscalationRequest(
+  202:             reason=request_data["reason"],
+  203:             unresolved_problem=request_data["unresolved_problem"],
+  204:             attempted_approaches=tuple(approaches),
+  205:             remaining_objective=request_data["remaining_objective"],
+  206:             context_summary=request_data["context_summary"],
+  207:         )
+  208: 
+  209:         return cls(
+  210:             handoff_id=data["handoff_id"],
+  211:             task_id=data["task_id"],
+  212:             step_id=data["step_id"],
+  213:             plan_revision=data["plan_revision"],
+  214:             source_task_revision=data["source_task_revision"],
+  215:             phase=data["phase"],
+  216:             request=request,
+  217:             revision=data["revision"],
+  218:             status=data["status"],
+  219:             claim_id=data["claim_id"],
+  220:             claim_expires_at=lease_expiry,
+  221:             fencing_token=fencing_token,
+  222:             schema_version=schema,
+  223:             created_at=_timestamp(data["created_at"], "created_at"),
+  224:             updated_at=_timestamp(data["updated_at"], "updated_at"),
+  225:         )
+
+--- ModelEscalationHandoffStore LINES 261-527 ---
+  261: class ModelEscalationHandoffStore:
+  262:     """Independent atomic JSON store with revision CAS and process locks."""
+  263: 
+  264:     def __init__(self, directory: str | Path, *, clock=None, lease_seconds: int = 60):
+  265:         if not isinstance(directory, (str, Path)):
+  266:             raise TypeError("directory must be a path.")
+  267:         if not isinstance(directory, (str, Path)):
+  268:             raise TypeError("directory must be a path.")
+  269:         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 3600:
+  270:             raise ValueError("lease_seconds must be between 5 and 3600.")
+  271:         self.directory = Path(directory).expanduser().resolve()
+  272:         self.directory.mkdir(parents=True, exist_ok=True)
+  273:         self._clock = clock if clock is not None else (lambda: datetime.now(timezone.utc))
+  274:         self.lease_seconds = lease_seconds
+  275: 
+  276:     def _now(self) -> datetime:
+  277:         value = self._clock()
+  278:         if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() != timedelta(0):
+  279:             raise ModelEscalationHandoffError("Clock must return an aware UTC datetime.")
+  280:         return value.astimezone(timezone.utc)
+  281: 
+  282:     def _now_text(self) -> str:
+  283:         return self._now().isoformat()
+  284: 
+  285:     def _path(self, task_id: str, step_id: str, plan_revision: int) -> Path:
+  286:         if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+  287:             raise ModelEscalationHandoffError("Invalid task_id.")
+  288:         _text(step_id, "step_id", 128)
+  289:         if isinstance(plan_revision, bool) or not isinstance(plan_revision, int) or plan_revision < 1:
+  290:             raise ModelEscalationHandoffError("Invalid plan_revision.")
+  291:         digest = hashlib.sha256(step_id.encode("utf-8")).hexdigest()
+  292:         path = (self.directory / f"{task_id}-p{plan_revision}-{digest}.json").resolve()
+  293:         if path.parent != self.directory:
+  294:             raise ModelEscalationHandoffError("Handoff path escapes directory.")
+  295:         return path
+  296: 
+  297:     def _read_unlocked(self, path: Path, task_id: str, step_id: str):
+  298:         if not path.is_file():
+  299:             raise ModelEscalationHandoffError("Handoff not found.")
+  300:         try:
+  301:             raw = path.read_text(encoding="utf-8")
+  302:             data = json.loads(raw, object_pairs_hook=_unique_pairs)
+  303:             record = ModelEscalationHandoff.from_dict(data)
+  304:         except ModelEscalationHandoffError:
+  305:             raise
+  306:         except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+  307:             raise ModelEscalationHandoffError(
+  308:                 f"Cannot read handoff: {type(exc).__name__}: {exc}"
+  309:             ) from exc
+  310:         if record.task_id != task_id or record.step_id != step_id:
+  311:             raise ModelEscalationHandoffError("Handoff identity mismatch.")
+  312:         return record
+  313: 
+  314:     def _write_unlocked(self, path: Path, record: ModelEscalationHandoff):
+  315:         payload = json.dumps(
+  316:             record.to_dict(), ensure_ascii=False, sort_keys=True,
+  317:             separators=(",", ":"),
+  318:         ) + "\n"
+  319:         fd, temporary = tempfile.mkstemp(
+  320:             prefix=path.name + ".", suffix=".tmp", dir=str(self.directory)
+  321:         )
+  322:         try:
+  323:             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+  324:                 stream.write(payload)
+  325:                 stream.flush()
+  326:                 os.fsync(stream.fileno())
+  327:             os.replace(temporary, path)
+  328:         finally:
+  329:             if os.path.exists(temporary):
+  330:                 os.unlink(temporary)
+  331: 
+  332:     def create(
+  333:         self, *, task_id: str, step_id: str, plan_revision: int,
+  334:         source_task_revision: int, request: ModelEscalationRequest,
+  335:         phase: str,
+  336:     ) -> ModelEscalationHandoff:
+  337:         import uuid
+  338:         path = self._path(task_id, step_id, plan_revision)
+  339:         now = self._now_text()
+  340:         record = ModelEscalationHandoff(
+  341:             handoff_id=uuid.uuid4().hex,
+  342:             task_id=task_id,
+  343:             step_id=step_id,
+  344:             plan_revision=plan_revision,
+  345:             source_task_revision=source_task_revision,
+  346:             request=request,
+  347:             phase=phase,
+  348:             revision=0,
+  349:             status="pending",
+  350:             claim_id=None,
+  351:             created_at=now,
+  352:             updated_at=now,
+  353:             schema_version="1.1",
+  354:         )
+  355:         with _file_lock(path):
+  356:             if path.exists():
+  357:                 raise ModelEscalationHandoffError(
+  358:                     "A handoff already exists for this task step and plan revision."
+  359:                 )
+  360:             self._write_unlocked(path, record)
+  361:         return record
+  362: 
+  363:     def load(self, *, task_id: str, step_id: str, plan_revision: int = 1) -> ModelEscalationHandoff:
+  364:         path = self._path(task_id, step_id, plan_revision)
+  365:         with _file_lock(path):
+  366:             return self._read_unlocked(path, task_id, step_id)
+  367: 
+  368:     def _owned_claim(
+  369:         self, current: ModelEscalationHandoff, *,
+  370:         expected_revision: int, claim_id: str, fencing_token: int,
+  371:     ) -> None:
+  372:         _nonnegative(expected_revision, "expected_revision")
+  373:         _text(claim_id, "claim_id", 128)
+  374:         _nonnegative(fencing_token, "fencing_token")
+  375: 
+  376:         if current.revision != expected_revision:
+  377:             raise ModelEscalationHandoffError("Stale handoff revision.")
+  378:         if current.status != "claimed":
+  379:             raise ModelEscalationHandoffError("Handoff is not claimed.")
+  380:         if current.schema_version != "1.1" or current.claim_expires_at is None:
+  381:             raise ModelEscalationHandoffError("Legacy claimed handoff requires manual intervention.")
+  382:         if current.claim_id != claim_id:
+  383:             raise ModelEscalationHandoffError("Claim owner mismatch.")
+  384:         if current.fencing_token != fencing_token:
+  385:             raise ModelEscalationHandoffError("Stale fencing token.")
+  386: 
+  387:         expiry = datetime.fromisoformat(current.claim_expires_at.replace("Z", "+00:00"))
+  388:         if self._now() >= expiry:
+  389:             raise ModelEscalationHandoffError("Claim lease has expired.")
+  390: 
+  391:     def claim(
+  392:         self, *, task_id: str, step_id: str, plan_revision: int,
+  393:         expected_revision: int, claim_id: str,
+  394:     ) -> ModelEscalationHandoff:
+  395:         _nonnegative(expected_revision, "expected_revision")
+  396:         _text(claim_id, "claim_id", 128)
+  397:         path = self._path(task_id, step_id, plan_revision)
+  398: 
+  399:         with _file_lock(path):
+  400:             current = self._read_unlocked(path, task_id, step_id)
+  401:             if current.revision != expected_revision:
+  402:                 raise ModelEscalationHandoffError("Stale handoff revision.")
+  403:             if current.status != "pending":
+  404:                 raise ModelEscalationHandoffError("Only pending handoffs can be claimed.")
+  405: 
+  406:             now = self._now()
+  407:             updated = replace(
+  408:                 current,
+  409:                 revision=current.revision + 1,
+  410:                 status="claimed",
+  411:                 claim_id=claim_id,
+  412:                 claim_expires_at=(now + timedelta(seconds=self.lease_seconds)).isoformat(),
+  413:                 fencing_token=current.fencing_token + 1,
+  414:                 schema_version="1.1",
+  415:                 updated_at=now.isoformat(),
+  416:             )
+  417:             self._write_unlocked(path, updated)
+  418:             return updated
+  419: 
+  420:     def renew_claim(
+  421:         self, *, task_id: str, step_id: str, plan_revision: int,
+  422:         expected_revision: int, claim_id: str, fencing_token: int,
+  423:     ) -> ModelEscalationHandoff:
+  424:         path = self._path(task_id, step_id, plan_revision)
+  425: 
+  426:         with _file_lock(path):
+  427:             current = self._read_unlocked(path, task_id, step_id)
+  428:             self._owned_claim(
+  429:                 current,
+  430:                 expected_revision=expected_revision,
+  431:                 claim_id=claim_id,
+  432:                 fencing_token=fencing_token,
+  433:             )
+  434:             now = self._now()
+  435:             updated = replace(
+  436:                 current,
+  437:                 revision=current.revision + 1,
+  438:                 claim_expires_at=(now + timedelta(seconds=self.lease_seconds)).isoformat(),
+  439:                 updated_at=now.isoformat(),
+  440:             )
+  441:             self._write_unlocked(path, updated)
+  442:             return updated
+  443: 
+  444:     def reclaim_expired(
+  445:         self, *, task_id: str, step_id: str, plan_revision: int,
+  446:         expected_revision: int, claim_id: str,
+  447:     ) -> ModelEscalationHandoff:
+  448:         _nonnegative(expected_revision, "expected_revision")
+  449:         _text(claim_id, "claim_id", 128)
+  450:         path = self._path(task_id, step_id, plan_revision)
+  451: 
+  452:         with _file_lock(path):
+  453:             current = self._read_unlocked(path, task_id, step_id)
+  454:             if current.revision != expected_revision:
+  455:                 raise ModelEscalationHandoffError("Stale handoff revision.")
+  456:             if current.status != "claimed":
+  457:                 raise ModelEscalationHandoffError("Only claimed handoffs can be reclaimed.")
+  458:             if current.schema_version != "1.1" or current.claim_expires_at is None:
+  459:                 raise ModelEscalationHandoffError("Legacy claimed handoff requires manual intervention.")
+  460: 
+  461:             now = self._now()
+  462:             expiry = datetime.fromisoformat(current.claim_expires_at.replace("Z", "+00:00"))
+  463:             if now < expiry:
+  464:                 raise ModelEscalationHandoffError("Claim lease has not expired.")
+  465: 
+  466:             updated = replace(
+  467:                 current,
+  468:                 revision=current.revision + 1,
+  469:                 claim_id=claim_id,
+  470:                 claim_expires_at=(now + timedelta(seconds=self.lease_seconds)).isoformat(),
+  471:                 fencing_token=current.fencing_token + 1,
+  472:                 updated_at=now.isoformat(),
+  473:             )
+  474:             self._write_unlocked(path, updated)
+  475:             return updated
+  476: 
+  477:     def complete(
+  478:         self, *, task_id: str, step_id: str, plan_revision: int,
+  479:         expected_revision: int, claim_id: str, fencing_token: int,
+  480:     ) -> ModelEscalationHandoff:
+  481:         return self._finish(
+  482:             task_id=task_id,
+  483:             step_id=step_id,
+  484:             plan_revision=plan_revision,
+  485:             expected_revision=expected_revision,
+  486:             claim_id=claim_id,
+  487:             fencing_token=fencing_token,
+  488:             status="completed",
+  489:         )
+  490: 
+  491:     def abandon(
+  492:         self, *, task_id: str, step_id: str, plan_revision: int,
+  493:         expected_revision: int, claim_id: str, fencing_token: int,
+  494:     ) -> ModelEscalationHandoff:
+  495:         return self._finish(
+  496:             task_id=task_id,
+  497:             step_id=step_id,
+  498:             plan_revision=plan_revision,
+  499:             expected_revision=expected_revision,
+  500:             claim_id=claim_id,
+  501:             fencing_token=fencing_token,
+  502:             status="abandoned",
+  503:         )
+  504: 
+  505:     def _finish(
+  506:         self, *, task_id: str, step_id: str, plan_revision: int,
+  507:         expected_revision: int, claim_id: str, fencing_token: int,
+  508:         status: str,
+  509:     ) -> ModelEscalationHandoff:
+  510:         path = self._path(task_id, step_id, plan_revision)
+  511: 
+  512:         with _file_lock(path):
+  513:             current = self._read_unlocked(path, task_id, step_id)
+  514:             self._owned_claim(
+  515:                 current,
+  516:                 expected_revision=expected_revision,
+  517:                 claim_id=claim_id,
+  518:                 fencing_token=fencing_token,
+  519:             )
+  520:             updated = replace(
+  521:                 current,
+  522:                 revision=current.revision + 1,
+  523:                 status=status,
+  524:                 updated_at=self._now_text(),
+  525:             )
+  526:             self._write_unlocked(path, updated)
+  527:             return updated
+==========================================================================================
+FILE=src/rigby2d_agent/execution_controller.py
+SHA256=8ce0305305fcea771fd1e48d34c4c12a57881edee28140c10004cbf6f95a4d7b
+--- IMPORTS ---
+    1: 
+    2: """Bounded, in-memory orchestration for Rigby2D agent execution."""
+    3: 
+    4: from __future__ import annotations
+    5: 
+    6: import json
+    7: from dataclasses import dataclass
+    8: from typing import Any, Callable, Mapping
+    9: 
+   10: from .task_understanding import TaskDefinition
+   11: from .dynamic_planner import ExecutionPlan
+   12: from .tool_execution_loop import ToolExecutionLoop
+   13: from .task_state import TaskStateStore
+   14: import threading
+   15: 
+   16: 
+   17: 
+   18: 
+   19: _RESUME_LOCKS_GUARD = threading.Lock()
+   20: _RESUME_LOCKS = {}
+   21: 
+   22: def _resume_lock_for(task_state_store, task_id):
+   23:     path_getter = getattr(task_state_store, "_path", None)
+   24:     if callable(path_getter):
+   25:         task_path = path_getter(task_id)
+   26:         resolver = getattr(task_path, "resolve", None)
+   27:         key = str(resolver() if callable(resolver) else task_path)
+   28:     else:
+   29:         key = f"{id(task_state_store)}:{task_id}"
+   30:     with _RESUME_LOCKS_GUARD:
+   31:         lock = _RESUME_LOCKS.get(key)
+   32:         if lock is None:
+   33:             lock = threading.Lock()
+   34:             _RESUME_LOCKS[key] = lock
+   35:         return lock
+   36: 
+   37: class ExecutionControllerError(RuntimeError):
+   38:     """Raised for invalid controller configuration or input."""
+   39: 
+   40: 
+   41: class NoToolsRetrievedError(ExecutionControllerError):
+   42:     """Raised when retrieval produces no executable tools."""
+   43: 
+   44: 
+   45: @dataclass(frozen=True, slots=True)
+   46: class ExecutionReport:
+   47:     status: str
+   48:     execution_status: str
+   49:     task_definition: Mapping[str, Any] | None
+   50:     plan: Mapping[str, Any] | None
+   51:     steps: tuple[Mapping[str, Any], ...]
+   52:     verification: Mapping[str, Any] | None
+   53:     replans: int
+   54:     tool_calls: int
+   55:     errors: tuple[str, ...]
+   56:     warnings: tuple[str, ...]
+   57:     clarification_questions: tuple[str, ...]
+   58: 
+   59:     def to_dict(self) -> dict[str, Any]:
+   60:         return {
+   61:             "status": self.status,
+   62:             "execution_status": self.execution_status,
+   63:             "task_definition": (
+   64:                 dict(self.task_definition)
+   65:                 if self.task_definition is not None else None
+   66:             ),
+   67:             "plan": dict(self.plan) if self.plan is not None else None,
+   68:             "steps": [dict(item) for item in self.steps],
+   69:             "verification": (
+   70:                 dict(self.verification)
+   71:                 if self.verification is not None else None
+   72:             ),
+   73:             "replans": self.replans,
+   74:             "tool_calls": self.tool_calls,
+   75:             "errors": list(self.errors),
+   76:             "warnings": list(self.warnings),
+   77:             "clarification_questions": list(self.clarification_questions),
+   78:         }
+   79: 
+   80: 
+   81: class ExecutionController:
+   82:     """Coordinates task understanding, planning and guarded tool execution.
+   83: 
+   84:     The controller does not own the MCP connection and does not persist state.
+   85:     Actual tool permissions remain enforced by ToolExecutionLoop.
+   86:     """
+   87: 
+==========================================================================================
+FILE=src/rigby2d_agent/model_escalation.py
+SHA256=59b0b878952890937ab2e228e246515587e62374b2270ded0f4ca055cc41b8c3
+
+--- ENUM / POLICY DEFINITIONS ---
