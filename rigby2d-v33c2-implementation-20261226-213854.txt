@@ -1,0 +1,59 @@
+V3.3-C2 IMPLEMENTATION
+Project: D:\AIProjects\Rigby2D-Agent
+Backup: D:\AIProjects\Rigby2D-Agent\backups\v33c2-implementation-20261226-213854
+BASELINE src/rigby2d_agent/execution_controller.py: 8ce0305305fcea771fd1e48d34c4c12a57881edee28140c10004cbf6f95a4d7b
+BASELINE src/rigby2d_agent/model_escalation_session.py: 367c0f1602c7bd8c591d6c02d0e721d43d96030cb75ac5bc9829701e28c1bd3b
+BASELINE src/rigby2d_agent/model_escalation_handoff.py: 28a87953065c8a6b3049eaa5972b7eda95a421b1f67023f748cbf693a196efd8
+BASELINE tests/test_execution_controller.py: 6fffd8fffab809fb41a19aac817b2ea88fe06e01b2f6d1f30c426da0e171f61a
+BASELINE tests/test_model_escalation_session.py: 2ac597c904815e734d063feb16e90fca9b25b1ba234e0c93a80d5007698ffaec
+BASELINE tests/test_model_escalation_handoff.py: 20eff2cd11a4b79590362767c0858917409054d3284e065940b1e1e1969fb097
+PATCHED handoff store load_if_exists
+PATCHED real ModelEscalationSession restore API
+PATCHED controller post-authorization handoff recovery
+ADDED real-session recovery and policy regression tests
+ADDED handoff absence/corruption regression test
+ADDED controller authorization, claim and prompt-context tests
+COMPILEALL_EXIT: 0
+TARGETED_TESTS:
+........................................................................ [100%]
+72 passed in 6.50s
+
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+FULL_TEST_SUITE:
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 42%]
+........................................................................ [ 57%]
+........................................................................ [ 71%]
+........................................................................ [ 86%]
+....................................................................     [100%]
+494 passed, 6 subtests passed in 11.03s
+
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+FINAL_SHA256 src/rigby2d_agent/execution_controller.py: 301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+FINAL_SHA256 src/rigby2d_agent/model_escalation_session.py: 030a0f0ff00f4655c67de19307ab676e8f07ea793286cd4f8ad4486206bde159
+FINAL_SHA256 src/rigby2d_agent/model_escalation_handoff.py: cf6ff232dab93872e9556caded6c93d4e3f79b77410728af41c8ed35634b91e1
+FINAL_SHA256 tests/test_execution_controller.py: d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+FINAL_SHA256 tests/test_model_escalation_session.py: 1074a6350a85640abbbe76a7cb93be95a8aade1be01ca1b6bf8ef47fdf201369
+FINAL_SHA256 tests/test_model_escalation_handoff.py: 0cbda22f109603447de4d2f1ac14ae2c13a4b4584cb1ebf10ebcbf0491de3444
+GIT_DIFF_CHECK_EXIT: 0
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+PATCH_RESULT: PASS
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v33c2-implementation-20261226-213854
+PROJECT_FILES_MODIFIED: src/rigby2d_agent/model_escalation_handoff.py, src/rigby2d_agent/model_escalation_session.py, src/rigby2d_agent/execution_controller.py, tests/test_model_escalation_session.py, tests/test_model_escalation_handoff.py, tests/test_execution_controller.py
