@@ -1,0 +1,52 @@
+BASELINE SOURCE: 7664c6215f89884cdafb067574e322b99b5f3b78e950adf14ec71736908ca537
+BASELINE TESTS: 87dafc0ca2836b8de66cecc4fb073389971bc9512304e8421898f23b59241811
+BACKUP: D:\杂物\uploadFiles\rigby2d-v33b-backup-20261226-144419-762
+SOURCE SHA256: 28a87953065c8a6b3049eaa5972b7eda95a421b1f67023f748cbf693a196efd8
+TEST SHA256: 09de579ff94137eb15290fbe0c6ec75ad710d72ba438639c7e8c5bc6f8637388
+
+=== TARGETED TESTS ===
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+...........F............                                                 [100%]
+================================== FAILURES ===================================
+______________________ test_lease_renewal_extends_expiry ______________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-116/test_lease_renewal_extends_exp0')
+
+    def test_lease_renewal_extends_expiry(tmp_path):
+        clock = FakeClock()
+        store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=10)
+        create(store)
+        claimed = store.claim(
+            task_id="task-v33", step_id="step-alpha", plan_revision=1,
+            expected_revision=0, claim_id="worker-a",
+        )
+        renewed = store.renew_claim(
+            task_id="task-v33", step_id="step-alpha", plan_revision=1,
+            expected_revision=1, claim_id="worker-a",
+            fencing_token=claimed.fencing_token,
+        )
+        assert renewed.revision == 2
+        assert renewed.fencing_token == claimed.fencing_token
+>       assert renewed.claim_expires_at > claimed.claim_expires_at
+E       AssertionError: assert '2030-01-01T00:00:10+00:00' > '2030-01-01T00:00:10+00:00'
+E        +  where '2030-01-01T00:00:10+00:00' = ModelEscalationHandoff(handoff_id='ebc81c23999646aabd2fca7dee1f7a3a', task_id='task-v33', step_id='step-alpha', plan_r... fencing_token=1, schema_version='1.1', created_at='2030-01-01T00:00:00+00:00', updated_at='2030-01-01T00:00:00+00:00').claim_expires_at
+E        +  and   '2030-01-01T00:00:10+00:00' = ModelEscalationHandoff(handoff_id='ebc81c23999646aabd2fca7dee1f7a3a', task_id='task-v33', step_id='step-alpha', plan_r... fencing_token=1, schema_version='1.1', created_at='2030-01-01T00:00:00+00:00', updated_at='2030-01-01T00:00:00+00:00').claim_expires_at
+
+tests\test_model_escalation_handoff.py:261: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_model_escalation_handoff.py::test_lease_renewal_extends_expiry
+1 failed, 23 passed in 0.86s
+
+
+FAILURE: RuntimeError('Targeted tests failed.')
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v33b-implementation-20261226-144419-762.py", line 743, in <module>
+    raise RuntimeError("Targeted tests failed.")
+RuntimeError: Targeted tests failed.
+
+ROLLBACK: BOTH FILES RESTORED.
+RESTORED SOURCE SHA256: 7664c6215f89884cdafb067574e322b99b5f3b78e950adf14ec71736908ca537
+RESTORED TEST SHA256: 87dafc0ca2836b8de66cecc4fb073389971bc9512304e8421898f23b59241811
