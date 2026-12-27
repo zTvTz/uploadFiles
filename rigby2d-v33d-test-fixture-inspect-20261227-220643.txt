@@ -1,0 +1,392 @@
+V3.3-D TEST FIXTURE INSPECTION
+PROJECT: D:\AIProjects\Rigby2D-Agent
+
+FILE: tests/test_execution_controller.py
+SHA256: e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+
+### _make_interrupted_resume_task [398-472]
+398: def _make_interrupted_resume_task(tmp_path):
+399:     task = make_task()
+400:     plan = make_plan([
+401:         make_step("first"),
+402:         make_step("second", ("first",)),
+403:     ])
+404:     store = TaskStateStore(tmp_path)
+405:     task_id = "resume-controller-test"
+406: 
+407:     state = store.create(
+408:         task_id,
+409:         task_definition=task.to_dict(),
+410:         plan=plan.to_dict(),
+411:     )
+412:     state = store.transition_task(
+413:         task_id, "planning", execution_status="planning",
+414:         expected_revision=state.revision,
+415:     )
+416:     state = store.transition_task(
+417:         task_id, "executing", execution_status="executing",
+418:         expected_revision=state.revision,
+419:     )
+420: 
+421:     # First step completed before interruption.
+422:     state = store.transition_step(
+423:         task_id, "first", "ready", expected_revision=state.revision,
+424:     )
+425:     state = store.transition_step(
+426:         task_id, "first", "running", expected_revision=state.revision,
+427:     )
+428:     state = store.record_step_progress(
+429:         task_id, "first", "started", expected_revision=state.revision,
+430:     )
+431:     state = store.record_step_progress(
+432:         task_id, "first", "succeeded", expected_revision=state.revision,
+433:     )
+434:     state = store.transition_step(
+435:         task_id,
+436:         "first",
+437:         "completed",
+438:         evidence={
+439:             "tool_calls": 1,
+440:             "tool_calls_succeeded": 1,
+441:             "tool_calls_failed": 0,
+442:         },
+443:         final_message="First step completed.",
+444:         tool_calls=1,
+445:         tool_calls_succeeded=1,
+446:         tool_calls_failed=0,
+447:         expected_revision=state.revision,
+448:     )
+449: 
+450:     # Second step was running when the process stopped. Its tool outcome
+451:     # remains unknown and must not be converted into a failure.
+452:     state = store.transition_step(
+453:         task_id, "second", "ready", expected_revision=state.revision,
+454:     )
+455:     state = store.transition_step(
+456:         task_id, "second", "running", expected_revision=state.revision,
+457:     )
+458:     state = store.record_step_progress(
+459:         task_id, "second", "started", expected_revision=state.revision,
+460:     )
+461: 
+462:     state = store.recover_interrupted(task_id)
+463: 
+464:     state = store.authorize_interrupted_step_retry(
+465:         task_id,
+466:         "second",
+467:         expected_revision=state.revision,
+468:         reviewer_rationale="Reviewed the uncertain external side effect.",
+469:         acknowledge_possible_duplicate_side_effects=True,
+470:     )
+471: 
+472:     return task, plan, store, task_id, state
+
+### _resume_controller [493-505]
+493: def _resume_controller(store, result):
+494:     loops = []
+495: 
+496:     def factory(**options):
+497:         loop = _ResumeFakeLoop(result, options)
+498:         loops.append(loop)
+499:         return loop
+500: 
+501:     instance, _ = controller(
+502:         factory=factory,
+503:         task_state_store=store,
+504:     )
+505:     return instance, loops
+
+### _authorize_resume [508-514]
+508: def _authorize_resume(store, task_id, state):
+509:     return store.authorize_interrupted_task_resume(
+510:         task_id,
+511:         expected_revision=state.revision,
+512:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+513:         acknowledge_possible_duplicate_side_effects=True,
+514:     )
+
+### _install_c3_restorable_session [1090-1111]
+1090: def _install_c3_restorable_session(instance):
+1091:     class RestorableSession:
+1092:         def __init__(self):
+1093:             self.escalated = False
+1094:             self.request = None
+1095: 
+1096:         def validate_escalation_restore(self):
+1097:             return True
+1098: 
+1099:         def restore_escalation(
+1100:             self, request, *, phase, task_id=None, request_id=None
+1101:         ):
+1102:             self.escalated = True
+1103:             self.request = request
+1104:             self.phase = phase
+1105:             self.task_id = task_id
+1106:             self.request_id = request_id
+1107:             return True
+1108: 
+1109:     session = RestorableSession()
+1110:     instance._create_escalation_session = lambda: session
+1111:     return session
+
+### test_c3_resume_renews_long_running_handoff_and_completes_it [1114-1168]
+1114: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+1115:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1116:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1117: 
+1118:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1119:     state = _authorize_resume(store, task_id, state)
+1120: 
+1121:     handoffs = ModelEscalationHandoffStore(
+1122:         tmp_path / "handoffs", lease_seconds=5
+1123:     )
+1124:     request = ModelEscalationRequest(
+1125:         reason="Local execution requires cloud continuation.",
+1126:         unresolved_problem="The resumed operation is still running.",
+1127:         attempted_approaches=("Local inspection was attempted.",),
+1128:         remaining_objective="Complete the second step.",
+1129:         context_summary="The first step is already complete.",
+1130:     )
+1131:     handoffs.create(
+1132:         task_id=task_id,
+1133:         step_id="second",
+1134:         plan_revision=plan.revision,
+1135:         source_task_revision=state.revision,
+1136:         request=request,
+1137:         phase="execution",
+1138:     )
+1139: 
+1140:     class BlockingLoop:
+1141:         def __init__(self, options):
+1142:             self.options = options
+1143: 
+1144:         async def run(self, task, system_prompt):
+1145:             callback = self.options["event_callback"]
+1146:             marker = object()
+1147:             await callback("started", marker)
+1148:             await asyncio.sleep(2.0)
+1149:             await callback("succeeded", marker)
+1150:             return FakeResult()
+1151: 
+1152:     instance, _ = controller(
+1153:         factory=lambda **options: BlockingLoop(options),
+1154:         task_state_store=store,
+1155:         handoff_store=handoffs,
+1156:     )
+1157:     session = _install_c3_restorable_session(instance)
+1158: 
+1159:     report = run(instance.resume(task_id))
+1160:     persisted = handoffs.load(
+1161:         task_id=task_id, step_id="second", plan_revision=plan.revision
+1162:     )
+1163: 
+1164:     assert report.status == "needs_review"
+1165:     assert session.escalated is True
+1166:     assert persisted.status == "completed"
+1167:     assert persisted.revision >= 3
+1168:     assert persisted.fencing_token == 1
+
+### test_c3_lease_renewal_failure_cancels_and_preserves_claim [1171-1231]
+1171: def test_c3_lease_renewal_failure_cancels_and_preserves_claim(
+1172:     tmp_path, monkeypatch
+1173: ):
+1174:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1175:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1176: 
+1177:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1178:     state = _authorize_resume(store, task_id, state)
+1179: 
+1180:     handoffs = ModelEscalationHandoffStore(
+1181:         tmp_path / "handoffs", lease_seconds=5
+1182:     )
+1183:     request = ModelEscalationRequest(
+1184:         reason="Local execution requires cloud continuation.",
+1185:         unresolved_problem="Lease renewal must remain active.",
+1186:         attempted_approaches=("Local execution was attempted.",),
+1187:         remaining_objective="Complete the second step.",
+1188:         context_summary="The first step is already complete.",
+1189:     )
+1190:     handoffs.create(
+1191:         task_id=task_id,
+1192:         step_id="second",
+1193:         plan_revision=plan.revision,
+1194:         source_task_revision=state.revision,
+1195:         request=request,
+1196:         phase="execution",
+1197:     )
+1198: 
+1199:     cancelled = []
+1200: 
+1201:     def fail_renewal(**kwargs):
+1202:         raise OSError("injected lease renewal failure")
+1203: 
+1204:     monkeypatch.setattr(handoffs, "renew_claim", fail_renewal)
+1205: 
+1206:     class BlockingLoop:
+1207:         def __init__(self, options):
+1208:             self.options = options
+1209: 
+1210:         async def run(self, task, system_prompt):
+1211:             await self.options["event_callback"]("started", object())
+1212:             try:
+1213:                 await asyncio.Event().wait()
+1214:             finally:
+1215:                 cancelled.append(True)
+1216: 
+1217:     instance, _ = controller(
+1218:         factory=lambda **options: BlockingLoop(options),
+1219:         task_state_store=store,
+1220:         handoff_store=handoffs,
+1221:     )
+1222:     _install_c3_restorable_session(instance)
+1223: 
+1224:     report = run(instance.resume(task_id))
+1225:     persisted = handoffs.load(
+1226:         task_id=task_id, step_id="second", plan_revision=plan.revision
+1227:     )
+1228: 
+1229:     assert report.status == "blocked"
+1230:     assert persisted.status == "claimed"
+1231:     assert cancelled
+
+FILE: src/rigby2d_agent/task_state.py
+SHA256: 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+
+### authorize_interrupted_task_resume [1244-1333]
+1244:     def authorize_interrupted_task_resume(
+1245:         self,
+1246:         task_id: str,
+1247:         *,
+1248:         expected_revision: int,
+1249:         reviewer_rationale: str,
+1250:         acknowledge_possible_duplicate_side_effects: bool,
+1251:     ) -> TaskState:
+1252:         """Record explicit human approval before resuming interrupted execution."""
+1253:         if (
+1254:             isinstance(expected_revision, bool)
+1255:             or not isinstance(expected_revision, int)
+1256:             or expected_revision < 0
+1257:         ):
+1258:             raise TaskStateError("expected_revision must be non-negative.")
+1259: 
+1260:         if not isinstance(reviewer_rationale, str) or not reviewer_rationale.strip():
+1261:             raise TaskStateError("A non-empty reviewer_rationale is required.")
+1262: 
+1263:         if acknowledge_possible_duplicate_side_effects is not True:
+1264:             raise TaskStateError(
+1265:                 "Possible duplicate side effects must be explicitly acknowledged."
+1266:             )
+1267: 
+1268:         path = self._path(task_id)
+1269: 
+1270:         with _lock_for(path):
+1271:             if not path.is_file():
+1272:                 raise TaskStateError("Cannot authorize a missing task.")
+1273: 
+1274:             current = self.load(task_id)
+1275: 
+1276:             if current.revision != expected_revision:
+1277:                 raise TaskStateError(
+1278:                     f"Stale state revision: expected {expected_revision}, "
+1279:                     f"current {current.revision}."
+1280:                 )
+1281: 
+1282:             if (
+1283:                 current.status != "blocked"
+1284:                 or current.execution_status != "interrupted_recovery_required"
+1285:             ):
+1286:                 raise TaskStateError("Task is not in interrupted recovery state.")
+1287: 
+1288:             if "executing" not in TASK_TRANSITIONS.get(current.status, set()):
+1289:                 raise TaskStateError("Interrupted task cannot transition to executing.")
+1290: 
+1291:             unresolved = [
+1292:                 item["step_id"]
+1293:                 for item in current.steps
+1294:                 if item["status"] in {"failed", "running"}
+1295:             ]
+1296: 
+1297:             if unresolved:
+1298:                 raise TaskStateError(
+1299:                     "Unresolved failed or running steps require separate review: "
+1300:                     f"{unresolved}"
+1301:                 )
+1302: 
+1303:             audit_payload = {
+1304:                 "source_revision": current.revision,
+1305:                 "reviewer_rationale": reviewer_rationale.strip(),
+1306:                 "acknowledge_possible_duplicate_side_effects": True,
+1307:                 "authorized_step_ids": [
+1308:                     item["step_id"]
+1309:                     for item in current.steps
+1310:                     if item["status"] in {"ready", "pending"}
+1311:                 ],
+1312:             }
+1313: 
+1314:             audit_record = (
+1315:                 "manual_resume_authorization:v1:"
+1316:                 + json.dumps(
+1317:                     audit_payload,
+1318:                     ensure_ascii=False,
+1319:                     sort_keys=True,
+1320:                     separators=(",", ":"),
+1321:                 )
+1322:             )
+1323: 
+1324:             data = current.to_dict()
+1325:             data["status"] = "executing"
+1326:             data["execution_status"] = "manual_resume_authorized"
+1327:             data["warnings"].append(audit_record)
+1328:             data["revision"] = current.revision + 1
+1329:             data["updated_at"] = _now()
+1330: 
+1331:             updated = TaskState.from_dict(data)
+1332:             self._write_atomic(path, updated)
+1333:             return updated
+
+### recover_interrupted [1498-1542]
+1498:     def recover_interrupted(self, task_id: str) -> TaskState:
+1499:         """Fail closed while preserving all evidence from interrupted steps."""
+1500:         state = self.load(task_id)
+1501:         data = state.to_dict()
+1502:         changed = False
+1503: 
+1504:         interruption_message = (
+1505:             "Interrupted by process shutdown; completion must be verified."
+1506:         )
+1507: 
+1508:         for item in data["steps"]:
+1509:             if item["status"] == "running":
+1510:                 item["status"] = "failed"
+1511: 
+1512:                 previous_error = item["error"]
+1513:                 if previous_error:
+1514:                     if interruption_message not in previous_error:
+1515:                         item["error"] = (
+1516:                             previous_error.rstrip()
+1517:                             + "\n"
+1518:                             + interruption_message
+1519:                         )
+1520:                 else:
+1521:                     item["error"] = interruption_message
+1522: 
+1523:                 changed = True
+1524: 
+1525:         if data["status"] == "executing":
+1526:             data["status"] = "blocked"
+1527:             data["execution_status"] = "interrupted_recovery_required"
+1528:             changed = True
+1529: 
+1530:         if not changed:
+1531:             return state
+1532: 
+1533:         warning = (
+1534:             "Interrupted execution was not automatically resumed."
+1535:         )
+1536:         if warning not in data["warnings"]:
+1537:             data["warnings"].append(warning)
+1538: 
+1539:         return self.save(
+1540:             TaskState.from_dict(data),
+1541:             expected_revision=state.revision,
+1542:         )
