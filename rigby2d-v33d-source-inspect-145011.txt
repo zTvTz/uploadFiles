@@ -1,0 +1,2121 @@
+V3.3-D SOURCE INSPECTION
+Time: 2026-12-27T14:50:12
+Project: D:\AIProjects\Rigby2D-Agent
+
+FILE src/rigby2d_agent/execution_controller.py
+SHA256 7437574d4471d8a851ef4a9810700cde9a67fdde0533f400cd2e55396da82aaa
+BYTES 67310
+SYMBOLS
+  FunctionDef _resume_lock_for lines=24-37
+  ClassDef ExecutionControllerError lines=39-40
+  ClassDef NoToolsRetrievedError lines=43-44
+  ClassDef ExecutionReport lines=48-80
+  ClassDef ExecutionController lines=83-1649
+  FunctionDef to_dict lines=61-80
+  FunctionDef __init__ lines=90-200
+  FunctionDef _task_dict lines=203-207
+  FunctionDef _plan_dict lines=210-213
+  FunctionDef _step_signature lines=216-217
+  FunctionDef _preserves_completed lines=220-228
+  FunctionDef _retrieval_query lines=230-237
+  FunctionDef _create_escalation_session lines=239-243
+  FunctionDef _make_loop lines=245-272
+  FunctionDef _step_prompt lines=275-289
+  FunctionDef _report lines=292-317
+  FunctionDef _restore_resume_handoff lines=320-432
+  AsyncFunctionDef _run_with_handoff_lease lines=434-502
+  AsyncFunctionDef _resume_unlocked lines=504-1111
+  AsyncFunctionDef resume lines=1114-1129
+  AsyncFunctionDef run lines=1131-1649
+  FunctionDef renew lines=459-469
+  FunctionDef make_resume_report lines=767-786
+  FunctionDef make_report lines=1148-1171
+  AsyncFunctionDef event_callback lines=868-876
+  AsyncFunctionDef event_callback lines=1351-1359
+  FunctionDef escalation_before_accept lines=1367-1375
+
+SOURCE _restore_resume_handoff
+320:     def _restore_resume_handoff(
+321:         self,
+322:         *,
+323:         task_id,
+324:         plan,
+325:         state,
+326:         state_steps,
+327:         escalation_session,
+328:     ):
+329:         """Load and claim at most one active handoff after resume authorization."""
+330:         if self.handoff_store is None:
+331:             return None
+332: 
+333:         candidates = []
+334:         for step in plan.steps:
+335:             record = self.handoff_store.load_if_exists(
+336:                 task_id=task_id,
+337:                 step_id=step.step_id,
+338:                 plan_revision=plan.revision,
+339:             )
+340:             if record is not None and record.status in {"pending", "claimed"}:
+341:                 candidates.append((step, record))
+342: 
+343:         if not candidates:
+344:             return None
+345: 
+346:         if len(candidates) != 1:
+347:             raise ExecutionControllerError(
+348:                 "Multiple active escalation handoffs exist for this task; recovery is blocked."
+349:             )
+350: 
+351:         step, record = candidates[0]
+352:         first_incomplete = next(
+353:             (
+354:                 item for item in plan.steps
+355:                 if state_steps[item.step_id]["status"] != "completed"
+356:             ),
+357:             None,
+358:         )
+359:         if first_incomplete is None or first_incomplete.step_id != step.step_id:
+360:             raise ExecutionControllerError(
+361:                 "Active escalation handoff does not match the first incomplete plan step."
+362:             )
+363: 
+364:         source_revision = record.source_task_revision
+365:         if (
+366:             isinstance(source_revision, bool)
+367:             or not isinstance(source_revision, int)
+368:             or source_revision < 0
+369:             or source_revision > state.revision
+370:         ):
+371:             raise ExecutionControllerError(
+372:                 "Handoff source TaskState revision is invalid or from the future."
+373:             )
+374: 
+375:         if escalation_session is None:
+376:             raise ExecutionControllerError(
+377:                 "An active handoff requires a real escalation session; no claim was taken."
+378:             )
+379: 
+380:         validator = getattr(
+381:             escalation_session, "validate_escalation_restore", None
+382:         )
+383:         restorer = getattr(
+384:             escalation_session, "restore_escalation", None
+385:         )
+386:         if not callable(validator) or not callable(restorer):
+387:             raise ExecutionControllerError(
+388:                 "Escalation session does not support safe persisted-handoff recovery."
+389:             )
+390: 
+391:         # Validate policy and cloud availability before claiming the lease.
+392:         validator()
+393: 
+394:         # Preserve the original constructor contract. Stores used only by
+395:         # unauthorized-resume paths need not implement lease finalization.
+396:         for method_name in ("renew_claim", "complete"):
+397:             if not callable(getattr(self.handoff_store, method_name, None)):
+398:                 raise ExecutionControllerError(
+399:                     f"Active handoff store requires {method_name}()."
+400:                 )
+401: 
+402:         claim_id = uuid.uuid4().hex
+403:         common = {
+404:             "task_id": task_id,
+405:             "step_id": step.step_id,
+406:             "plan_revision": plan.revision,
+407:             "expected_revision": record.revision,
+408:             "claim_id": claim_id,
+409:         }
+410: 
+411:         if record.status == "pending":
+412:             claimed = self.handoff_store.claim(**common)
+413:         elif record.status == "claimed":
+414:             if record.schema_version != "1.1" or record.claim_expires_at is None:
+415:                 raise ExecutionControllerError(
+416:                     "Legacy claimed handoff requires manual intervention."
+417:                 )
+418:             # The store checks expiry using its own clock and performs the
+419:             # fencing-token increment atomically. An unexpired lease fails closed.
+420:             claimed = self.handoff_store.reclaim_expired(**common)
+421:         else:
+422:             return None
+423: 
+424:         # If restoration fails after claiming, leave the lease to expire.
+425:         # Do not abandon a potentially recoverable handoff.
+426:         restorer(
+427:             claimed.request,
+428:             phase=claimed.phase,
+429:             task_id=claimed.task_id,
+430:             request_id=claimed.handoff_id,
+431:         )
+432:         return claimed
+
+SOURCE _run_with_handoff_lease
+434:     async def _run_with_handoff_lease(
+435:         self,
+436:         *,
+437:         loop,
+438:         task,
+439:         system_prompt,
+440:         handoff,
+441:     ):
+442:         """Run a resumed step while maintaining its fenced lease."""
+443:         lease_seconds = getattr(self.handoff_store, "lease_seconds", None)
+444:         if (
+445:             isinstance(lease_seconds, bool)
+446:             or not isinstance(lease_seconds, (int, float))
+447:             or lease_seconds < 5
+448:         ):
+449:             raise ExecutionControllerError(
+450:                 "Handoff store exposes an invalid lease duration."
+451:             )
+452: 
+453:         revision = handoff.revision
+454:         interval = float(lease_seconds) / 3.0
+455:         execution = asyncio.create_task(
+456:             loop.run(task=task, system_prompt=system_prompt)
+457:         )
+458: 
+459:         def renew():
+460:             nonlocal revision
+461:             updated = self.handoff_store.renew_claim(
+462:                 task_id=handoff.task_id,
+463:                 step_id=handoff.step_id,
+464:                 plan_revision=handoff.plan_revision,
+465:                 expected_revision=revision,
+466:                 claim_id=handoff.claim_id,
+467:                 fencing_token=handoff.fencing_token,
+468:             )
+469:             revision = updated.revision
+470: 
+471:         try:
+472:             while True:
+473:                 done, _ = await asyncio.wait(
+474:                     {execution},
+475:                     timeout=interval,
+476:                     return_when=asyncio.FIRST_COMPLETED,
+477:                 )
+478:                 if done:
+479:                     result = execution.result()
+480:                     # Refresh once more immediately before TaskState
+481:                     # completion and handoff terminalization.
+482:                     try:
+483:                         renew()
+484:                     except Exception as exc:
+485:                         raise ExecutionControllerError(
+486:                             "Final handoff lease renewal failed."
+487:                         ) from exc
+488:                     return result, revision
+489: 
+490:                 try:
+491:                     renew()
+492:                 except Exception as exc:
+493:                     execution.cancel()
+494:                     await asyncio.gather(execution, return_exceptions=True)
+495:                     raise ExecutionControllerError(
+496:                         "Handoff lease renewal failed; resumed execution "
+497:                         "was cancelled and the claim was left recoverable."
+498:                     ) from exc
+499:         finally:
+500:             if not execution.done():
+501:                 execution.cancel()
+502:                 await asyncio.gather(execution, return_exceptions=True)
+
+SOURCE _resume_unlocked
+504:     async def _resume_unlocked(
+505:         self,
+506:         task_id: str,
+507:         *,
+508:         project_path: str | None = None,
+509:         animation_name: str | None = None,
+510:     ) -> ExecutionReport:
+511:         """Resume a persisted task after explicit human authorization.
+512: 
+513:         This method never re-understands or replans the task. Completed steps
+514:         are preserved, and only persisted ready/pending steps are considered.
+515:         """
+516:         if self.task_state_store is None:
+517:             raise ExecutionControllerError(
+518:                 "resume requires a configured task_state_store."
+519:             )
+520: 
+521:         if not isinstance(task_id, str) or not task_id.strip():
+522:             raise ExecutionControllerError("task_id must be a non-empty string.")
+523: 
+524:         state = self.task_state_store.load(task_id)
+525: 
+526:         if (
+527:             state.status != "executing"
+528:             or state.execution_status != "manual_resume_authorized"
+529:         ):
+530:             raise ExecutionControllerError(
+531:                 "Task is not in the manually authorized resume state."
+532:             )
+533: 
+534:         # Authorization is durable audit data, not an in-memory flag.
+535:         # Recognized audit records are parsed strictly: malformed records
+536:         # must never be silently ignored during an interrupted-task resume.
+537:         resume_records = []
+538:         retry_records = {}
+539: 
+540:         resume_prefix = "manual_resume_authorization:v1:"
+541:         retry_prefix = "manual_retry_authorization:v1:"
+542: 
+543:         for warning in state.warnings:
+544:             if not isinstance(warning, str):
+545:                 continue
+546: 
+547:             if warning.startswith(resume_prefix):
+548:                 raw = warning[len(resume_prefix):]
+549:                 try:
+550:                     payload = json.loads(raw)
+551:                 except (TypeError, ValueError) as exc:
+552:                     raise ExecutionControllerError(
+553:                         "An authorization audit record contains invalid JSON."
+554:                     ) from exc
+555: 
+556:                 required = {
+557:                     "source_revision",
+558:                     "reviewer_rationale",
+559:                     "acknowledge_possible_duplicate_side_effects",
+560:                     "authorized_step_ids",
+561:                 }
+562:                 if not isinstance(payload, dict) or set(payload) != required:
+563:                     raise ExecutionControllerError(
+564:                         "A task-resume authorization audit record has invalid fields."
+565:                     )
+566: 
+567:                 source_revision = payload["source_revision"]
+568:                 rationale = payload["reviewer_rationale"]
+569:                 authorized = payload["authorized_step_ids"]
+570: 
+571:                 if (
+572:                     isinstance(source_revision, bool)
+573:                     or not isinstance(source_revision, int)
+574:                     or source_revision < 0
+575:                     or not isinstance(rationale, str)
+576:                     or not rationale.strip()
+577:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+578:                     or not isinstance(authorized, list)
+579:                     or any(not isinstance(item, str) or not item.strip() for item in authorized)
+580:                     or len(authorized) != len(set(authorized))
+581:                 ):
+582:                     raise ExecutionControllerError(
+583:                         "A task-resume authorization audit record is invalid."
+584:                     )
+585: 
+586:                 resume_records.append(payload)
+587: 
+588:             elif warning.startswith(retry_prefix):
+589:                 raw = warning[len(retry_prefix):]
+590:                 try:
+591:                     payload = json.loads(raw)
+592:                 except (TypeError, ValueError) as exc:
+593:                     raise ExecutionControllerError(
+594:                         "An authorization audit record contains invalid JSON."
+595:                     ) from exc
+596: 
+597:                 required = {
+598:                     "step_id",
+599:                     "source_revision",
+600:                     "reviewer_rationale",
+601:                     "acknowledge_possible_duplicate_side_effects",
+602:                 }
+603:                 if not isinstance(payload, dict) or set(payload) != required:
+604:                     raise ExecutionControllerError(
+605:                         "A step-retry authorization audit record has invalid fields."
+606:                     )
+607: 
+608:                 source_revision = payload["source_revision"]
+609:                 rationale = payload["reviewer_rationale"]
+610:                 step_id = payload["step_id"]
+611: 
+612:                 if (
+613:                     not isinstance(step_id, str)
+614:                     or not step_id.strip()
+615:                     or isinstance(source_revision, bool)
+616:                     or not isinstance(source_revision, int)
+617:                     or source_revision < 0
+618:                     or not isinstance(rationale, str)
+619:                     or not rationale.strip()
+620:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+621:                 ):
+622:                     raise ExecutionControllerError(
+623:                         "A step-retry authorization audit record is invalid."
+624:                     )
+625: 
+626:                 retry_records[step_id] = payload
+627: 
+628:         if not resume_records:
+629:             raise ExecutionControllerError(
+630:                 "Missing manual task-resume authorization audit record."
+631:             )
+632: 
+633:         authorization = resume_records[-1]
+634:         authorization_source_revision = authorization["source_revision"]
+635: 
+636:         if authorization_source_revision >= state.revision:
+637:             raise ExecutionControllerError(
+638:                 "Resume authorization source revision is not earlier than the current task revision."
+639:             )
+640: 
+641:         definition_data = state.task_definition
+642:         plan_data = state.plan
+643: 
+644:         if not isinstance(definition_data, Mapping):
+645:             raise ExecutionControllerError("Persisted task definition is invalid.")
+646:         if not isinstance(plan_data, Mapping):
+647:             raise ExecutionControllerError("Persisted execution plan is invalid.")
+648: 
+649:         definition = TaskDefinition.from_dict(dict(definition_data))
+650:         plan = ExecutionPlan.from_dict(
+651:             dict(plan_data),
+652:             expected_goal=definition.goal,
+653:         )
+654: 
+655:         if plan.task_goal != definition.goal:
+656:             raise ExecutionControllerError(
+657:                 "Persisted plan goal does not match the task definition."
+658:             )
+659: 
+660:         state_steps = {
+661:             item["step_id"]: item
+662:             for item in state.steps
+663:         }
+664:         plan_ids = [step.step_id for step in plan.steps]
+665: 
+666:         if len(plan_ids) != len(set(plan_ids)):
+667:             raise ExecutionControllerError("Persisted plan contains duplicate step IDs.")
+668: 
+669:         if set(state_steps) != set(plan_ids):
+670:             raise ExecutionControllerError(
+671:                 "Persisted plan steps do not match TaskState steps."
+672:             )
+673: 
+674:         # A task-level authorization must describe exactly the steps that
+675:         # were ready or pending when authorization was recorded.
+676:         resumable_ids = [
+677:             step.step_id
+678:             for step in plan.steps
+679:             if state_steps[step.step_id]["status"] in {"ready", "pending"}
+680:         ]
+681: 
+682:         authorized_ids = authorization.get("authorized_step_ids")
+683:         if (
+684:             not isinstance(authorized_ids, list)
+685:             or any(not isinstance(item, str) or not item.strip() for item in authorized_ids)
+686:             or len(authorized_ids) != len(set(authorized_ids))
+687:             or set(authorized_ids) != set(resumable_ids)
+688:         ):
+689:             raise ExecutionControllerError(
+690:                 "Resume authorization step list does not match persisted resumable steps."
+691:             )
+692: 
+693:         for step in plan.steps:
+694:             record = state_steps[step.step_id]
+695:             status = record["status"]
+696: 
+697:             if status in {"failed", "running"}:
+698:                 raise ExecutionControllerError(
+699:                     f"Step {step.step_id!r} still requires individual retry authorization."
+700:                 )
+701: 
+702:             if status == "ready" and any(
+703:                 marker in str(error)
+704:                 for error in record.get("error", "").splitlines()
+705:                 for marker in ("Interrupted by process shutdown",)
+706:             ):
+707:                 retry = retry_records.get(step.step_id)
+708:                 if (
+709:                     not isinstance(retry, dict)
+710:                     or retry.get("step_id") != step.step_id
+711:                     or retry.get(
+712:                         "acknowledge_possible_duplicate_side_effects"
+713:                     ) is not True
+714:                     or retry.get("source_revision", authorization_source_revision)
+715:                     >= authorization_source_revision
+716:                     or not isinstance(retry.get("reviewer_rationale"), str)
+717:                     or not retry["reviewer_rationale"].strip()
+718:                 ):
+719:                     raise ExecutionControllerError(
+720:                         f"Interrupted step {step.step_id!r} lacks valid prior retry authorization."
+721:                     )
+722: 
+723:             if status not in {"completed", "ready", "pending"}:
+724:                 raise ExecutionControllerError(
+725:                     f"Step {step.step_id!r} has unsupported resume status {status!r}."
+726:                 )
+727: 
+728:         # Authorization checks have completed before session creation.
+729:         escalation_session = self._create_escalation_session()
+730:         restored_handoff = self._restore_resume_handoff(
+731:             task_id=task_id,
+732:             plan=plan,
+733:             state=state,
+734:             state_steps=state_steps,
+735:             escalation_session=escalation_session,
+736:         )
+737: 
+738:         reports = []
+739:         completed = set()
+740:         for step in plan.steps:
+741:             record = state_steps[step.step_id]
+742:             if record["status"] == "completed":
+743:                 completed.add(step.step_id)
+744:                 reports.append({
+745:                     "step_id": step.step_id,
+746:                     "objective": step.objective,
+747:                     "plan_revision": plan.revision,
+748:                     "status": "completed",
+749:                     "tool_calls": record["tool_calls"],
+750:                     "tool_calls_succeeded": record["tool_calls_succeeded"],
+751:                     "tool_calls_failed": record["tool_calls_failed"],
+752:                     "final_message": record["final_message"],
+753:                     "evidence": record["evidence"],
+754:                 })
+755: 
+756:         errors = []
+757:         warnings = [
+758:             item for item in state.warnings
+759:             if isinstance(item, str)
+760:             and not item.startswith("manual_resume_authorization:v1:")
+761:             and not item.startswith("manual_retry_authorization:v1:")
+762:         ]
+763:         verification = None
+764:         state_revision = state.revision
+765:         executed_steps = 0
+766: 
+767:         def make_resume_report(status, execution_status, latest_state):
+768:             return ExecutionReport(
+769:                 status=status,
+770:                 execution_status=execution_status,
+771:                 task_definition=dict(latest_state.task_definition),
+772:                 plan=dict(latest_state.plan),
+773:                 steps=tuple(dict(item) for item in reports),
+774:                 verification=(
+775:                     dict(verification)
+776:                     if isinstance(verification, Mapping)
+777:                     else None
+778:                 ),
+779:                 replans=latest_state.replans,
+780:                 tool_calls=latest_state.tool_calls,
+781:                 errors=tuple(errors),
+782:                 warnings=tuple(warnings),
+783:                 clarification_questions=tuple(
+784:                     definition.clarification_questions
+785:                 ),
+786:             )
+787: 
+788:         for step in plan.steps:
+789:             latest = self.task_state_store.load(task_id)
+790:             record = next(
+791:                 item for item in latest.steps
+792:                 if item["step_id"] == step.step_id
+793:             )
+794: 
+795:             if record["status"] == "completed":
+796:                 continue
+797: 
+798:             if step.step_id not in resumable_ids:
+799:                 raise ExecutionControllerError(
+800:                     f"Step {step.step_id!r} was not authorized for resume."
+801:                 )
+802: 
+803:             if not set(step.depends_on).issubset(completed):
+804:                 errors.append(
+805:                     f"Dependencies are not completed for step {step.step_id}."
+806:                 )
+807:                 latest = self.task_state_store.transition_task(
+808:                     task_id,
+809:                     "blocked",
+810:                     execution_status="resume_dependency_blocked",
+811:                     expected_revision=latest.revision,
+812:                 )
+813:                 return make_resume_report("blocked", "resume_dependency_blocked", latest)
+814: 
+815:             if executed_steps >= self.max_steps:
+816:                 errors.append("Maximum resume step execution limit reached.")
+817:                 latest = self.task_state_store.transition_task(
+818:                     task_id,
+819:                     "blocked",
+820:                     execution_status="resume_limit_reached",
+821:                     expected_revision=latest.revision,
+822:                 )
+823:                 return make_resume_report("blocked", "resume_limit_reached", latest)
+824: 
+825:             executed_steps += 1
+826:             step_record = {
+827:                 "step_id": step.step_id,
+828:                 "objective": step.objective,
+829:                 "plan_revision": plan.revision,
+830:                 "status": "started",
+831:                 "tool_calls": 0,
+832:                 "tool_calls_succeeded": 0,
+833:                 "tool_calls_failed": 0,
+834:                 "final_message": "",
+835:             }
+836: 
+837:             try:
+838:                 if record["status"] == "pending":
+839:                     latest = self.task_state_store.transition_step(
+840:                         task_id,
+841:                         step.step_id,
+842:                         "ready",
+843:                         expected_revision=latest.revision,
+844:                     )
+845: 
+846:                 latest = self.task_state_store.transition_step(
+847:                     task_id,
+848:                     step.step_id,
+849:                     "running",
+850:                     expected_revision=latest.revision,
+851:                 )
+852:                 state_revision = latest.revision
+853: 
+854:                 available_tools = self.mcp_runtime.list_tools()
+855:                 retrieval_query = self._retrieval_query(definition, step)
+856:                 retrieval = self.tool_retriever.retrieve(
+857:                     retrieval_query,
+858:                     available_tools,
+859:                     top_k=self.top_k,
+860:                 )
+861: 
+862:                 selected = retrieval.get("selected")
+863:                 if not isinstance(selected, list) or not selected:
+864:                     raise NoToolsRetrievedError(
+865:                         "Tool retrieval returned no usable tools."
+866:                     )
+867: 
+868:                 async def event_callback(event, tool_call):
+869:                     nonlocal state_revision
+870:                     updated = self.task_state_store.record_step_progress(
+871:                         task_id,
+872:                         step.step_id,
+873:                         event,
+874:                         expected_revision=state_revision,
+875:                     )
+876:                     state_revision = updated.revision
+877: 
+878:                 loop = self._make_loop(
+879:                     retrieval,
+880:                     event_callback=event_callback,
+881:                            escalation_session=escalation_session,
+882:                            task_id=task_id,
+883:                 )
+884: 
+885:                 completed_context = [
+886:                     {
+887:                         "step_id": item["step_id"],
+888:                         "objective": item["objective"],
+889:                         "final_message": item["final_message"],
+890:                     }
+891:                     for item in reports
+892:                     if item["status"] == "completed"
+893:                 ]
+894: 
+895:                 system_prompt = self._step_prompt(
+896:                     definition,
+897:                     plan,
+898:                     step,
+899:                     completed_context,
+900:                 )
+901: 
+902:                 if (
+903:                     restored_handoff is not None
+904:                     and restored_handoff.step_id == step.step_id
+905:                 ):
+906:                     request = restored_handoff.request
+907:                     handoff_context = {
+908:                         "handoff_id": restored_handoff.handoff_id,
+909:                         "phase": restored_handoff.phase,
+910:                         "reason": request.reason,
+911:                         "unresolved_problem": request.unresolved_problem,
+912:                         "attempted_approaches": list(
+913:                             request.attempted_approaches
+914:                         ),
+915:                         "remaining_objective": request.remaining_objective,
+916:                         "context_summary": request.context_summary,
+917:                     }
+918:                     system_prompt += (
+919:                         "\\n\\nPersisted model-escalation handoff context "
+920:                         "(validated structured summary; do not repeat completed "
+921:                         "tool calls):\\n"
+922:                         + json.dumps(
+923:                             handoff_context,
+924:                             ensure_ascii=False,
+925:                             allow_nan=False,
+926:                         )
+927:                     )
+928: 
+929:                 handoff_revision = None
+930:                 if (
+931:                     restored_handoff is not None
+932:                     and restored_handoff.step_id == step.step_id
+933:                 ):
+934:                     result, handoff_revision = (
+935:                         await self._run_with_handoff_lease(
+936:                             loop=loop,
+937:                             task=step.objective,
+938:                             system_prompt=system_prompt,
+939:                             handoff=restored_handoff,
+940:                         )
+941:                     )
+942:                 else:
+943:                     result = await loop.run(
+944:                         task=step.objective,
+945:                         system_prompt=system_prompt,
+946:                     )
+947: 
+948:                 latest = self.task_state_store.load(task_id)
+949:                 persisted_step = next(
+950:                     item for item in latest.steps
+951:                     if item["step_id"] == step.step_id
+952:                 )
+953: 
+954:                 cumulative_calls = persisted_step["tool_calls"]
+955:                 cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+956:                 cumulative_failed = persisted_step["tool_calls_failed"]
+957: 
+958:                 step_record.update({
+959:                     "status": result.status,
+960:                     "tool_calls": cumulative_calls,
+961:                     "tool_calls_succeeded": cumulative_succeeded,
+962:                     "tool_calls_failed": cumulative_failed,
+963:                     "final_message": result.final_message or "",
+964:                     "finish_reason": result.finish_reason,
+965:                 })
+966: 
+967:                 step_ok = (
+968:                     result.status == "model_completed"
+969:                     and cumulative_succeeded > 0
+970:                     and cumulative_failed == 0
+971:                     and bool(result.final_message)
+972:                 )
+973: 
+974:                 if step_ok:
+975:                     evidence = {
+976:                         "tool_calls": cumulative_calls,
+977:                         "tool_calls_succeeded": cumulative_succeeded,
+978:                         "tool_calls_failed": cumulative_failed,
+979:                     }
+980:                     latest = self.task_state_store.transition_step(
+981:                         task_id,
+982:                         step.step_id,
+983:                         "completed",
+984:                         evidence=evidence,
+985:                         final_message=result.final_message,
+986:                         tool_calls=cumulative_calls,
+987:                         tool_calls_succeeded=cumulative_succeeded,
+988:                         tool_calls_failed=cumulative_failed,
+989:                         expected_revision=latest.revision,
+990:                     )
+991:                     state_revision = latest.revision
+992: 
+993:                     if (
+994:                         restored_handoff is not None
+995:                         and restored_handoff.step_id == step.step_id
+996:                     ):
+997:                         self.handoff_store.complete(
+998:                             task_id=restored_handoff.task_id,
+999:                             step_id=restored_handoff.step_id,
+1000:                             plan_revision=restored_handoff.plan_revision,
+1001:                             expected_revision=handoff_revision,
+1002:                             claim_id=restored_handoff.claim_id,
+1003:                             fencing_token=restored_handoff.fencing_token,
+1004:                         )
+1005:                         restored_handoff = None
+1006: 
+1007:                     step_record["status"] = "completed"
+1008:                     completed.add(step.step_id)
+1009:                     reports.append(step_record)
+1010:                     continue
+1011: 
+1012:                 latest = self.task_state_store.transition_step(
+1013:                     task_id,
+1014:                     step.step_id,
+1015:                     "failed",
+1016:                     error=(
+1017:                         "Resumed step did not produce sufficient successful "
+1018:                         "tool execution evidence."
+1019:                     ),
+1020:                     expected_revision=latest.revision,
+1021:                 )
+1022:                 state_revision = latest.revision
+1023:                 step_record["status"] = "failed"
+1024:                 reports.append(step_record)
+1025:                 errors.append(
+1026:                     f"Resumed step {step.step_id} did not produce sufficient evidence."
+1027:                 )
+1028: 
+1029:                 latest = self.task_state_store.transition_task(
+1030:                     task_id,
+1031:                     "blocked",
+1032:                     execution_status="resume_step_failed",
+1033:                     expected_revision=latest.revision,
+1034:                 )
+1035:                 return make_resume_report("blocked", "resume_step_failed", latest)
+1036: 
+1037:             except Exception as exc:
+1038:                 errors.append(
+1039:                     f"Resume step {step.step_id}: {type(exc).__name__}: {exc}"
+1040:                 )
+1041:                 latest = self.task_state_store.load(task_id)
+1042:                 current = next(
+1043:                     item for item in latest.steps
+1044:                     if item["step_id"] == step.step_id
+1045:                 )
+1046: 
+1047:                 if current["status"] in {"ready", "running"}:
+1048:                     latest = self.task_state_store.transition_step(
+1049:                         task_id,
+1050:                         step.step_id,
+1051:                         "failed",
+1052:                         error=f"{type(exc).__name__}: {exc}",
+1053:                         expected_revision=latest.revision,
+1054:                     )
+1055: 
+1056:                 if latest.status == "executing":
+1057:                     latest = self.task_state_store.transition_task(
+1058:                         task_id,
+1059:                         "blocked",
+1060:                         execution_status="resume_step_failed",
+1061:                         expected_revision=latest.revision,
+1062:                     )
+1063: 
+1064:                 step_record["status"] = "failed"
+1065:                 step_record["error"] = f"{type(exc).__name__}: {exc}"
+1066:                 reports.append(step_record)
+1067:                 return make_resume_report("blocked", "resume_step_failed", latest)
+1068: 
+1069:         latest = self.task_state_store.load(task_id)
+1070: 
+1071:         if any(item["status"] != "completed" for item in latest.steps):
+1072:             errors.append("Resume ended with one or more incomplete steps.")
+1073:             if latest.status == "executing":
+1074:                 latest = self.task_state_store.transition_task(
+1075:                     task_id,
+1076:                     "blocked",
+1077:                     execution_status="resume_incomplete",
+1078:                     expected_revision=latest.revision,
+1079:                 )
+1080:             return make_resume_report("blocked", "resume_incomplete", latest)
+1081: 
+1082:         if self.task_verifier is not None and project_path is not None:
+1083:             try:
+1084:                 verification = await self.task_verifier.verify(
+1085:                     definition.original_request,
+1086:                     project_path,
+1087:                     animation_name=animation_name,
+1088:                 )
+1089:                 if not isinstance(verification, Mapping):
+1090:                     warnings.append(
+1091:                         "TaskVerifier returned a non-mapping result."
+1092:                     )
+1093:                     verification = None
+1094:             except Exception as exc:
+1095:                 warnings.append(
+1096:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+1097:                 )
+1098: 
+1099:         warnings.append(
+1100:             "Task-level acceptance remains unverified: the current "
+1101:             "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+1102:         )
+1103: 
+1104:         latest = self.task_state_store.transition_task(
+1105:             task_id,
+1106:             "needs_review",
+1107:             execution_status="execution_completed",
+1108:             expected_revision=latest.revision,
+1109:         )
+1110: 
+1111:         return make_resume_report("needs_review", "execution_completed", latest)
+
+FILE src/rigby2d_agent/model_escalation_handoff.py
+SHA256 cf6ff232dab93872e9556caded6c93d4e3f79b77410728af41c8ed35634b91e1
+BYTES 21759
+SYMBOLS
+  ClassDef ModelEscalationHandoffError lines=26-27
+  FunctionDef _now lines=30-31
+  FunctionDef _timestamp lines=34-43
+  FunctionDef _nonnegative lines=46-51
+  FunctionDef _text lines=54-59
+  FunctionDef _unique_pairs lines=62-70
+  ClassDef ModelEscalationHandoff lines=74-225
+  FunctionDef _file_lock lines=230-258
+  ClassDef ModelEscalationHandoffStore lines=261-541
+  FunctionDef __post_init__ lines=91-133
+  FunctionDef to_dict lines=135-161
+  FunctionDef from_dict lines=164-225
+  FunctionDef __init__ lines=264-274
+  FunctionDef _now lines=276-280
+  FunctionDef _now_text lines=282-283
+  FunctionDef _path lines=285-295
+  FunctionDef _read_unlocked lines=297-312
+  FunctionDef _write_unlocked lines=314-330
+  FunctionDef create lines=332-361
+  FunctionDef load lines=363-366
+  FunctionDef load_if_exists lines=368-380
+  FunctionDef _owned_claim lines=382-403
+  FunctionDef claim lines=405-432
+  FunctionDef renew_claim lines=434-456
+  FunctionDef reclaim_expired lines=458-489
+  FunctionDef complete lines=491-503
+  FunctionDef abandon lines=505-517
+  FunctionDef _finish lines=519-541
+
+FILE src/rigby2d_agent/model_escalation_session.py
+SHA256 030a0f0ff00f4655c67de19307ab676e8f07ea793286cd4f8ad4486206bde159
+BYTES 8883
+SYMBOLS
+  ClassDef ModelEscalationSession lines=20-253
+  FunctionDef __init__ lines=28-59
+  FunctionDef policy_snapshot lines=62-63
+  FunctionDef escalated lines=66-68
+  FunctionDef _emit lines=70-86
+  AsyncFunctionDef complete lines=88-107
+  FunctionDef restored_request lines=110-112
+  FunctionDef _validate_restore_unlocked lines=114-125
+  FunctionDef validate_escalation_restore lines=127-131
+  FunctionDef restore_escalation lines=133-173
+  FunctionDef request_escalation lines=175-253
+  FunctionDef observe_tier lines=95-100
+
+FILE tests/test_execution_controller.py
+SHA256 e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+BYTES 38822
+SYMBOLS
+  FunctionDef make_task lines=15-30
+  FunctionDef make_step lines=33-41
+  FunctionDef make_plan lines=44-52
+  ClassDef FakeLLM lines=55-57
+  ClassDef FakeRuntime lines=60-81
+  ClassDef FakeRetriever lines=84-99
+  ClassDef FakeUnderstanding lines=102-104
+  ClassDef FakePlanner lines=107-120
+  ClassDef FakeLoop lines=123-130
+  ClassDef FakeResult lines=133-148
+  FunctionDef controller lines=151-180
+  FunctionDef run lines=183-184
+  FunctionDef test_executes_plan_step_and_returns_needs_review lines=187-198
+  FunctionDef test_string_task_uses_task_understanding lines=201-205
+  FunctionDef test_clarification_stops_before_planning_or_tools lines=208-219
+  FunctionDef test_dependency_order_is_respected lines=222-232
+  FunctionDef test_each_step_gets_fresh_tool_retrieval_and_loop lines=235-244
+  FunctionDef test_no_tool_retrieval_blocks_execution lines=247-253
+  FunctionDef test_model_text_without_successful_tool_call_is_not_completion lines=256-261
+  FunctionDef test_tool_failure_is_not_counted_as_completed lines=264-271
+  FunctionDef test_failed_step_replans_with_bounded_feedback lines=274-305
+  FunctionDef test_replan_cannot_remove_completed_step lines=308-332
+  FunctionDef test_replan_cannot_repeat_identical_failed_step lines=335-349
+  FunctionDef test_max_step_limit_is_enforced lines=352-361
+  FunctionDef test_verifier_result_is_reported_but_acceptance_is_not_claimed lines=364-374
+  FunctionDef test_invalid_constructor_limits_are_rejected lines=377-379
+  FunctionDef test_report_to_dict_returns_json_compatible_data lines=382-390
+  FunctionDef _make_interrupted_resume_task lines=398-472
+  ClassDef _ResumeFakeLoop lines=475-490
+  FunctionDef _resume_controller lines=493-505
+  FunctionDef _authorize_resume lines=508-514
+  FunctionDef test_resume_preserves_completed_steps_and_cumulative_unknown_calls lines=517-543
+  FunctionDef test_resume_rejects_missing_task_level_authorization lines=546-557
+  FunctionDef test_resume_failure_blocks_task_without_replanning lines=560-589
+  FunctionDef test_concurrent_resume_is_rejected_without_corrupting_active_resume lines=591-666
+  FunctionDef _rewrite_resume_task_warnings lines=668-675
+  FunctionDef test_resume_rejects_invalid_task_authorization_audit lines=678-697
+  FunctionDef test_resume_rejects_future_task_authorization_revision lines=700-719
+  FunctionDef test_resume_rejects_unhashable_authorized_step_id lines=722-741
+  FunctionDef test_resume_rejects_invalid_interrupted_step_retry_audit lines=744-763
+  FunctionDef test_resume_success_event_persistence_failure_preserves_unknown_outcome lines=768-901
+  FunctionDef test_resume_claims_pending_handoff_and_injects_context_after_authorization lines=904-993
+  FunctionDef test_resume_authorization_failure_does_not_load_or_claim_handoff lines=996-1033
+  FunctionDef test_resume_rejects_multiple_active_handoffs_without_claiming lines=1036-1088
+  FunctionDef _install_c3_restorable_session lines=1090-1111
+  FunctionDef test_c3_resume_renews_long_running_handoff_and_completes_it lines=1114-1168
+  FunctionDef test_c3_lease_renewal_failure_cancels_and_preserves_claim lines=1171-1231
+  AsyncFunctionDef complete lines=56-57
+  FunctionDef __init__ lines=61-70
+  FunctionDef list_tools lines=72-73
+  FunctionDef get_tool lines=75-78
+  AsyncFunctionDef call_tool lines=80-81
+  FunctionDef __init__ lines=85-87
+  FunctionDef retrieve lines=89-99
+  AsyncFunctionDef understand lines=103-104
+  FunctionDef __init__ lines=108-111
+  AsyncFunctionDef plan lines=113-114
+  AsyncFunctionDef replan lines=116-120
+  FunctionDef __init__ lines=124-126
+  AsyncFunctionDef run lines=128-130
+  FunctionDef __init__ lines=134-148
+  FunctionDef default_factory lines=164-168
+  FunctionDef factory lines=289-292
+  FunctionDef factory lines=320-321
+  ClassDef Verifier lines=365-367
+  FunctionDef __init__ lines=476-478
+  AsyncFunctionDef run lines=480-490
+  FunctionDef factory lines=496-499
+  ClassDef BlockingResumeLoop lines=599-613
+  FunctionDef factory lines=615-618
+  AsyncFunctionDef exercise lines=625-653
+  FunctionDef corrupt lines=682-691
+  FunctionDef corrupt lines=704-713
+  FunctionDef corrupt lines=726-735
+  FunctionDef corrupt lines=748-757
+  FunctionDef fail_succeeded_event lines=786-801
+  ClassDef SequenceLLM lines=809-842
+  FunctionDef factory lines=847-865
+  ClassDef RestorableSession lines=932-948
+  ClassDef CapturingLoop lines=953-963
+  FunctionDef factory lines=965-966
+  ClassDef SpyStore lines=1003-1021
+  ClassDef RestorableSession lines=1063-1068
+  ClassDef RestorableSession lines=1091-1107
+  ClassDef BlockingLoop lines=1140-1150
+  FunctionDef fail_renewal lines=1201-1202
+  ClassDef BlockingLoop lines=1206-1215
+  AsyncFunctionDef verify lines=366-367
+  FunctionDef __init__ lines=600-601
+  AsyncFunctionDef run lines=603-613
+  FunctionDef __init__ lines=810-834
+  AsyncFunctionDef complete lines=836-842
+  AsyncFunctionDef successful_mcp_call lines=851-860
+  FunctionDef __init__ lines=933-935
+  FunctionDef validate_escalation_restore lines=937-938
+  FunctionDef restore_escalation lines=940-948
+  FunctionDef __init__ lines=954-955
+  AsyncFunctionDef run lines=957-963
+  FunctionDef __init__ lines=1004-1007
+  FunctionDef create lines=1009-1010
+  FunctionDef load_if_exists lines=1012-1014
+  FunctionDef claim lines=1016-1018
+  FunctionDef reclaim_expired lines=1020-1021
+  FunctionDef validate_escalation_restore lines=1064-1065
+  FunctionDef restore_escalation lines=1067-1068
+  FunctionDef __init__ lines=1092-1094
+  FunctionDef validate_escalation_restore lines=1096-1097
+  FunctionDef restore_escalation lines=1099-1107
+  FunctionDef __init__ lines=1141-1142
+  AsyncFunctionDef run lines=1144-1150
+  FunctionDef __init__ lines=1207-1208
+  AsyncFunctionDef run lines=1210-1215
+
+TEST test_resume_preserves_completed_steps_and_cumulative_unknown_calls
+517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+518:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+519:     state = _authorize_resume(store, task_id, state)
+520: 
+521:     instance, loops = _resume_controller(store, FakeResult())
+522:     report = run(instance.resume(task_id))
+523: 
+524:     persisted = store.load(task_id)
+525:     first = next(item for item in persisted.steps if item["step_id"] == "first")
+526:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+527: 
+528:     assert report.status == "needs_review", report.errors
+529:     assert report.execution_status == "execution_completed"
+530:     assert persisted.status == "needs_review"
+531:     assert first["status"] == "completed"
+532:     assert first["tool_calls"] == 1
+533:     assert second["status"] == "completed"
+534: 
+535:     # One old call is still unknown; one new call succeeded.
+536:     assert second["tool_calls"] == 2
+537:     assert second["tool_calls_succeeded"] == 1
+538:     assert second["tool_calls_failed"] == 0
+539:     assert persisted.tool_calls == 3
+540:     assert len(loops) == 1
+541:     assert len(report.steps) == 2
+542:     assert report.steps[0]["step_id"] == "first"
+543:     assert report.steps[0]["status"] == "completed"
+
+TEST test_resume_rejects_missing_task_level_authorization
+546: def test_resume_rejects_missing_task_level_authorization(tmp_path):
+547:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+548: 
+549:     instance, loops = _resume_controller(store, FakeResult())
+550: 
+551:     with pytest.raises(ExecutionControllerError):
+552:         run(instance.resume(task_id))
+553: 
+554:     assert loops == []
+555:     persisted = store.load(task_id)
+556:     assert persisted.status == "blocked"
+557:     assert persisted.execution_status == "interrupted_recovery_required"
+
+TEST test_resume_failure_blocks_task_without_replanning
+560: def test_resume_failure_blocks_task_without_replanning(tmp_path):
+561:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+562:     state = _authorize_resume(store, task_id, state)
+563: 
+564:     failed_result = FakeResult(
+565:         status="incomplete",
+566:         final_message="The resumed operation did not complete.",
+567:         tool_calls=1,
+568:         succeeded=0,
+569:         failed=1,
+570:     )
+571:     instance, loops = _resume_controller(store, failed_result)
+572: 
+573:     report = run(instance.resume(task_id))
+574:     persisted = store.load(task_id)
+575: 
+576:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+577: 
+578:     assert report.status == "blocked"
+579:     assert report.execution_status == "resume_step_failed"
+580:     assert persisted.status == "blocked"
+581:     assert persisted.execution_status == "resume_step_failed"
+582:     assert second["status"] == "failed"
+583: 
+584:     # The interrupted call remains unresolved; only the retry is failed.
+585:     assert second["tool_calls"] == 2
+586:     assert second["tool_calls_succeeded"] == 0
+587:     assert second["tool_calls_failed"] == 1
+588:     assert len(loops) == 1
+589:     assert instance.dynamic_planner.replan_calls == []
+
+TEST test_concurrent_resume_is_rejected_without_corrupting_active_resume
+591: def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+592:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+593:     state = _authorize_resume(store, task_id, state)
+594: 
+595:     entered = asyncio.Event()
+596:     release = asyncio.Event()
+597:     loops = []
+598: 
+599:     class BlockingResumeLoop:
+600:         def __init__(self, options):
+601:             self.options = options
+602: 
+603:         async def run(self, task, system_prompt):
+604:             callback = self.options["event_callback"]
+605:             marker = object()
+606: 
+607:             await callback("started", marker)
+608:             entered.set()
+609: 
+610:             await release.wait()
+611: 
+612:             await callback("succeeded", marker)
+613:             return FakeResult()
+614: 
+615:     def factory(**options):
+616:         loop = BlockingResumeLoop(options)
+617:         loops.append(loop)
+618:         return loop
+619: 
+620:     instance, _ = controller(
+621:         factory=factory,
+622:         task_state_store=store,
+623:     )
+624: 
+625:     async def exercise():
+626:         first_resume = asyncio.create_task(instance.resume(task_id))
+627: 
+628:         try:
+629:             await asyncio.wait_for(entered.wait(), timeout=5)
+630: 
+631:             with pytest.raises(
+632:                 ExecutionControllerError,
+633:                 match="already active",
+634:             ):
+635:                 await instance.resume(task_id)
+636: 
+637:             persisted = store.load(task_id)
+638: 
+639:             assert persisted.status == "executing"
+640:             assert persisted.execution_status == "manual_resume_authorized"
+641: 
+642:             second = next(
+643:                 item for item in persisted.steps
+644:                 if item["step_id"] == "second"
+645:             )
+646: 
+647:             assert second["status"] == "running"
+648:             assert len(loops) == 1
+649: 
+650:         finally:
+651:             release.set()
+652: 
+653:         return await asyncio.wait_for(first_resume, timeout=10)
+654: 
+655:     report = run(exercise())
+656: 
+657:     persisted = store.load(task_id)
+658:     second = next(
+659:         item for item in persisted.steps
+660:         if item["step_id"] == "second"
+661:     )
+662: 
+663:     assert report.status == "needs_review", report.errors
+664:     assert persisted.status == "needs_review"
+665:     assert second["status"] == "completed"
+666:     assert len(loops) == 1
+
+TEST test_resume_rejects_invalid_task_authorization_audit
+678: def test_resume_rejects_invalid_task_authorization_audit(tmp_path):
+679:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+680:     state = _authorize_resume(store, task_id, state)
+681: 
+682:     def corrupt(warnings):
+683:         result = list(warnings)
+684:         for index, warning in enumerate(result):
+685:             prefix = "manual_resume_authorization:v1:"
+686:             if warning.startswith(prefix):
+687:                 payload = json.loads(warning[len(prefix):])
+688:                 payload["reviewer_rationale"] = ""
+689:                 result[index] = prefix + json.dumps(payload)
+690:                 return result
+691:         raise AssertionError("Task-resume audit record not found.")
+692: 
+693:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+694:     controller, _ = _resume_controller(store, FakeResult())
+695: 
+696:     with pytest.raises(Exception, match="audit record is invalid"):
+697:         run(controller.resume(task_id))
+
+TEST test_resume_rejects_future_task_authorization_revision
+700: def test_resume_rejects_future_task_authorization_revision(tmp_path):
+701:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+702:     state = _authorize_resume(store, task_id, state)
+703: 
+704:     def corrupt(warnings):
+705:         result = list(warnings)
+706:         for index, warning in enumerate(result):
+707:             prefix = "manual_resume_authorization:v1:"
+708:             if warning.startswith(prefix):
+709:                 payload = json.loads(warning[len(prefix):])
+710:                 payload["source_revision"] = state.revision + 100
+711:                 result[index] = prefix + json.dumps(payload)
+712:                 return result
+713:         raise AssertionError("Task-resume audit record not found.")
+714: 
+715:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+716:     controller, _ = _resume_controller(store, FakeResult())
+717: 
+718:     with pytest.raises(Exception, match="source revision"):
+719:         run(controller.resume(task_id))
+
+TEST test_resume_rejects_unhashable_authorized_step_id
+722: def test_resume_rejects_unhashable_authorized_step_id(tmp_path):
+723:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+724:     state = _authorize_resume(store, task_id, state)
+725: 
+726:     def corrupt(warnings):
+727:         result = list(warnings)
+728:         for index, warning in enumerate(result):
+729:             prefix = "manual_resume_authorization:v1:"
+730:             if warning.startswith(prefix):
+731:                 payload = json.loads(warning[len(prefix):])
+732:                 payload["authorized_step_ids"] = [{}]
+733:                 result[index] = prefix + json.dumps(payload)
+734:                 return result
+735:         raise AssertionError("Task-resume audit record not found.")
+736: 
+737:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+738:     controller, _ = _resume_controller(store, FakeResult())
+739: 
+740:     with pytest.raises(Exception, match="audit record is invalid"):
+741:         run(controller.resume(task_id))
+
+TEST test_resume_rejects_invalid_interrupted_step_retry_audit
+744: def test_resume_rejects_invalid_interrupted_step_retry_audit(tmp_path):
+745:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+746:     state = _authorize_resume(store, task_id, state)
+747: 
+748:     def corrupt(warnings):
+749:         result = list(warnings)
+750:         for index, warning in enumerate(result):
+751:             prefix = "manual_retry_authorization:v1:"
+752:             if warning.startswith(prefix):
+753:                 payload = json.loads(warning[len(prefix):])
+754:                 payload["reviewer_rationale"] = ""
+755:                 result[index] = prefix + json.dumps(payload)
+756:                 return result
+757:         raise AssertionError("Step-retry audit record not found.")
+758: 
+759:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+760:     controller, _ = _resume_controller(store, FakeResult())
+761: 
+762:     with pytest.raises(Exception, match="audit record is invalid"):
+763:         run(controller.resume(task_id))
+
+TEST test_resume_success_event_persistence_failure_preserves_unknown_outcome
+768: def test_resume_success_event_persistence_failure_preserves_unknown_outcome(
+769:     tmp_path,
+770:     monkeypatch,
+771: ):
+772:     from rigby2d_agent.llm_client import (
+773:         LLMMessage,
+774:         LLMResponse,
+775:         ToolCall,
+776:     )
+777:     from rigby2d_agent.tool_execution_loop import ToolExecutionLoop
+778: 
+779:     task, plan, store, task_id, state = _make_interrupted_resume_task(
+780:         tmp_path
+781:     )
+782:     _authorize_resume(store, task_id, state)
+783: 
+784:     original_record = store.record_step_progress
+785: 
+786:     def fail_succeeded_event(
+787:         task_id_arg,
+788:         step_id,
+789:         event,
+790:         *,
+791:         expected_revision,
+792:     ):
+793:         if event == "succeeded":
+794:             raise OSError("injected succeeded-event persistence failure")
+795: 
+796:         return original_record(
+797:             task_id_arg,
+798:             step_id,
+799:             event,
+800:             expected_revision=expected_revision,
+801:         )
+802: 
+803:     monkeypatch.setattr(
+804:         store,
+805:         "record_step_progress",
+806:         fail_succeeded_event,
+807:     )
+808: 
+809:     class SequenceLLM:
+810:         def __init__(self):
+811:             self.responses = [
+812:                 LLMResponse(
+813:                     message=LLMMessage(
+814:                         role="assistant",
+815:                         content=None,
+816:                         tool_calls=(
+817:                             ToolCall(
+818:                                 id="d2-call-1",
+819:                                 name="inspect_project",
+820:                                 arguments={},
+821:                             ),
+822:                         ),
+823:                     ),
+824:                     finish_reason="tool_calls",
+825:                 ),
+826:                 LLMResponse(
+827:                     message=LLMMessage(
+828:                         role="assistant",
+829:                         content="Inspection finished.",
+830:                     ),
+831:                     finish_reason="stop",
+832:                 ),
+833:             ]
+834:             self.index = 0
+835: 
+836:         async def complete(self, request):
+837:             if self.index >= len(self.responses):
+838:                 raise AssertionError("Unexpected additional LLM request.")
+839: 
+840:             response = self.responses[self.index]
+841:             self.index += 1
+842:             return response
+843: 
+844:     mcp_calls = []
+845:     loops = []
+846: 
+847:     def factory(**options):
+848:         options["llm_client"] = SequenceLLM()
+849:         runtime = options["mcp_runtime"]
+850: 
+851:         async def successful_mcp_call(name, arguments):
+852:             mcp_calls.append((name, arguments))
+853:             return {
+854:                 "tool": name,
+855:                 "isError": False,
+856:                 "content": [
+857:                     {"type": "text", "text": "Inspection complete"}
+858:                 ],
+859:                 "structuredContent": {"valid": True},
+860:             }
+861: 
+862:         runtime.call_tool = successful_mcp_call
+863:         loop = ToolExecutionLoop(**options)
+864:         loops.append(loop)
+865:         return loop
+866: 
+867:     instance, _ = controller(
+868:         factory=factory,
+869:         task_state_store=store,
+870:     )
+871: 
+872:     report = run(instance.resume(task_id))
+873: 
+874:     persisted = store.load(task_id)
+875:     resumed_step_id = plan.steps[1].step_id
+876: 
+877:     # TaskState.steps contains dictionaries, not Step objects.
+878:     resumed_step = next(
+879:         item for item in persisted.steps
+880:         if item["step_id"] == resumed_step_id
+881:     )
+882: 
+883:     assert len(mcp_calls) == 1
+884:     assert mcp_calls[0] == ("inspect_project", {})
+885: 
+886:     assert len(loops) == 1
+887:     assert instance.dynamic_planner.replan_calls == []
+888: 
+889:     assert report.status == "blocked"
+890:     assert report.execution_status == "resume_step_failed"
+891:     assert persisted.status == "blocked"
+892:     assert persisted.execution_status == "resume_step_failed"
+893: 
+894:     # The old interrupted call and the new call remain unresolved.
+895:     assert resumed_step["status"] == "failed"
+896:     assert resumed_step["tool_calls"] == 2
+897:     assert resumed_step["tool_calls_succeeded"] == 0
+898:     assert resumed_step["tool_calls_failed"] == 0
+899: 
+900:     assert persisted.tool_calls == 3
+901:     assert persisted.replans == 0
+
+TEST test_resume_claims_pending_handoff_and_injects_context_after_authorization
+904: def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+905:     tmp_path,
+906: ):
+907:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+908:     from rigby2d_agent.model_escalation_handoff import (
+909:         ModelEscalationHandoffStore,
+910:     )
+911: 
+912:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+913:     state = _authorize_resume(store, task_id, state)
+914: 
+915:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+916:     request = ModelEscalationRequest(
+917:         reason="Local model cannot resolve the remaining dependency.",
+918:         unresolved_problem="The resumed step needs a cloud continuation.",
+919:         attempted_approaches=("Inspected the local dependency graph.",),
+920:         remaining_objective="Complete the second step.",
+921:         context_summary="The first step is already complete; do not replay it.",
+922:     )
+923:     handoff_store.create(
+924:         task_id=task_id,
+925:         step_id="second",
+926:         plan_revision=plan.revision,
+927:         source_task_revision=state.revision,
+928:         request=request,
+929:         phase="execution",
+930:     )
+931: 
+932:     class RestorableSession:
+933:         def __init__(self):
+934:             self.escalated = False
+935:             self.request = None
+936: 
+937:         def validate_escalation_restore(self):
+938:             return True
+939: 
+940:         def restore_escalation(
+941:             self, request, *, phase, task_id=None, request_id=None
+942:         ):
+943:             self.escalated = True
+944:             self.request = request
+945:             self.phase = phase
+946:             self.task_id = task_id
+947:             self.request_id = request_id
+948:             return True
+949: 
+950:     session = RestorableSession()
+951:     prompts = []
+952: 
+953:     class CapturingLoop:
+954:         def __init__(self, options):
+955:             self.options = options
+956: 
+957:         async def run(self, task, system_prompt):
+958:             prompts.append(system_prompt)
+959:             callback = self.options["event_callback"]
+960:             marker = object()
+961:             await callback("started", marker)
+962:             await callback("succeeded", marker)
+963:             return FakeResult()
+964: 
+965:     def factory(**options):
+966:         return CapturingLoop(options)
+967: 
+968:     instance, _ = controller(
+969:         factory=factory,
+970:         task_state_store=store,
+971:         handoff_store=handoff_store,
+972:     )
+973:     instance._create_escalation_session = lambda: session
+974: 
+975:     report = run(instance.resume(task_id))
+976: 
+977:     claimed = handoff_store.load(
+978:         task_id=task_id,
+979:         step_id="second",
+980:         plan_revision=plan.revision,
+981:     )
+982: 
+983:     assert report.status == "needs_review", report.errors
+984:     assert claimed.status == "completed"
+985:     assert claimed.claim_id
+986:     assert claimed.fencing_token == 1
+987:     assert session.escalated is True
+988:     assert session.request == request
+989:     assert session.phase == "execution"
+990:     assert len(prompts) == 1
+991:     assert "Persisted model-escalation handoff context" in prompts[0]
+992:     assert "The resumed step needs a cloud continuation." in prompts[0]
+993:     assert "do not replay it" in prompts[0]
+
+TEST test_resume_authorization_failure_does_not_load_or_claim_handoff
+996: def test_resume_authorization_failure_does_not_load_or_claim_handoff(tmp_path):
+997:     from rigby2d_agent.model_escalation_handoff import (
+998:         ModelEscalationHandoffStore,
+999:     )
+1000: 
+1001:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1002: 
+1003:     class SpyStore:
+1004:         def __init__(self):
+1005:             self.inner = ModelEscalationHandoffStore(tmp_path / "handoffs")
+1006:             self.loads = 0
+1007:             self.claims = 0
+1008: 
+1009:         def create(self, **kwargs):
+1010:             return self.inner.create(**kwargs)
+1011: 
+1012:         def load_if_exists(self, **kwargs):
+1013:             self.loads += 1
+1014:             return self.inner.load_if_exists(**kwargs)
+1015: 
+1016:         def claim(self, **kwargs):
+1017:             self.claims += 1
+1018:             return self.inner.claim(**kwargs)
+1019: 
+1020:         def reclaim_expired(self, **kwargs):
+1021:             return self.inner.reclaim_expired(**kwargs)
+1022: 
+1023:     spy = SpyStore()
+1024:     instance, _ = controller(
+1025:         task_state_store=store,
+1026:         handoff_store=spy,
+1027:     )
+1028: 
+1029:     with pytest.raises(ExecutionControllerError):
+1030:         run(instance.resume(task_id))
+1031: 
+1032:     assert spy.loads == 0
+1033:     assert spy.claims == 0
+
+TEST test_resume_rejects_multiple_active_handoffs_without_claiming
+1036: def test_resume_rejects_multiple_active_handoffs_without_claiming(tmp_path):
+1037:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1038:     from rigby2d_agent.model_escalation_handoff import (
+1039:         ModelEscalationHandoffStore,
+1040:     )
+1041: 
+1042:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1043:     state = _authorize_resume(store, task_id, state)
+1044: 
+1045:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+1046:     request = ModelEscalationRequest(
+1047:         reason="Local model cannot proceed.",
+1048:         unresolved_problem="Recovery ambiguity.",
+1049:         attempted_approaches=("Reviewed prior context.",),
+1050:         remaining_objective="Continue safely.",
+1051:         context_summary="No tools should be replayed automatically.",
+1052:     )
+1053:     for step_id in ("first", "second"):
+1054:         handoff_store.create(
+1055:             task_id=task_id,
+1056:             step_id=step_id,
+1057:             plan_revision=plan.revision,
+1058:             source_task_revision=state.revision,
+1059:             request=request,
+1060:             phase="execution",
+1061:         )
+1062: 
+1063:     class RestorableSession:
+1064:         def validate_escalation_restore(self):
+1065:             return True
+1066: 
+1067:         def restore_escalation(self, *args, **kwargs):
+1068:             raise AssertionError("Must not restore ambiguous handoffs.")
+1069: 
+1070:     instance, _ = controller(
+1071:         task_state_store=store,
+1072:         handoff_store=handoff_store,
+1073:     )
+1074:     instance._create_escalation_session = lambda: RestorableSession()
+1075: 
+1076:     with pytest.raises(
+1077:         ExecutionControllerError,
+1078:         match="Multiple active",
+1079:     ):
+1080:         run(instance.resume(task_id))
+1081: 
+1082:     for step_id in ("first", "second"):
+1083:         record = handoff_store.load(
+1084:             task_id=task_id,
+1085:             step_id=step_id,
+1086:             plan_revision=plan.revision,
+1087:         )
+1088:         assert record.status == "pending"
+
+TEST test_c3_resume_renews_long_running_handoff_and_completes_it
+1114: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+1115:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1116:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1117: 
+1118:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1119:     state = _authorize_resume(store, task_id, state)
+1120: 
+1121:     handoffs = ModelEscalationHandoffStore(
+1122:         tmp_path / "handoffs", lease_seconds=5
+1123:     )
+1124:     request = ModelEscalationRequest(
+1125:         reason="Local execution requires cloud continuation.",
+1126:         unresolved_problem="The resumed operation is still running.",
+1127:         attempted_approaches=("Local inspection was attempted.",),
+1128:         remaining_objective="Complete the second step.",
+1129:         context_summary="The first step is already complete.",
+1130:     )
+1131:     handoffs.create(
+1132:         task_id=task_id,
+1133:         step_id="second",
+1134:         plan_revision=plan.revision,
+1135:         source_task_revision=state.revision,
+1136:         request=request,
+1137:         phase="execution",
+1138:     )
+1139: 
+1140:     class BlockingLoop:
+1141:         def __init__(self, options):
+1142:             self.options = options
+1143: 
+1144:         async def run(self, task, system_prompt):
+1145:             callback = self.options["event_callback"]
+1146:             marker = object()
+1147:             await callback("started", marker)
+1148:             await asyncio.sleep(2.0)
+1149:             await callback("succeeded", marker)
+1150:             return FakeResult()
+1151: 
+1152:     instance, _ = controller(
+1153:         factory=lambda **options: BlockingLoop(options),
+1154:         task_state_store=store,
+1155:         handoff_store=handoffs,
+1156:     )
+1157:     session = _install_c3_restorable_session(instance)
+1158: 
+1159:     report = run(instance.resume(task_id))
+1160:     persisted = handoffs.load(
+1161:         task_id=task_id, step_id="second", plan_revision=plan.revision
+1162:     )
+1163: 
+1164:     assert report.status == "needs_review"
+1165:     assert session.escalated is True
+1166:     assert persisted.status == "completed"
+1167:     assert persisted.revision >= 3
+1168:     assert persisted.fencing_token == 1
+
+TEST test_c3_lease_renewal_failure_cancels_and_preserves_claim
+1171: def test_c3_lease_renewal_failure_cancels_and_preserves_claim(
+1172:     tmp_path, monkeypatch
+1173: ):
+1174:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1175:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1176: 
+1177:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1178:     state = _authorize_resume(store, task_id, state)
+1179: 
+1180:     handoffs = ModelEscalationHandoffStore(
+1181:         tmp_path / "handoffs", lease_seconds=5
+1182:     )
+1183:     request = ModelEscalationRequest(
+1184:         reason="Local execution requires cloud continuation.",
+1185:         unresolved_problem="Lease renewal must remain active.",
+1186:         attempted_approaches=("Local execution was attempted.",),
+1187:         remaining_objective="Complete the second step.",
+1188:         context_summary="The first step is already complete.",
+1189:     )
+1190:     handoffs.create(
+1191:         task_id=task_id,
+1192:         step_id="second",
+1193:         plan_revision=plan.revision,
+1194:         source_task_revision=state.revision,
+1195:         request=request,
+1196:         phase="execution",
+1197:     )
+1198: 
+1199:     cancelled = []
+1200: 
+1201:     def fail_renewal(**kwargs):
+1202:         raise OSError("injected lease renewal failure")
+1203: 
+1204:     monkeypatch.setattr(handoffs, "renew_claim", fail_renewal)
+1205: 
+1206:     class BlockingLoop:
+1207:         def __init__(self, options):
+1208:             self.options = options
+1209: 
+1210:         async def run(self, task, system_prompt):
+1211:             await self.options["event_callback"]("started", object())
+1212:             try:
+1213:                 await asyncio.Event().wait()
+1214:             finally:
+1215:                 cancelled.append(True)
+1216: 
+1217:     instance, _ = controller(
+1218:         factory=lambda **options: BlockingLoop(options),
+1219:         task_state_store=store,
+1220:         handoff_store=handoffs,
+1221:     )
+1222:     _install_c3_restorable_session(instance)
+1223: 
+1224:     report = run(instance.resume(task_id))
+1225:     persisted = handoffs.load(
+1226:         task_id=task_id, step_id="second", plan_revision=plan.revision
+1227:     )
+1228: 
+1229:     assert report.status == "blocked"
+1230:     assert persisted.status == "claimed"
+1231:     assert cancelled
+
+FILE tests/test_model_escalation_handoff.py
+SHA256 0cbda22f109603447de4d2f1ac14ae2c13a4b4584cb1ebf10ebcbf0491de3444
+BYTES 13678
+SYMBOLS
+  FunctionDef request lines=12-19
+  FunctionDef create lines=22-30
+  FunctionDef test_handoff_round_trip_survives_store_recreation lines=33-43
+  FunctionDef test_handoff_rejects_duplicate_creation lines=46-51
+  FunctionDef test_handoff_claim_complete_state_machine lines=54-70
+  FunctionDef test_handoff_rejects_wrong_claim_owner lines=73-85
+  FunctionDef test_handoff_rejects_stale_revision lines=88-100
+  FunctionDef test_handoff_concurrent_claim_has_single_winner lines=103-124
+  FunctionDef test_handoff_rejects_unknown_schema_fields lines=127-137
+  FunctionDef test_handoff_rejects_corrupt_json lines=140-147
+  FunctionDef test_handoff_abandon_is_terminal lines=150-167
+  FunctionDef test_handoffs_are_isolated_by_plan_revision lines=169-200
+  ClassDef FakeClock lines=208-216
+  FunctionDef test_claimed_handoff_survives_store_recreation lines=219-243
+  FunctionDef test_lease_renewal_extends_expiry lines=246-262
+  FunctionDef test_expired_claim_can_be_reclaimed_with_new_fencing_token lines=265-280
+  FunctionDef test_old_worker_is_fenced_after_reclaim lines=283-309
+  FunctionDef test_expired_owner_cannot_finish_before_reclaim lines=313-331
+  FunctionDef test_reclaim_rejects_unexpired_lease lines=334-346
+  FunctionDef test_legacy_v10_pending_record_can_be_claimed lines=349-367
+  FunctionDef test_legacy_v10_claimed_record_requires_manual_intervention lines=370-388
+  FunctionDef test_invalid_lease_duration_is_rejected lines=392-394
+  FunctionDef test_load_if_exists_distinguishes_absence_from_corruption lines=397-415
+  FunctionDef attempt lines=107-114
+  FunctionDef __init__ lines=209-210
+  FunctionDef __call__ lines=212-213
+  FunctionDef advance lines=215-216
+
+TEST test_handoff_claim_complete_state_machine
+54: def test_handoff_claim_complete_state_machine(tmp_path):
+55:     store = ModelEscalationHandoffStore(tmp_path)
+56:     create(store)
+57: 
+58:     claimed = store.claim(
+59:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+60:         expected_revision=0, claim_id="worker-a",
+61:     )
+62:     assert claimed.status == "claimed"
+63:     assert claimed.revision == 1
+64: 
+65:     completed = store.complete(
+66:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+67:         expected_revision=1, claim_id="worker-a", fencing_token=claimed.fencing_token,
+68:     )
+69:     assert completed.status == "completed"
+70:     assert completed.revision == 2
+
+TEST test_handoff_rejects_wrong_claim_owner
+73: def test_handoff_rejects_wrong_claim_owner(tmp_path):
+74:     store = ModelEscalationHandoffStore(tmp_path)
+75:     create(store)
+76:     store.claim(
+77:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+78:         expected_revision=0, claim_id="worker-a",
+79:     )
+80: 
+81:     with pytest.raises(ModelEscalationHandoffError):
+82:         store.complete(
+83:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+84:             expected_revision=1, claim_id="worker-b", fencing_token=1,
+85:         )
+
+TEST test_handoff_concurrent_claim_has_single_winner
+103: def test_handoff_concurrent_claim_has_single_winner(tmp_path):
+104:     store = ModelEscalationHandoffStore(tmp_path)
+105:     create(store)
+106: 
+107:     def attempt(claim_id):
+108:         try:
+109:             return store.claim(
+110:                 task_id="task-v33", step_id="step-alpha", plan_revision=1,
+111:                 expected_revision=0, claim_id=claim_id,
+112:             )
+113:         except ModelEscalationHandoffError:
+114:             return None
+115: 
+116:     with ThreadPoolExecutor(max_workers=2) as pool:
+117:         results = list(pool.map(attempt, ("worker-a", "worker-b")))
+118: 
+119:     winners = [item for item in results if item is not None]
+120:     assert len(winners) == 1
+121:     assert winners[0].status == "claimed"
+122:     assert store.load(
+123:         task_id="task-v33", step_id="step-alpha"
+124:     ).revision == 1
+
+TEST test_handoff_abandon_is_terminal
+150: def test_handoff_abandon_is_terminal(tmp_path):
+151:     store = ModelEscalationHandoffStore(tmp_path)
+152:     create(store)
+153:     claimed = store.claim(
+154:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+155:         expected_revision=0, claim_id="worker-a",
+156:     )
+157:     abandoned = store.abandon(
+158:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+159:         expected_revision=1, claim_id="worker-a", fencing_token=claimed.fencing_token,
+160:     )
+161:     assert abandoned.status == "abandoned"
+162: 
+163:     with pytest.raises(ModelEscalationHandoffError):
+164:         store.claim(
+165:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+166:             expected_revision=2, claim_id="worker-b",
+167:         )
+
+TEST test_claimed_handoff_survives_store_recreation
+219: def test_claimed_handoff_survives_store_recreation(tmp_path):
+220:     clock = FakeClock()
+221:     first_store = ModelEscalationHandoffStore(
+222:         tmp_path, clock=clock, lease_seconds=30
+223:     )
+224:     create(first_store)
+225:     claimed = first_store.claim(
+226:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+227:         expected_revision=0, claim_id="worker-a",
+228:     )
+229: 
+230:     second_store = ModelEscalationHandoffStore(
+231:         tmp_path, clock=clock, lease_seconds=30
+232:     )
+233:     loaded = second_store.load(
+234:         task_id="task-v33", step_id="step-alpha"
+235:     )
+236:     assert loaded == claimed
+237: 
+238:     completed = second_store.complete(
+239:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+240:         expected_revision=1, claim_id="worker-a",
+241:         fencing_token=loaded.fencing_token,
+242:     )
+243:     assert completed.status == "completed"
+
+TEST test_lease_renewal_extends_expiry
+246: def test_lease_renewal_extends_expiry(tmp_path):
+247:     clock = FakeClock()
+248:     store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=10)
+249:     create(store)
+250:     claimed = store.claim(
+251:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+252:         expected_revision=0, claim_id="worker-a",
+253:     )
+254:     clock.advance(1)
+255:     renewed = store.renew_claim(
+256:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+257:         expected_revision=1, claim_id="worker-a",
+258:         fencing_token=claimed.fencing_token,
+259:     )
+260:     assert renewed.revision == 2
+261:     assert renewed.fencing_token == claimed.fencing_token
+262:     assert renewed.claim_expires_at > claimed.claim_expires_at
+
+TEST test_expired_claim_can_be_reclaimed_with_new_fencing_token
+265: def test_expired_claim_can_be_reclaimed_with_new_fencing_token(tmp_path):
+266:     clock = FakeClock()
+267:     store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=5)
+268:     create(store)
+269:     first = store.claim(
+270:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+271:         expected_revision=0, claim_id="worker-a",
+272:     )
+273:     clock.advance(6)
+274:     second = store.reclaim_expired(
+275:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+276:         expected_revision=1, claim_id="worker-b",
+277:     )
+278:     assert second.claim_id == "worker-b"
+279:     assert second.fencing_token == first.fencing_token + 1
+280:     assert second.revision == 2
+
+TEST test_old_worker_is_fenced_after_reclaim
+283: def test_old_worker_is_fenced_after_reclaim(tmp_path):
+284:     clock = FakeClock()
+285:     store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=5)
+286:     create(store)
+287:     first = store.claim(
+288:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+289:         expected_revision=0, claim_id="worker-a",
+290:     )
+291:     clock.advance(6)
+292:     second = store.reclaim_expired(
+293:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+294:         expected_revision=1, claim_id="worker-b",
+295:     )
+296: 
+297:     with pytest.raises(ModelEscalationHandoffError):
+298:         store.complete(
+299:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+300:             expected_revision=2, claim_id="worker-a",
+301:             fencing_token=first.fencing_token,
+302:         )
+303: 
+304:     completed = store.complete(
+305:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+306:         expected_revision=2, claim_id="worker-b",
+307:         fencing_token=second.fencing_token,
+308:     )
+309:     assert completed.status == "completed"
+
+TEST test_expired_owner_cannot_finish_before_reclaim
+313: def test_expired_owner_cannot_finish_before_reclaim(tmp_path, operation):
+314:     clock = FakeClock()
+315:     store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=5)
+316:     create(store)
+317:     claimed = store.claim(
+318:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+319:         expected_revision=0, claim_id="worker-a",
+320:     )
+321:     clock.advance(6)
+322: 
+323:     before = store.load(task_id="task-v33", step_id="step-alpha")
+324:     with pytest.raises(ModelEscalationHandoffError):
+325:         getattr(store, operation)(
+326:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+327:             expected_revision=1, claim_id="worker-a",
+328:             fencing_token=claimed.fencing_token,
+329:         )
+330:     after = store.load(task_id="task-v33", step_id="step-alpha")
+331:     assert after == before
+
+TEST test_reclaim_rejects_unexpired_lease
+334: def test_reclaim_rejects_unexpired_lease(tmp_path):
+335:     clock = FakeClock()
+336:     store = ModelEscalationHandoffStore(tmp_path, clock=clock, lease_seconds=10)
+337:     create(store)
+338:     store.claim(
+339:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+340:         expected_revision=0, claim_id="worker-a",
+341:     )
+342:     with pytest.raises(ModelEscalationHandoffError):
+343:         store.reclaim_expired(
+344:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+345:             expected_revision=1, claim_id="worker-b",
+346:         )
+
+TEST test_legacy_v10_pending_record_can_be_claimed
+349: def test_legacy_v10_pending_record_can_be_claimed(tmp_path):
+350:     store = ModelEscalationHandoffStore(tmp_path)
+351:     create(store)
+352:     path = next(tmp_path.glob("task-v33-*.json"))
+353:     data = json.loads(path.read_text(encoding="utf-8"))
+354:     data["schema_version"] = "1.0"
+355:     data.pop("claim_expires_at", None)
+356:     data.pop("fencing_token", None)
+357:     path.write_text(json.dumps(data), encoding="utf-8")
+358: 
+359:     legacy = store.load(task_id="task-v33", step_id="step-alpha")
+360:     assert legacy.schema_version == "1.0"
+361: 
+362:     claimed = store.claim(
+363:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+364:         expected_revision=0, claim_id="worker-a",
+365:     )
+366:     assert claimed.schema_version == "1.1"
+367:     assert claimed.fencing_token == 1
+
+TEST test_legacy_v10_claimed_record_requires_manual_intervention
+370: def test_legacy_v10_claimed_record_requires_manual_intervention(tmp_path):
+371:     store = ModelEscalationHandoffStore(tmp_path)
+372:     create(store)
+373:     store.claim(
+374:         task_id="task-v33", step_id="step-alpha", plan_revision=1,
+375:         expected_revision=0, claim_id="worker-a",
+376:     )
+377:     path = next(tmp_path.glob("task-v33-*.json"))
+378:     data = json.loads(path.read_text(encoding="utf-8"))
+379:     data["schema_version"] = "1.0"
+380:     data.pop("claim_expires_at", None)
+381:     data.pop("fencing_token", None)
+382:     path.write_text(json.dumps(data), encoding="utf-8")
+383: 
+384:     with pytest.raises(ModelEscalationHandoffError):
+385:         store.reclaim_expired(
+386:             task_id="task-v33", step_id="step-alpha", plan_revision=1,
+387:             expected_revision=1, claim_id="worker-b",
+388:         )
+
+GIT_STATUS_EXIT
+0
+ M src/rigby2d_agent/dynamic_planner.py
+ M src/rigby2d_agent/execution_controller.py
+ M src/rigby2d_agent/model_router.py
+ M src/rigby2d_agent/task_state.py
+ M src/rigby2d_agent/task_understanding.py
+ M src/rigby2d_agent/tool_execution_loop.py
+ M tests/test_execution_controller.py
+ M tests/test_model_router.py
+ M tests/test_task_state.py
+ M tests/test_tool_execution_loop.py
+?? backups/v2.4.3-b-foundation-20261222-151441/
+?? backups/v2.4.3-b-resume-20261222-211442/
+?? backups/v2.4.3-b-resume-20261222-214426/
+?? backups/v2.4.3-b-resume-20261222-215155/
+?? backups/v2.4.3-b-resume-final-20261222-214727/
+?? backups/v2.4.3-b-resume-final-20261222-215321/
+?? backups/v2.4.3-b-resume-fix-20261222-212613/
+?? backups/v2.4.3-b-resume-fix-20261222-212635/
+?? backups/v2.4.3-b-resume-retry-20261222-215242/
+?? backups/v2.4.3-b1-concurrency-test-20261222-224928/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224423/
+?? backups/v2.4.3-b1-resume-concurrency-20261222-224712/
+?? backups/v2.4.3-c-audit-hardening-20261223-113214/
+?? backups/v2.4.3-c-audit-hardening-20261223-113358/
+?? backups/v2.4.3-c-audit-hardening-20261223-114011/
+?? backups/v2.4.3-c-test-import-20261223-113507/
+?? backups/v2.4.3-d1-success-event-20261223-115957/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120343/
+?? backups/v2.4.3-d2-integrated-failure-window-20261223-120834/
+?? backups/v2.4.3-d3-persistence-tests-20261223-122209/
+?? backups/v2.4.3-stage-a-20261222-150434/
+?? backups/v2.4.3-stage-a-20261222-150725/
+?? backups/v2.4.3-stage-a-fixed-20261222-150541/
+?? backups/v3.0-a-model-router-error-20261223-134810-586859/
+?? backups/v3.0-a-model-router-error-retry-20261223-134843-675866/
+?? backups/v3.0-b-model-tier-coordinator-20261223-143502-820/
+?? backups/v3.0-b-review-hardening-20261223-153216-297877/
+?? backups/v3.0-b-review-hardening-retry-20261223-153326-538724/
+?? backups/v3.0-c-test-constructor-fix-20261223-153710-631061/
+?? backups/v3.0-c-usage-policy-20261223-153647-163031/
+?? backups/v3.0-d-asyncio-decorator-fix-20261223-154031-251029/
+?? backups/v3.0-d-event-concurrency-tests-20261223-154002-713649/
+?? backups/v3.0-e-doc-review-20261223-205539/
+?? backups/v31a-audit-20261223-211245/
+?? backups/v31a-audit-final-20261223-211607/
+?? backups/v31a-audit-final2-20261223-211717/
+?? backups/v31a-audit-fix-20261223-211430/
+?? backups/v31b-runtime-config-20261223-213426/
+?? backups/v31c-audit-integration-20261223-225448/
+?? backups/v32a-protocol-20261224-150511/
+?? backups/v32b-session-20261225-112717/
+?? backups/v32c-c1-20261225-115720/
+?? backups/v32c-c2-20261225-124956/
+?? backups/v32c-c2-20261225-125019/
+?? backups/v32c-c3-controller-20261225-140431/
+?? backups/v32d-integration-20261225-142325/
+?? backups/v32d-integration-20261225-142357/
+?? backups/v33c1-real-session-regression-20261226-203343/
+?? backups/v33c1-regression-20261226-202727/
+?? backups/v33c1-uploadFiles-20261226-154729/
+?? backups/v33c1-uploadFiles-20261226-154951/
+?? backups/v33c1-uploadFiles-20261226-200452/
+?? backups/v33c1-uploadFiles-20261226-200947/
+?? backups/v33c1-uploadFiles-20261226-201243/
+?? backups/v33c1-uploadFiles-20261226-201508/
+?? backups/v33c1-uploadFiles-20261226-202100/
+?? backups/v33c2-implementation-20261226-213854/
+?? backups/v33c3-implementation-20261227-142548/
+?? backups/v33c3-implementation-fix-143117/
+?? backups/v33c3-implementation-fix-143542/
+?? backups/v33c3-implementation-fix-144331/
+?? backups/v33c3-implementation-fix-144747/
+?? src/rigby2d_agent/model_audit.py
+?? src/rigby2d_agent/model_escalation.py
+?? src/rigby2d_agent/model_escalation_flow.py
+?? src/rigby2d_agent/model_escalation_handoff.py
+?? src/rigby2d_agent/model_escalation_session.py
+?? src/rigby2d_agent/model_runtime_config.py
+?? src/rigby2d_agent/model_tier_coordinator.py
+?? tests/test_execution_controller_escalation_session.py
+?? tests/test_model_escalation.py
+?? tests/test_model_escalation_flow.py
+?? tests/test_model_escalation_handoff.py
+?? tests/test_model_escalation_integration.py
+?? tests/test_model_escalation_session.py
+?? tests/test_model_runtime_config.py
+?? tests/test_model_tier_coordinator.py
+?? tests/test_model_tier_integration.py
+?? tests/test_tool_execution_escalation.py
+?? tests/test_v243b_deserialization.py
+
+
+TEST_COLLECTION_EXIT
+0
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+tests/test_execution_controller.py::test_executes_plan_step_and_returns_needs_review
+tests/test_execution_controller.py::test_string_task_uses_task_understanding
+tests/test_execution_controller.py::test_clarification_stops_before_planning_or_tools
+tests/test_execution_controller.py::test_dependency_order_is_respected
+tests/test_execution_controller.py::test_each_step_gets_fresh_tool_retrieval_and_loop
+tests/test_execution_controller.py::test_no_tool_retrieval_blocks_execution
+tests/test_execution_controller.py::test_model_text_without_successful_tool_call_is_not_completion
+tests/test_execution_controller.py::test_tool_failure_is_not_counted_as_completed
+tests/test_execution_controller.py::test_failed_step_replans_with_bounded_feedback
+tests/test_execution_controller.py::test_replan_cannot_remove_completed_step
+tests/test_execution_controller.py::test_replan_cannot_repeat_identical_failed_step
+tests/test_execution_controller.py::test_max_step_limit_is_enforced
+tests/test_execution_controller.py::test_verifier_result_is_reported_but_acceptance_is_not_claimed
+tests/test_execution_controller.py::test_invalid_constructor_limits_are_rejected
+tests/test_execution_controller.py::test_report_to_dict_returns_json_compatible_data
+tests/test_execution_controller.py::test_resume_preserves_completed_steps_and_cumulative_unknown_calls
+tests/test_execution_controller.py::test_resume_rejects_missing_task_level_authorization
+tests/test_execution_controller.py::test_resume_failure_blocks_task_without_replanning
+tests/test_execution_controller.py::test_concurrent_resume_is_rejected_without_corrupting_active_resume
+tests/test_execution_controller.py::test_resume_rejects_invalid_task_authorization_audit
+tests/test_execution_controller.py::test_resume_rejects_future_task_authorization_revision
+tests/test_execution_controller.py::test_resume_rejects_unhashable_authorized_step_id
+tests/test_execution_controller.py::test_resume_rejects_invalid_interrupted_step_retry_audit
+tests/test_execution_controller.py::test_resume_success_event_persistence_failure_preserves_unknown_outcome
+tests/test_execution_controller.py::test_resume_claims_pending_handoff_and_injects_context_after_authorization
+tests/test_execution_controller.py::test_resume_authorization_failure_does_not_load_or_claim_handoff
+tests/test_execution_controller.py::test_resume_rejects_multiple_active_handoffs_without_claiming
+tests/test_execution_controller.py::test_c3_resume_renews_long_running_handoff_and_completes_it
+tests/test_execution_controller.py::test_c3_lease_renewal_failure_cancels_and_preserves_claim
+tests/test_model_escalation_handoff.py::test_handoff_round_trip_survives_store_recreation
+tests/test_model_escalation_handoff.py::test_handoff_rejects_duplicate_creation
+tests/test_model_escalation_handoff.py::test_handoff_claim_complete_state_machine
+tests/test_model_escalation_handoff.py::test_handoff_rejects_wrong_claim_owner
+tests/test_model_escalation_handoff.py::test_handoff_rejects_stale_revision
+tests/test_model_escalation_handoff.py::test_handoff_concurrent_claim_has_single_winner
+tests/test_model_escalation_handoff.py::test_handoff_rejects_unknown_schema_fields
+tests/test_model_escalation_handoff.py::test_handoff_rejects_corrupt_json
+tests/test_model_escalation_handoff.py::test_handoff_abandon_is_terminal
+tests/test_model_escalation_handoff.py::test_handoffs_are_isolated_by_plan_revision
+tests/test_model_escalation_handoff.py::test_claimed_handoff_survives_store_recreation
+tests/test_model_escalation_handoff.py::test_lease_renewal_extends_expiry
+tests/test_model_escalation_handoff.py::test_expired_claim_can_be_reclaimed_with_new_fencing_token
+tests/test_model_escalation_handoff.py::test_old_worker_is_fenced_after_reclaim
+tests/test_model_escalation_handoff.py::test_expired_owner_cannot_finish_before_reclaim[complete]
+tests/test_model_escalation_handoff.py::test_expired_owner_cannot_finish_before_reclaim[abandon]
+tests/test_model_escalation_handoff.py::test_reclaim_rejects_unexpired_lease
+tests/test_model_escalation_handoff.py::test_legacy_v10_pending_record_can_be_claimed
+tests/test_model_escalation_handoff.py::test_legacy_v10_claimed_record_requires_manual_intervention
+tests/test_model_escalation_handoff.py::test_invalid_lease_duration_is_rejected[True]
+tests/test_model_escalation_handoff.py::test_invalid_lease_duration_is_rejected[0]
+tests/test_model_escalation_handoff.py::test_invalid_lease_duration_is_rejected[4]
+tests/test_model_escalation_handoff.py::test_invalid_lease_duration_is_rejected[3601]
+tests/test_model_escalation_handoff.py::test_invalid_lease_duration_is_rejected[-1]
+tests/test_model_escalation_handoff.py::test_load_if_exists_distinguishes_absence_from_corruption
+
+54 tests collected in 1.51s
+
