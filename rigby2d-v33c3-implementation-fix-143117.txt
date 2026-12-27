@@ -1,0 +1,260 @@
+V3.3-C3 CORRECTED IMPLEMENTATION
+Time: 2026-12-27T14:31:17
+Project: D:\AIProjects\Rigby2D-Agent
+BASELINE src/rigby2d_agent/execution_controller.py
+  expected=301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+  actual=301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+BASELINE tests/test_execution_controller.py
+  expected=d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+  actual=d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-143117
+PATCH_APPLIED
+src\rigby2d_agent\execution_controller.py SHA256=01f0ca612347a22f8376d0e1238f2dcdaead186e9bbc255ab0ae069f6be8c8a5
+tests\test_execution_controller.py SHA256=0d9cac0d894cb848579225c1531064b71f20741481cb9269b3519b2131971b03
+COMPILEALL_EXIT=0
+
+TARGETED_EXIT=1
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................F..FF                                            [100%]
+================================== FAILURES ===================================
+_ test_resume_claims_pending_handoff_and_injects_context_after_authorization __
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-130/test_resume_claims_pending_han0')
+
+    def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+        tmp_path,
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+        request = ModelEscalationRequest(
+            reason="Local model cannot resolve the remaining dependency.",
+            unresolved_problem="The resumed step needs a cloud continuation.",
+            attempted_approaches=("Inspected the local dependency graph.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete; do not replay it.",
+        )
+        handoff_store.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        class RestorableSession:
+            def __init__(self):
+                self.escalated = False
+                self.request = None
+    
+            def validate_escalation_restore(self):
+                return True
+    
+            def restore_escalation(
+                self, request, *, phase, task_id=None, request_id=None
+            ):
+                self.escalated = True
+                self.request = request
+                self.phase = phase
+                self.task_id = task_id
+                self.request_id = request_id
+                return True
+    
+        session = RestorableSession()
+        prompts = []
+    
+        class CapturingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                prompts.append(system_prompt)
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await callback("succeeded", marker)
+                return FakeResult()
+    
+        def factory(**options):
+            return CapturingLoop(options)
+    
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+            handoff_store=handoff_store,
+        )
+        instance._create_escalation_session = lambda: session
+    
+        report = run(instance.resume(task_id))
+    
+        claimed = handoff_store.load(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+        )
+    
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E         
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:983: AssertionError
+_________ test_c3_resume_renews_long_running_handoff_and_completes_it _________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-130/test_c3_resume_renews_long_run0')
+
+    def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoffs = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires cloud continuation.",
+            unresolved_problem="The resumed operation is still running.",
+            attempted_approaches=("Local inspection was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoffs.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        class BlockingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await asyncio.sleep(2.0)
+                await callback("succeeded", marker)
+                return FakeResult()
+    
+        instance, _ = controller(
+            factory=lambda **options: BlockingLoop(options),
+            task_state_store=store,
+            handoff_store=handoffs,
+        )
+        session = _install_c3_restorable_session(instance)
+    
+        report = run(instance.resume(task_id))
+        persisted = handoffs.load(
+            task_id=task_id, step_id="second", plan_revision=plan.revision
+        )
+    
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E         
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:1164: AssertionError
+__________ test_c3_lease_renewal_failure_cancels_and_preserves_claim __________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-130/test_c3_lease_renewal_failure_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001C06353DFD0>
+
+    def test_c3_lease_renewal_failure_cancels_and_preserves_claim(
+        tmp_path, monkeypatch
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoffs = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires cloud continuation.",
+            unresolved_problem="Lease renewal must remain active.",
+            attempted_approaches=("Local execution was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoffs.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        cancelled = []
+    
+        def fail_renewal(**kwargs):
+            raise OSError("injected lease renewal failure")
+    
+        monkeypatch.setattr(handoffs, "renew_claim", fail_renewal)
+    
+        class BlockingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                await self.options["event_callback"]("started", object())
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.append(True)
+    
+        instance, _ = controller(
+            factory=lambda **options: BlockingLoop(options),
+            task_state_store=store,
+            handoff_store=handoffs,
+        )
+        _install_c3_restorable_session(instance)
+    
+        report = run(instance.resume(task_id))
+        persisted = handoffs.load(
+            task_id=task_id, step_id="second", plan_revision=plan.revision
+        )
+    
+        assert report.status == "blocked"
+        assert persisted.status == "claimed"
+>       assert cancelled
+E       assert []
+
+tests\test_execution_controller.py:1231: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_execution_controller.py::test_resume_claims_pending_handoff_and_injects_context_after_authorization
+FAILED tests/test_execution_controller.py::test_c3_resume_renews_long_running_handoff_and_completes_it
+FAILED tests/test_execution_controller.py::test_c3_lease_renewal_failure_cancels_and_preserves_claim
+3 failed, 26 passed in 5.44s
+
+ERROR: RuntimeError: Targeted tests failed; full suite not started
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v33c3-implementation-fix-20261227-143117.py", line 415, in main
+    raise RuntimeError("Targeted tests failed; full suite not started")
+RuntimeError: Targeted tests failed; full suite not started
+
+ROLLBACK_RESTORED=D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py
+ROLLBACK_RESTORED=D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+POST_ROLLBACK src/rigby2d_agent/execution_controller.py: 301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+POST_ROLLBACK tests/test_execution_controller.py: d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+AUTO_ROLLBACK=PASS
+PATCH_RESULT=FAIL
