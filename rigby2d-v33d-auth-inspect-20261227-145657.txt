@@ -1,0 +1,516 @@
+V3.3-D AUTHORIZATION API INSPECTION
+Project: D:\AIProjects\Rigby2D-Agent
+Read-only: True
+
+========================================================================================
+FILE: src\rigby2d_agent\task_state.py
+SHA256: 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+
+SYMBOL: authorize_interrupted_step_retry lines 1140-1241
+ 1137:             ),
+ 1138:         )
+ 1139: 
+ 1140:     def authorize_interrupted_step_retry(
+ 1141:         self,
+ 1142:         task_id: str,
+ 1143:         step_id: str,
+ 1144:         *,
+ 1145:         expected_revision: int,
+ 1146:         reviewer_rationale: str,
+ 1147:         acknowledge_possible_duplicate_side_effects: bool,
+ 1148:     ) -> TaskState:
+ 1149:         """Authorize one interrupted step for a deliberate manual retry."""
+ 1150:         if not isinstance(step_id, str) or not step_id:
+ 1151:             raise TaskStateError("step_id must be a non-empty string.")
+ 1152:         if (
+ 1153:             isinstance(expected_revision, bool)
+ 1154:             or not isinstance(expected_revision, int)
+ 1155:             or expected_revision < 0
+ 1156:         ):
+ 1157:             raise TaskStateError("expected_revision must be non-negative.")
+ 1158:         if not isinstance(reviewer_rationale, str) or not reviewer_rationale.strip():
+ 1159:             raise TaskStateError("A non-empty reviewer_rationale is required.")
+ 1160:         if acknowledge_possible_duplicate_side_effects is not True:
+ 1161:             raise TaskStateError(
+ 1162:                 "Possible duplicate side effects must be explicitly acknowledged."
+ 1163:             )
+ 1164: 
+ 1165:         path = self._path(task_id)
+ 1166:         with _lock_for(path):
+ 1167:             if not path.is_file():
+ 1168:                 raise TaskStateError("Cannot authorize a missing task.")
+ 1169:             current = self.load(task_id)
+ 1170: 
+ 1171:             if current.revision != expected_revision:
+ 1172:                 raise TaskStateError(
+ 1173:                     f"Stale state revision: expected {expected_revision}, "
+ 1174:                     f"current {current.revision}."
+ 1175:                 )
+ 1176:             if (
+ 1177:                 current.status != "blocked"
+ 1178:                 or current.execution_status != "interrupted_recovery_required"
+ 1179:             ):
+ 1180:                 raise TaskStateError("Task is not in interrupted recovery state.")
+ 1181: 
+ 1182:             current_steps = {
+ 1183:                 item["step_id"]: item for item in current.steps
+ 1184:             }
+ 1185:             if step_id not in current_steps:
+ 1186:                 raise TaskStateError(f"Unknown step_id: {step_id}")
+ 1187: 
+ 1188:             step = current_steps[step_id]
+ 1189:             if step["status"] != "failed":
+ 1190:                 raise TaskStateError(
+ 1191:                     "Only failed interrupted steps can be authorized."
+ 1192:                 )
+ 1193: 
+ 1194:             marker = (
+ 1195:                 "Interrupted by process shutdown; completion must be verified."
+ 1196:             )
+ 1197:             if marker not in (step.get("error") or ""):
+ 1198:                 raise TaskStateError(
+ 1199:                     "Step does not contain the interrupted-execution marker."
+ 1200:                 )
+ 1201: 
+ 1202:             completed_ids = {
+ 1203:                 item["step_id"]
+ 1204:                 for item in current.steps
+ 1205:                 if item["status"] == "completed"
+ 1206:             }
+ 1207:             missing = set(step["depends_on"]) - completed_ids
+ 1208:             if missing:
+ 1209:                 raise TaskStateError(
+ 1210:                     f"Step dependencies are incomplete: {sorted(missing)}"
+ 1211:                 )
+ 1212: 
+ 1213:             audit_payload = {
+ 1214:                 "step_id": step_id,
+ 1215:                 "source_revision": current.revision,
+ 1216:                 "reviewer_rationale": reviewer_rationale.strip(),
+ 1217:                 "acknowledge_possible_duplicate_side_effects": True,
+ 1218:             }
+ 1219:             audit_record = (
+ 1220:                 "manual_retry_authorization:v1:"
+ 1221:                 + json.dumps(
+ 1222:                     audit_payload,
+ 1223:                     ensure_ascii=False,
+ 1224:                     sort_keys=True,
+ 1225:                     separators=(",", ":"),
+ 1226:                 )
+ 1227:             )
+ 1228: 
+ 1229:             data = current.to_dict()
+ 1230:             for item in data["steps"]:
+ 1231:                 if item["step_id"] == step_id:
+ 1232:                     item["status"] = "ready"
+ 1233:                     break
+ 1234: 
+ 1235:             data["warnings"].append(audit_record)
+ 1236:             data["revision"] = current.revision + 1
+ 1237:             data["updated_at"] = _now()
+ 1238: 
+ 1239:             updated = TaskState.from_dict(data)
+ 1240:             self._write_atomic(path, updated)
+ 1241:             return updated
+ 1242: 
+ 1243: 
+ 1244:     def authorize_interrupted_task_resume(
+
+SYMBOL: authorize_interrupted_task_resume lines 1244-1333
+ 1241:             return updated
+ 1242: 
+ 1243: 
+ 1244:     def authorize_interrupted_task_resume(
+ 1245:         self,
+ 1246:         task_id: str,
+ 1247:         *,
+ 1248:         expected_revision: int,
+ 1249:         reviewer_rationale: str,
+ 1250:         acknowledge_possible_duplicate_side_effects: bool,
+ 1251:     ) -> TaskState:
+ 1252:         """Record explicit human approval before resuming interrupted execution."""
+ 1253:         if (
+ 1254:             isinstance(expected_revision, bool)
+ 1255:             or not isinstance(expected_revision, int)
+ 1256:             or expected_revision < 0
+ 1257:         ):
+ 1258:             raise TaskStateError("expected_revision must be non-negative.")
+ 1259: 
+ 1260:         if not isinstance(reviewer_rationale, str) or not reviewer_rationale.strip():
+ 1261:             raise TaskStateError("A non-empty reviewer_rationale is required.")
+ 1262: 
+ 1263:         if acknowledge_possible_duplicate_side_effects is not True:
+ 1264:             raise TaskStateError(
+ 1265:                 "Possible duplicate side effects must be explicitly acknowledged."
+ 1266:             )
+ 1267: 
+ 1268:         path = self._path(task_id)
+ 1269: 
+ 1270:         with _lock_for(path):
+ 1271:             if not path.is_file():
+ 1272:                 raise TaskStateError("Cannot authorize a missing task.")
+ 1273: 
+ 1274:             current = self.load(task_id)
+ 1275: 
+ 1276:             if current.revision != expected_revision:
+ 1277:                 raise TaskStateError(
+ 1278:                     f"Stale state revision: expected {expected_revision}, "
+ 1279:                     f"current {current.revision}."
+ 1280:                 )
+ 1281: 
+ 1282:             if (
+ 1283:                 current.status != "blocked"
+ 1284:                 or current.execution_status != "interrupted_recovery_required"
+ 1285:             ):
+ 1286:                 raise TaskStateError("Task is not in interrupted recovery state.")
+ 1287: 
+ 1288:             if "executing" not in TASK_TRANSITIONS.get(current.status, set()):
+ 1289:                 raise TaskStateError("Interrupted task cannot transition to executing.")
+ 1290: 
+ 1291:             unresolved = [
+ 1292:                 item["step_id"]
+ 1293:                 for item in current.steps
+ 1294:                 if item["status"] in {"failed", "running"}
+ 1295:             ]
+ 1296: 
+ 1297:             if unresolved:
+ 1298:                 raise TaskStateError(
+ 1299:                     "Unresolved failed or running steps require separate review: "
+ 1300:                     f"{unresolved}"
+ 1301:                 )
+ 1302: 
+ 1303:             audit_payload = {
+ 1304:                 "source_revision": current.revision,
+ 1305:                 "reviewer_rationale": reviewer_rationale.strip(),
+ 1306:                 "acknowledge_possible_duplicate_side_effects": True,
+ 1307:                 "authorized_step_ids": [
+ 1308:                     item["step_id"]
+ 1309:                     for item in current.steps
+ 1310:                     if item["status"] in {"ready", "pending"}
+ 1311:                 ],
+ 1312:             }
+ 1313: 
+ 1314:             audit_record = (
+ 1315:                 "manual_resume_authorization:v1:"
+ 1316:                 + json.dumps(
+ 1317:                     audit_payload,
+ 1318:                     ensure_ascii=False,
+ 1319:                     sort_keys=True,
+ 1320:                     separators=(",", ":"),
+ 1321:                 )
+ 1322:             )
+ 1323: 
+ 1324:             data = current.to_dict()
+ 1325:             data["status"] = "executing"
+ 1326:             data["execution_status"] = "manual_resume_authorized"
+ 1327:             data["warnings"].append(audit_record)
+ 1328:             data["revision"] = current.revision + 1
+ 1329:             data["updated_at"] = _now()
+ 1330: 
+ 1331:             updated = TaskState.from_dict(data)
+ 1332:             self._write_atomic(path, updated)
+ 1333:             return updated
+ 1334: 
+ 1335: 
+ 1336:     def transition_step(
+========================================================================================
+FILE: tests\test_execution_controller.py
+SHA256: e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+
+SYMBOL: _authorize_resume lines 508-514
+  505:     return instance, loops
+  506: 
+  507: 
+  508: def _authorize_resume(store, task_id, state):
+  509:     return store.authorize_interrupted_task_resume(
+  510:         task_id,
+  511:         expected_revision=state.revision,
+  512:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+  513:         acknowledge_possible_duplicate_side_effects=True,
+  514:     )
+  515: 
+  516: 
+  517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+
+========================================================================================
+AUTHORIZATION CALL SITES
+
+tests\test_execution_controller.py:508
+  503:         task_state_store=store,
+  504:     )
+  505:     return instance, loops
+  506: 
+  507: 
+  508: def _authorize_resume(store, task_id, state):
+  509:     return store.authorize_interrupted_task_resume(
+  510:         task_id,
+  511:         expected_revision=state.revision,
+  512:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+  513:         acknowledge_possible_duplicate_side_effects=True,
+  514:     )
+  515: 
+  516: 
+  517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  518:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  519:     state = _authorize_resume(store, task_id, state)
+  520: 
+
+tests\test_execution_controller.py:509
+  504:     )
+  505:     return instance, loops
+  506: 
+  507: 
+  508: def _authorize_resume(store, task_id, state):
+  509:     return store.authorize_interrupted_task_resume(
+  510:         task_id,
+  511:         expected_revision=state.revision,
+  512:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+  513:         acknowledge_possible_duplicate_side_effects=True,
+  514:     )
+  515: 
+  516: 
+  517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  518:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  519:     state = _authorize_resume(store, task_id, state)
+  520: 
+  521:     instance, loops = _resume_controller(store, FakeResult())
+
+tests\test_execution_controller.py:519
+  514:     )
+  515: 
+  516: 
+  517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  518:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  519:     state = _authorize_resume(store, task_id, state)
+  520: 
+  521:     instance, loops = _resume_controller(store, FakeResult())
+  522:     report = run(instance.resume(task_id))
+  523: 
+  524:     persisted = store.load(task_id)
+  525:     first = next(item for item in persisted.steps if item["step_id"] == "first")
+  526:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+  527: 
+  528:     assert report.status == "needs_review", report.errors
+  529:     assert report.execution_status == "execution_completed"
+  530:     assert persisted.status == "needs_review"
+  531:     assert first["status"] == "completed"
+
+tests\test_execution_controller.py:562
+  557:     assert persisted.execution_status == "interrupted_recovery_required"
+  558: 
+  559: 
+  560: def test_resume_failure_blocks_task_without_replanning(tmp_path):
+  561:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  562:     state = _authorize_resume(store, task_id, state)
+  563: 
+  564:     failed_result = FakeResult(
+  565:         status="incomplete",
+  566:         final_message="The resumed operation did not complete.",
+  567:         tool_calls=1,
+  568:         succeeded=0,
+  569:         failed=1,
+  570:     )
+  571:     instance, loops = _resume_controller(store, failed_result)
+  572: 
+  573:     report = run(instance.resume(task_id))
+  574:     persisted = store.load(task_id)
+
+tests\test_execution_controller.py:593
+  588:     assert len(loops) == 1
+  589:     assert instance.dynamic_planner.replan_calls == []
+  590: 
+  591: def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+  592:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  593:     state = _authorize_resume(store, task_id, state)
+  594: 
+  595:     entered = asyncio.Event()
+  596:     release = asyncio.Event()
+  597:     loops = []
+  598: 
+  599:     class BlockingResumeLoop:
+  600:         def __init__(self, options):
+  601:             self.options = options
+  602: 
+  603:         async def run(self, task, system_prompt):
+  604:             callback = self.options["event_callback"]
+  605:             marker = object()
+
+tests\test_execution_controller.py:680
+  675:     )
+  676: 
+  677: 
+  678: def test_resume_rejects_invalid_task_authorization_audit(tmp_path):
+  679:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  680:     state = _authorize_resume(store, task_id, state)
+  681: 
+  682:     def corrupt(warnings):
+  683:         result = list(warnings)
+  684:         for index, warning in enumerate(result):
+  685:             prefix = "manual_resume_authorization:v1:"
+  686:             if warning.startswith(prefix):
+  687:                 payload = json.loads(warning[len(prefix):])
+  688:                 payload["reviewer_rationale"] = ""
+  689:                 result[index] = prefix + json.dumps(payload)
+  690:                 return result
+  691:         raise AssertionError("Task-resume audit record not found.")
+  692: 
+
+tests\test_execution_controller.py:702
+  697:         run(controller.resume(task_id))
+  698: 
+  699: 
+  700: def test_resume_rejects_future_task_authorization_revision(tmp_path):
+  701:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  702:     state = _authorize_resume(store, task_id, state)
+  703: 
+  704:     def corrupt(warnings):
+  705:         result = list(warnings)
+  706:         for index, warning in enumerate(result):
+  707:             prefix = "manual_resume_authorization:v1:"
+  708:             if warning.startswith(prefix):
+  709:                 payload = json.loads(warning[len(prefix):])
+  710:                 payload["source_revision"] = state.revision + 100
+  711:                 result[index] = prefix + json.dumps(payload)
+  712:                 return result
+  713:         raise AssertionError("Task-resume audit record not found.")
+  714: 
+
+tests\test_execution_controller.py:724
+  719:         run(controller.resume(task_id))
+  720: 
+  721: 
+  722: def test_resume_rejects_unhashable_authorized_step_id(tmp_path):
+  723:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  724:     state = _authorize_resume(store, task_id, state)
+  725: 
+  726:     def corrupt(warnings):
+  727:         result = list(warnings)
+  728:         for index, warning in enumerate(result):
+  729:             prefix = "manual_resume_authorization:v1:"
+  730:             if warning.startswith(prefix):
+  731:                 payload = json.loads(warning[len(prefix):])
+  732:                 payload["authorized_step_ids"] = [{}]
+  733:                 result[index] = prefix + json.dumps(payload)
+  734:                 return result
+  735:         raise AssertionError("Task-resume audit record not found.")
+  736: 
+
+tests\test_execution_controller.py:746
+  741:         run(controller.resume(task_id))
+  742: 
+  743: 
+  744: def test_resume_rejects_invalid_interrupted_step_retry_audit(tmp_path):
+  745:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  746:     state = _authorize_resume(store, task_id, state)
+  747: 
+  748:     def corrupt(warnings):
+  749:         result = list(warnings)
+  750:         for index, warning in enumerate(result):
+  751:             prefix = "manual_retry_authorization:v1:"
+  752:             if warning.startswith(prefix):
+  753:                 payload = json.loads(warning[len(prefix):])
+  754:                 payload["reviewer_rationale"] = ""
+  755:                 result[index] = prefix + json.dumps(payload)
+  756:                 return result
+  757:         raise AssertionError("Step-retry audit record not found.")
+  758: 
+
+tests\test_execution_controller.py:782
+  777:     from rigby2d_agent.tool_execution_loop import ToolExecutionLoop
+  778: 
+  779:     task, plan, store, task_id, state = _make_interrupted_resume_task(
+  780:         tmp_path
+  781:     )
+  782:     _authorize_resume(store, task_id, state)
+  783: 
+  784:     original_record = store.record_step_progress
+  785: 
+  786:     def fail_succeeded_event(
+  787:         task_id_arg,
+  788:         step_id,
+  789:         event,
+  790:         *,
+  791:         expected_revision,
+  792:     ):
+  793:         if event == "succeeded":
+  794:             raise OSError("injected succeeded-event persistence failure")
+
+tests\test_execution_controller.py:913
+  908:     from rigby2d_agent.model_escalation_handoff import (
+  909:         ModelEscalationHandoffStore,
+  910:     )
+  911: 
+  912:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  913:     state = _authorize_resume(store, task_id, state)
+  914: 
+  915:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+  916:     request = ModelEscalationRequest(
+  917:         reason="Local model cannot resolve the remaining dependency.",
+  918:         unresolved_problem="The resumed step needs a cloud continuation.",
+  919:         attempted_approaches=("Inspected the local dependency graph.",),
+  920:         remaining_objective="Complete the second step.",
+  921:         context_summary="The first step is already complete; do not replay it.",
+  922:     )
+  923:     handoff_store.create(
+  924:         task_id=task_id,
+  925:         step_id="second",
+
+tests\test_execution_controller.py:1043
+ 1038:     from rigby2d_agent.model_escalation_handoff import (
+ 1039:         ModelEscalationHandoffStore,
+ 1040:     )
+ 1041: 
+ 1042:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1043:     state = _authorize_resume(store, task_id, state)
+ 1044: 
+ 1045:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+ 1046:     request = ModelEscalationRequest(
+ 1047:         reason="Local model cannot proceed.",
+ 1048:         unresolved_problem="Recovery ambiguity.",
+ 1049:         attempted_approaches=("Reviewed prior context.",),
+ 1050:         remaining_objective="Continue safely.",
+ 1051:         context_summary="No tools should be replayed automatically.",
+ 1052:     )
+ 1053:     for step_id in ("first", "second"):
+ 1054:         handoff_store.create(
+ 1055:             task_id=task_id,
+
+tests\test_execution_controller.py:1119
+ 1114: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+ 1115:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1116:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1117: 
+ 1118:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1119:     state = _authorize_resume(store, task_id, state)
+ 1120: 
+ 1121:     handoffs = ModelEscalationHandoffStore(
+ 1122:         tmp_path / "handoffs", lease_seconds=5
+ 1123:     )
+ 1124:     request = ModelEscalationRequest(
+ 1125:         reason="Local execution requires cloud continuation.",
+ 1126:         unresolved_problem="The resumed operation is still running.",
+ 1127:         attempted_approaches=("Local inspection was attempted.",),
+ 1128:         remaining_objective="Complete the second step.",
+ 1129:         context_summary="The first step is already complete.",
+ 1130:     )
+ 1131:     handoffs.create(
+
+tests\test_execution_controller.py:1178
+ 1173: ):
+ 1174:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1175:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1176: 
+ 1177:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1178:     state = _authorize_resume(store, task_id, state)
+ 1179: 
+ 1180:     handoffs = ModelEscalationHandoffStore(
+ 1181:         tmp_path / "handoffs", lease_seconds=5
+ 1182:     )
+ 1183:     request = ModelEscalationRequest(
+ 1184:         reason="Local execution requires cloud continuation.",
+ 1185:         unresolved_problem="Lease renewal must remain active.",
+ 1186:         attempted_approaches=("Local execution was attempted.",),
+ 1187:         remaining_objective="Complete the second step.",
+ 1188:         context_summary="The first step is already complete.",
+ 1189:     )
+ 1190:     handoffs.create(
