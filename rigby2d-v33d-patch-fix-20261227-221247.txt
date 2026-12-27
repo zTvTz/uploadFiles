@@ -1,0 +1,52 @@
+V3.3-D PATCH RUN
+PROJECT=D:\AIProjects\Rigby2D-Agent
+TIME=2026-12-27 22:12:47
+BASELINE src/rigby2d_agent/execution_controller.py 7437574d4471d8a851ef4a9810700cde9a67fdde0533f400cd2e55396da82aaa
+BASELINE src/rigby2d_agent/model_escalation_handoff.py cf6ff232dab93872e9556caded6c93d4e3f79b77410728af41c8ed35634b91e1
+BASELINE src/rigby2d_agent/model_escalation_session.py 030a0f0ff00f4655c67de19307ab676e8f07ea793286cd4f8ad4486206bde159
+BASELINE tests/test_execution_controller.py e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+BASELINE tests/test_model_escalation_handoff.py 0cbda22f109603447de4d2f1ac14ae2c13a4b4584cb1ebf10ebcbf0491de3444
+BASELINE src/rigby2d_agent/task_state.py 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v33d-recovery-reconciliation-20261227-221247
+COMPILEALL
+
+COMPILEALL_EXIT=0
+TARGETED TESTS
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................                 [100%]
+56 passed in 10.91s
+
+TARGETED_EXIT=0
+FULL TEST SUITE
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 42%]
+........................................................................ [ 56%]
+........................................................................ [ 71%]
+........................................................................ [ 85%]
+........................................................................ [100%]
+498 passed, 6 subtests passed in 15.59s
+
+FULL_EXIT=0
+TARGETED GIT DIFF CHECK
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+
+DIFF_CHECK_EXIT=0
+FINAL_SHA256 src/rigby2d_agent/execution_controller.py 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+FINAL_SHA256 src/rigby2d_agent/model_escalation_handoff.py cf6ff232dab93872e9556caded6c93d4e3f79b77410728af41c8ed35634b91e1
+FINAL_SHA256 src/rigby2d_agent/model_escalation_session.py 030a0f0ff00f4655c67de19307ab676e8f07ea793286cd4f8ad4486206bde159
+FINAL_SHA256 tests/test_execution_controller.py a061c8b037134bcc92e51b89af4dc96719ef30cb579f26b668f9879ed1105604
+FINAL_SHA256 tests/test_model_escalation_handoff.py 0cbda22f109603447de4d2f1ac14ae2c13a4b4584cb1ebf10ebcbf0491de3444
+FINAL_SHA256 src/rigby2d_agent/task_state.py 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+PATCH_RESULT=PASS
+AUTO_ROLLBACK=NO
+UNRELATED_FILES=UNCHANGED
+GIT_INDEX=NOT_TOUCHED
