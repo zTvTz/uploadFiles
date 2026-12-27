@@ -1,0 +1,612 @@
+V3.3-C3 IMPLEMENTATION
+Time: 2026-12-27T14:25:49
+Project: D:\AIProjects\Rigby2D-Agent
+PowerShell 5.1 launcher / Python patch runner
+
+BASELINE src/rigby2d_agent/execution_controller.py
+  expected: 301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+  actual:   301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+BASELINE tests/test_execution_controller.py
+  expected: d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+  actual:   d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-20261227-142548
+
+PATCH: applied
+  src\rigby2d_agent\execution_controller.py
+  SHA256=8b77bd991dc9920df08fd5959c3d7795c8c8d14550c411da5628fd9709c35ebe
+  tests\test_execution_controller.py
+  SHA256=4adb4d04fb240568dbd086a4735d5e2c8caed0e4b485ad418282ac06a74f4a4a
+
+COMPILEALL_EXIT=0
+
+
+TARGETED_EXIT=1
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................FF.FF                                            [100%]
+================================== FAILURES ===================================
+_ test_resume_claims_pending_handoff_and_injects_context_after_authorization __
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-129/test_resume_claims_pending_han0')
+
+    def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+        tmp_path,
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+        request = ModelEscalationRequest(
+            reason="Local model cannot resolve the remaining dependency.",
+            unresolved_problem="The resumed step needs a cloud continuation.",
+            attempted_approaches=("Inspected the local dependency graph.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete; do not replay it.",
+        )
+        handoff_store.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        class RestorableSession:
+            def __init__(self):
+                self.escalated = False
+                self.request = None
+    
+            def validate_escalation_restore(self):
+                return True
+    
+            def restore_escalation(
+                self, request, *, phase, task_id=None, request_id=None
+            ):
+                self.escalated = True
+                self.request = request
+                self.phase = phase
+                self.task_id = task_id
+                self.request_id = request_id
+                return True
+    
+        session = RestorableSession()
+        prompts = []
+    
+        class CapturingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                prompts.append(system_prompt)
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await callback("succeeded", marker)
+                return FakeResult()
+    
+        def factory(**options):
+            return CapturingLoop(options)
+    
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+            handoff_store=handoff_store,
+        )
+        instance._create_escalation_session = lambda: session
+    
+        report = run(instance.resume(task_id))
+    
+        claimed = handoff_store.load(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+        )
+    
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E         
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:983: AssertionError
+______ test_resume_authorization_failure_does_not_load_or_claim_handoff _______
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-129/test_resume_authorization_fail0')
+
+    def test_resume_authorization_failure_does_not_load_or_claim_handoff(tmp_path):
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+    
+        class SpyStore:
+            def __init__(self):
+                self.inner = ModelEscalationHandoffStore(tmp_path / "handoffs")
+                self.loads = 0
+                self.claims = 0
+    
+            def create(self, **kwargs):
+                return self.inner.create(**kwargs)
+    
+            def load_if_exists(self, **kwargs):
+                self.loads += 1
+                return self.inner.load_if_exists(**kwargs)
+    
+            def claim(self, **kwargs):
+                self.claims += 1
+                return self.inner.claim(**kwargs)
+    
+            def reclaim_expired(self, **kwargs):
+                return self.inner.reclaim_expired(**kwargs)
+    
+        spy = SpyStore()
+>       instance, _ = controller(
+            task_state_store=store,
+            handoff_store=spy,
+        )
+
+tests\test_execution_controller.py:1024: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_execution_controller.py:170: in controller
+    instance = ExecutionController(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000002B4BB1AF770>
+llm_client = <test_execution_controller.FakeLLM object at 0x000002B4BB1AF950>
+mcp_runtime = <test_execution_controller.FakeRuntime object at 0x000002B4BB1AFC80>
+tool_retriever = <test_execution_controller.FakeRetriever object at 0x000002B4BB1AC500>
+task_understanding = <test_execution_controller.FakeUnderstanding object at 0x000002B4BB1AEE10>
+dynamic_planner = <test_execution_controller.FakePlanner object at 0x000002B4BB1ACC20>
+task_verifier = None, max_steps = 32, max_replans = 2, top_k = 8
+max_rounds_per_step = 6, max_tool_calls_per_step = 12
+allow_project_edits = False, allow_destructive_actions = False
+temperature = 0.1, max_output_tokens = 1800
+execution_loop_factory = <function controller.<locals>.default_factory at 0x000002B4BB2691C0>
+task_state_store = <rigby2d_agent.task_state.TaskStateStore object at 0x000002B4BB1AF6E0>
+handoff_store = <test_execution_controller.test_resume_authorization_failure_does_not_load_or_claim_handoff.<locals>.SpyStore object at 0x000002B4BB0A5310>
+
+    def __init__(
+        self,
+        llm_client: Any,
+        mcp_runtime: Any,
+        tool_retriever: Any,
+        task_understanding: Any,
+        dynamic_planner: Any,
+        task_verifier: Any = None,
+        *,
+        max_steps: int = 32,
+        max_replans: int = 2,
+        top_k: int = 8,
+        max_rounds_per_step: int = 6,
+        max_tool_calls_per_step: int = 12,
+        allow_project_edits: bool = False,
+        allow_destructive_actions: bool = False,
+        temperature: float | None = 0.1,
+        max_output_tokens: int | None = 1800,
+        execution_loop_factory: Callable[..., Any] | None = None,
+        task_state_store: TaskStateStore | None = None,
+        handoff_store: Any = None,
+    ):
+        if not callable(getattr(llm_client, "complete", None)):
+            raise ExecutionControllerError("llm_client.complete is required.")
+        if not callable(getattr(mcp_runtime, "list_tools", None)):
+            raise ExecutionControllerError("mcp_runtime.list_tools is required.")
+        if not callable(getattr(mcp_runtime, "get_tool", None)):
+            raise ExecutionControllerError("mcp_runtime.get_tool is required.")
+        if not callable(getattr(mcp_runtime, "call_tool", None)):
+            raise ExecutionControllerError("mcp_runtime.call_tool is required.")
+        if not callable(getattr(tool_retriever, "retrieve", None)):
+            raise ExecutionControllerError("tool_retriever.retrieve is required.")
+        if not callable(getattr(dynamic_planner, "plan", None)):
+            raise ExecutionControllerError("dynamic_planner.plan is required.")
+        if not callable(getattr(dynamic_planner, "replan", None)):
+            raise ExecutionControllerError("dynamic_planner.replan is required.")
+        if task_understanding is not None and not callable(
+            getattr(task_understanding, "understand", None)
+        ):
+            raise ExecutionControllerError(
+                "task_understanding.understand is required."
+            )
+        for name, value in (
+            ("max_steps", max_steps),
+            ("max_replans", max_replans),
+            ("top_k", top_k),
+            ("max_rounds_per_step", max_rounds_per_step),
+            ("max_tool_calls_per_step", max_tool_calls_per_step),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ExecutionControllerError(f"{name} must be a positive integer.")
+        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+            raise ExecutionControllerError("max_replans must be an integer.")
+        if max_replans < 0:
+            raise ExecutionControllerError("max_replans cannot be negative.")
+        if not isinstance(allow_project_edits, bool):
+            raise ExecutionControllerError("allow_project_edits must be bool.")
+        if not isinstance(allow_destructive_actions, bool):
+            raise ExecutionControllerError("allow_destructive_actions must be bool.")
+    
+        self.llm_client = llm_client
+        self.mcp_runtime = mcp_runtime
+        self.tool_retriever = tool_retriever
+        self.task_understanding = task_understanding
+        self.dynamic_planner = dynamic_planner
+        self.task_verifier = task_verifier
+        self.max_steps = max_steps
+        self.max_replans = max_replans
+        self.top_k = top_k
+        self.max_rounds_per_step = max_rounds_per_step
+        self.max_tool_calls_per_step = max_tool_calls_per_step
+        self.allow_project_edits = allow_project_edits
+        self.allow_destructive_actions = allow_destructive_actions
+        self.temperature = temperature
+        self.max_output_tokens = max_output_tokens
+        self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+    
+        if task_state_store is not None:
+            for method_name in (
+                "create",
+                "load",
+                "transition_task",
+                "transition_step",
+                "record_step_progress",
+                "apply_replan",
+            ):
+                if not callable(getattr(task_state_store, method_name, None)):
+                    raise ExecutionControllerError(
+                        f"task_state_store.{method_name} is required."
+                    )
+    
+        self.task_state_store = task_state_store
+        if handoff_store is not None:
+            if task_state_store is None:
+                raise ExecutionControllerError(
+                    "handoff_store requires task_state_store."
+                )
+            if not callable(getattr(handoff_store, 'create', None)):
+                raise ExecutionControllerError(
+                    'handoff_store.create is required.'
+                )
+            for method_name in (
+                "load_if_exists",
+                "claim",
+                "reclaim_expired",
+                "renew_claim",
+                "complete",
+            ):
+                if not callable(getattr(handoff_store, method_name, None)):
+>                   raise ExecutionControllerError(
+                        f"handoff_store.{method_name} is required."
+                    )
+E                   rigby2d_agent.execution_controller.ExecutionControllerError: handoff_store.renew_claim is required.
+
+src\rigby2d_agent\execution_controller.py:198: ExecutionControllerError
+__________ test_resume_renews_long_running_handoff_and_completes_it ___________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-129/test_resume_renews_long_runnin0')
+
+    def test_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoff_store = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires cloud continuation.",
+            unresolved_problem="The resumed step is still running.",
+            attempted_approaches=("Local inspection was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoff_store.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        class BlockingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await asyncio.sleep(2.0)
+                await callback("succeeded", marker)
+                return FakeResult()
+    
+        def factory(**options):
+            return BlockingLoop(options)
+    
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+            handoff_store=handoff_store,
+        )
+>       report = run(instance.resume(task_id))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_execution_controller.py:1138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_execution_controller.py:184: in run
+    return asyncio.run(coro)
+           ^^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+src\rigby2d_agent\execution_controller.py:1114: in resume
+    return await self._resume_unlocked(
+src\rigby2d_agent\execution_controller.py:721: in _resume_unlocked
+    restored_handoff = self._restore_resume_handoff(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000002B4BB1BC980>
+task_id = 'resume-controller-test'
+plan = ExecutionPlan(schema_version='1.0', task_goal='Inspect the project.', rationale='Inspect the requested project.', step...tion result',), verification_criteria=('Tool evidence is present.',), risk_notes=())), replan_rationale='', revision=1)
+state = TaskState(schema_version='1.0', task_id='resume-controller-test', revision=13, status='executing', execution_status='m...,"source_revision":12}'), created_at='2026-12-27T06:25:57.590286+00:00', updated_at='2026-12-27T06:25:57.785699+00:00')
+state_steps = {'first': {'step_id': 'first', 'objective': 'Inspect first.', 'depends_on': [], 'status': 'completed', ...}, 'second': {'step_id': 'second', 'objective': 'Inspect second.', 'depends_on': ['first'], 'status': 'ready', ...}}
+escalation_session = None
+
+    def _restore_resume_handoff(
+        self,
+        *,
+        task_id,
+        plan,
+        state,
+        state_steps,
+        escalation_session,
+    ):
+        """Load and claim at most one active handoff after resume authorization."""
+        if self.handoff_store is None:
+            return None
+    
+        candidates = []
+        for step in plan.steps:
+            record = self.handoff_store.load_if_exists(
+                task_id=task_id,
+                step_id=step.step_id,
+                plan_revision=plan.revision,
+            )
+            if record is not None and record.status in {"pending", "claimed"}:
+                candidates.append((step, record))
+    
+        if not candidates:
+            return None
+    
+        if len(candidates) != 1:
+            raise ExecutionControllerError(
+                "Multiple active escalation handoffs exist for this task; recovery is blocked."
+            )
+    
+        step, record = candidates[0]
+        first_incomplete = next(
+            (
+                item for item in plan.steps
+                if state_steps[item.step_id]["status"] != "completed"
+            ),
+            None,
+        )
+        if first_incomplete is None or first_incomplete.step_id != step.step_id:
+            raise ExecutionControllerError(
+                "Active escalation handoff does not match the first incomplete plan step."
+            )
+    
+        source_revision = record.source_task_revision
+        if (
+            isinstance(source_revision, bool)
+            or not isinstance(source_revision, int)
+            or source_revision < 0
+            or source_revision > state.revision
+        ):
+            raise ExecutionControllerError(
+                "Handoff source TaskState revision is invalid or from the future."
+            )
+    
+        if escalation_session is None:
+>           raise ExecutionControllerError(
+                "An active handoff requires a real escalation session; no claim was taken."
+            )
+E           rigby2d_agent.execution_controller.ExecutionControllerError: An active handoff requires a real escalation session; no claim was taken.
+
+src\rigby2d_agent\execution_controller.py:377: ExecutionControllerError
+_____ test_resume_lease_renewal_failure_cancels_execution_and_keeps_claim _____
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-129/test_resume_lease_renewal_fail0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002B4BB0A7E60>
+
+    def test_resume_lease_renewal_failure_cancels_execution_and_keeps_claim(
+        tmp_path, monkeypatch
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+    
+        handoff_store = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires cloud continuation.",
+            unresolved_problem="Lease renewal must remain active.",
+            attempted_approaches=("Local execution was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoff_store.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+    
+        cancelled = []
+    
+        def fail_renewal(**kwargs):
+            raise OSError("injected lease renewal failure")
+    
+        monkeypatch.setattr(
+            handoff_store, "renew_claim", fail_renewal
+        )
+    
+        class BlockingLoop:
+            def __init__(self, options):
+                self.options = options
+    
+            async def run(self, task, system_prompt):
+                callback = self.options["event_callback"]
+                await callback("started", object())
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.append(True)
+    
+        def factory(**options):
+            return BlockingLoop(options)
+    
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+            handoff_store=handoff_store,
+        )
+>       report = run(instance.resume(task_id))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_execution_controller.py:1213: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_execution_controller.py:184: in run
+    return asyncio.run(coro)
+           ^^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+src\rigby2d_agent\execution_controller.py:1114: in resume
+    return await self._resume_unlocked(
+src\rigby2d_agent\execution_controller.py:721: in _resume_unlocked
+    restored_handoff = self._restore_resume_handoff(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <rigby2d_agent.execution_controller.ExecutionController object at 0x000002B4BB196FC0>
+task_id = 'resume-controller-test'
+plan = ExecutionPlan(schema_version='1.0', task_goal='Inspect the project.', rationale='Inspect the requested project.', step...tion result',), verification_criteria=('Tool evidence is present.',), risk_notes=())), replan_rationale='', revision=1)
+state = TaskState(schema_version='1.0', task_id='resume-controller-test', revision=13, status='executing', execution_status='m...,"source_revision":12}'), created_at='2026-12-27T06:25:57.931769+00:00', updated_at='2026-12-27T06:25:58.130284+00:00')
+state_steps = {'first': {'step_id': 'first', 'objective': 'Inspect first.', 'depends_on': [], 'status': 'completed', ...}, 'second': {'step_id': 'second', 'objective': 'Inspect second.', 'depends_on': ['first'], 'status': 'ready', ...}}
+escalation_session = None
+
+    def _restore_resume_handoff(
+        self,
+        *,
+        task_id,
+        plan,
+        state,
+        state_steps,
+        escalation_session,
+    ):
+        """Load and claim at most one active handoff after resume authorization."""
+        if self.handoff_store is None:
+            return None
+    
+        candidates = []
+        for step in plan.steps:
+            record = self.handoff_store.load_if_exists(
+                task_id=task_id,
+                step_id=step.step_id,
+                plan_revision=plan.revision,
+            )
+            if record is not None and record.status in {"pending", "claimed"}:
+                candidates.append((step, record))
+    
+        if not candidates:
+            return None
+    
+        if len(candidates) != 1:
+            raise ExecutionControllerError(
+                "Multiple active escalation handoffs exist for this task; recovery is blocked."
+            )
+    
+        step, record = candidates[0]
+        first_incomplete = next(
+            (
+                item for item in plan.steps
+                if state_steps[item.step_id]["status"] != "completed"
+            ),
+            None,
+        )
+        if first_incomplete is None or first_incomplete.step_id != step.step_id:
+            raise ExecutionControllerError(
+                "Active escalation handoff does not match the first incomplete plan step."
+            )
+    
+        source_revision = record.source_task_revision
+        if (
+            isinstance(source_revision, bool)
+            or not isinstance(source_revision, int)
+            or source_revision < 0
+            or source_revision > state.revision
+        ):
+            raise ExecutionControllerError(
+                "Handoff source TaskState revision is invalid or from the future."
+            )
+    
+        if escalation_session is None:
+>           raise ExecutionControllerError(
+                "An active handoff requires a real escalation session; no claim was taken."
+            )
+E           rigby2d_agent.execution_controller.ExecutionControllerError: An active handoff requires a real escalation session; no claim was taken.
+
+src\rigby2d_agent\execution_controller.py:377: ExecutionControllerError
+=========================== short test summary info ===========================
+FAILED tests/test_execution_controller.py::test_resume_claims_pending_handoff_and_injects_context_after_authorization
+FAILED tests/test_execution_controller.py::test_resume_authorization_failure_does_not_load_or_claim_handoff
+FAILED tests/test_execution_controller.py::test_resume_renews_long_running_handoff_and_completes_it
+FAILED tests/test_execution_controller.py::test_resume_lease_renewal_failure_cancels_execution_and_keeps_claim
+4 failed, 25 passed in 6.63s
+
+
+ERROR: RuntimeError: Targeted execution-controller tests failed
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v33c3-implementation-20261227-142548.py", line 433, in main
+    raise RuntimeError("Targeted execution-controller tests failed")
+RuntimeError: Targeted execution-controller tests failed
+
+ROLLBACK RESTORED: D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py
+ROLLBACK RESTORED: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+POST-ROLLBACK src/rigby2d_agent/execution_controller.py: 301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+POST-ROLLBACK tests/test_execution_controller.py: d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+AUTO_ROLLBACK=PASS
+PATCH_RESULT=FAIL
