@@ -1,0 +1,54 @@
+V3.3-C3 CORRECTED IMPLEMENTATION
+Time: 2026-12-27T14:47:48
+Project: D:\AIProjects\Rigby2D-Agent
+BASELINE src/rigby2d_agent/execution_controller.py
+  expected=301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+  actual=301a473d58e71912d22781a5780b1a6cd86353ae85bbf02f0395cf84a7e8eee9
+BASELINE tests/test_execution_controller.py
+  expected=d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+  actual=d0b10f73308d1fd23f963d0bf67a17276648aa95cd09f94b1df2cc2b047b42f5
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-144747
+LEGACY_C2_EXPECTATION_UPDATED=True
+ASYNCIO_IMPORT_ADDED=True
+PATCH_APPLIED
+src\rigby2d_agent\execution_controller.py SHA256=7437574d4471d8a851ef4a9810700cde9a67fdde0533f400cd2e55396da82aaa
+tests\test_execution_controller.py SHA256=e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+COMPILEALL_EXIT=0
+
+TARGETED_EXIT=0
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.............................                                            [100%]
+29 passed in 9.15s
+
+FULL_SUITE_EXIT=0
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 42%]
+........................................................................ [ 56%]
+........................................................................ [ 71%]
+........................................................................ [ 85%]
+......................................................................   [100%]
+496 passed, 6 subtests passed in 15.15s
+
+GIT_DIFF_CHECK_EXIT=0
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+FINAL_HASHES
+src/rigby2d_agent/execution_controller.py: 7437574d4471d8a851ef4a9810700cde9a67fdde0533f400cd2e55396da82aaa
+tests/test_execution_controller.py: e09e4cd110d683f7c65bd8b11dd12fe10e5ffa3db5a5bbdfd6b1eb191a9c3f7a
+PATCH_RESULT=PASS
+AUTO_ROLLBACK=NO
