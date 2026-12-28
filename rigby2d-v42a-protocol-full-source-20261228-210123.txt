@@ -1,0 +1,178 @@
+SOURCE=D:\AIProjects\Rigby2D-MCP\src\mcp\protocol.js
+SHA256=370141FFCFDDEBC9D318C103ECEA4D5E1E5E839A16857A3E9DBE76563FF160BF
+TOTAL_LINES=172
+SOURCE_BEGIN
+1: // SPDX-License-Identifier: MIT OR Apache-2.0
+2: // Minimal Model Context Protocol server core: JSON-RPC 2.0 messages, protocol version
+3: // negotiation, tool listing and tool calls. Transport-independent; `serveStdio` connects it to
+4: // newline-delimited JSON on stdin/stdout. No dependencies.
+5: 
+6: /** Protocol revisions this server implements, newest first. */
+7: export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+8: 
+9: export const ErrorCode = Object.freeze({
+10:   PARSE_ERROR: -32700,
+11:   INVALID_REQUEST: -32600,
+12:   METHOD_NOT_FOUND: -32601,
+13:   INVALID_PARAMS: -32602,
+14:   INTERNAL_ERROR: -32603,
+15: });
+16: 
+17: /** An error a tool reports to the model (returned as a tool result with `isError`). */
+18: export class ToolError extends Error {}
+19: 
+20: const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+21: 
+22: const TYPE_CHECKS = {
+23:   string: (v) => typeof v === 'string',
+24:   number: (v) => typeof v === 'number' && Number.isFinite(v),
+25:   integer: (v) => Number.isInteger(v),
+26:   boolean: (v) => typeof v === 'boolean',
+27:   object: isObject,
+28:   array: Array.isArray,
+29: };
+30: 
+31: /**
+32:  * Checks `args` against a tool's input schema (the subset tools here use: object with typed,
+33:  * optionally enumerated properties, `required` and `additionalProperties: false`). Returns a list
+34:  * of problems, empty when valid.
+35:  */
+36: export function checkArguments(schema, args) {
+37:   if (!isObject(args)) return ['arguments must be an object'];
+38:   const problems = [];
+39:   const props = schema.properties ?? {};
+40:   for (const name of schema.required ?? []) if (args[name] === undefined) problems.push(`'${name}' is required`);
+41:   for (const [name, value] of Object.entries(args)) {
+42:     const prop = Object.hasOwn(props, name) ? props[name] : undefined;
+43:     if (!prop) {
+44:       if (schema.additionalProperties === false) problems.push(`unknown argument '${name}'`);
+45:       continue;
+46:     }
+47:     if (prop.type && !TYPE_CHECKS[prop.type]?.(value)) problems.push(`'${name}' must be of type ${prop.type}`);
+48:     else if (prop.enum && !prop.enum.includes(value)) problems.push(`'${name}' must be one of ${prop.enum.join(', ')}`);
+49:     else if (prop.minimum !== undefined && value < prop.minimum) problems.push(`'${name}' must be at least ${prop.minimum}`);
+50:     else if (prop.maximum !== undefined && value > prop.maximum) problems.push(`'${name}' must be at most ${prop.maximum}`);
+51:   }
+52:   return problems;
+53: }
+54: 
+55: /**
+56:  * Creates a server. `tools` are { name, title, description, inputSchema, annotations, handler },
+57:  * where `handler(args)` returns a JSON-serializable object (sent as structured content and as
+58:  * text) or throws `ToolError`. Returns { handle(message) -> Promise<response | null> }.
+59:  */
+60: export function createServer({ name, title, version, instructions, tools, log = () => {} }) {
+61:   const byName = new Map(tools.map((t) => [t.name, t]));
+62:   let negotiated = null;
+63: 
+64:   const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+65:   const fail = (id, code, message, data) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
+66: 
+67:   async function callTool(params) {
+68:     const tool = byName.get(params?.name);
+69:     if (!tool) return { error: [ErrorCode.INVALID_PARAMS, `unknown tool '${params?.name}'`] };
+70:     const args = params.arguments ?? {};
+71:     const problems = checkArguments(tool.inputSchema, args);
+72:     // Invalid arguments are reported to the model as a tool error so it can correct the call.
+73:     if (problems.length) return { result: toolError(`Invalid arguments: ${problems.join('; ')}.`) };
+74:     try {
+75:       const value = await tool.handler(args);
+76:       return { result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], structuredContent: value, isError: false } };
+77:     } catch (e) {
+78:       if (e instanceof ToolError) return { result: toolError(e.message) };
+79:       log(`tool ${tool.name} failed: ${e?.stack ?? e}`);
+80:       return { result: toolError(`Internal error: ${e?.message ?? e}`) };
+81:     }
+82:   }
+83: 
+84:   async function handle(message) {
+85:     if (!isObject(message) || message.jsonrpc !== '2.0') return fail(message?.id ?? null, ErrorCode.INVALID_REQUEST, 'invalid JSON-RPC 2.0 message');
+86:     const { id, method, params } = message;
+87:     const isNotification = id === undefined;
+88:     if (typeof method !== 'string') {
+89:       // A response from the client (this server sends no requests) or a malformed message.
+90:       return isNotification || 'result' in message || 'error' in message ? null : fail(id, ErrorCode.INVALID_REQUEST, 'missing method');
+91:     }
+92:     if (isNotification) return null; // notifications/initialized, notifications/cancelled, ...
+93: 
+94:     switch (method) {
+95:       case 'initialize': {
+96:         const requested = params?.protocolVersion;
+97:         negotiated = PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0];
+98:         return ok(id, {
+99:           protocolVersion: negotiated,
+100:           capabilities: { tools: { listChanged: false } },
+101:           serverInfo: { name, title, version },
+102:           ...(instructions ? { instructions } : {}),
+103:         });
+104:       }
+105:       case 'ping':
+106:         return ok(id, {});
+107:       case 'tools/list':
+108:         return ok(id, {
+109:           tools: tools.map(({ name: n, title: t, description, inputSchema, annotations }) => ({ name: n, title: t, description, inputSchema, ...(annotations ? { annotations } : {}) })),
+110:         });
+111:       case 'tools/call': {
+112:         if (!isObject(params) || typeof params.name !== 'string') return fail(id, ErrorCode.INVALID_PARAMS, "tools/call needs a tool 'name'");
+113:         const out = await callTool(params);
+114:         return out.error ? fail(id, ...out.error) : ok(id, out.result);
+115:       }
+116:       default:
+117:         return fail(id, ErrorCode.METHOD_NOT_FOUND, `method '${method}' is not supported`);
+118:     }
+119:   }
+120: 
+121:   return {
+122:     handle,
+123:     get protocolVersion() {
+124:       return negotiated;
+125:     },
+126:   };
+127: }
+128: 
+129: function toolError(text) {
+130:   return { content: [{ type: 'text', text }], isError: true };
+131: }
+132: 
+133: /**
+134:  * Serves `server` over newline-delimited JSON-RPC: one message per line on `input`, responses on
+135:  * `output`. Requests are answered in arrival order. Resolves when `input` ends.
+136:  */
+137: export function serveStdio(server, input, output, log = () => {}) {
+138:   const write = (msg) => output.write(`${JSON.stringify(msg)}\n`);
+139:   let buffer = '';
+140:   let queue = Promise.resolve();
+141:   const dispatch = (line) => {
+142:     let message;
+143:     try {
+144:       message = JSON.parse(line);
+145:     } catch {
+146:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.PARSE_ERROR, message: 'parse error' } });
+147:       return;
+148:     }
+149:     if (Array.isArray(message)) {
+150:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.INVALID_REQUEST, message: 'batches are not supported' } });
+151:       return;
+152:     }
+153:     queue = queue
+154:       .then(() => server.handle(message))
+155:       .then((response) => response && write(response))
+156:       .catch((e) => {
+157:         log(`request failed: ${e?.stack ?? e}`);
+158:         if (message?.id !== undefined) write({ jsonrpc: '2.0', id: message.id, error: { code: ErrorCode.INTERNAL_ERROR, message: 'internal error' } });
+159:       });
+160:   };
+161:   input.setEncoding?.('utf8');
+162:   input.on('data', (chunk) => {
+163:     buffer += chunk;
+164:     let nl;
+165:     while ((nl = buffer.indexOf('\n')) >= 0) {
+166:       const line = buffer.slice(0, nl).trim();
+167:       buffer = buffer.slice(nl + 1);
+168:       if (line) dispatch(line);
+169:     }
+170:   });
+171:   return new Promise((resolve) => input.on('end', () => queue.then(resolve)));
+172: }
+SOURCE_END
+SOURCE_MODIFIED=NO
