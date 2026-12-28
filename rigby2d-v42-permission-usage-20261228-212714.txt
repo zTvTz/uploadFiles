@@ -1,0 +1,78 @@
+﻿V4.2 PERMISSION USAGE INSPECTION
+SCOPE=READ_ONLY
+
+===== ROOT: D:\AIProjects\Rigby2D-Agent\src =====
+src\rigby2d_agent\execution_controller.py:104: allow_project_edits: bool = False,
+src\rigby2d_agent\execution_controller.py:105: allow_destructive_actions: bool = False,
+src\rigby2d_agent\execution_controller.py:145: if not isinstance(allow_project_edits, bool):
+src\rigby2d_agent\execution_controller.py:146: raise ExecutionControllerError("allow_project_edits must be bool.")
+src\rigby2d_agent\execution_controller.py:147: if not isinstance(allow_destructive_actions, bool):
+src\rigby2d_agent\execution_controller.py:148: raise ExecutionControllerError("allow_destructive_actions must be bool.")
+src\rigby2d_agent\execution_controller.py:161: self.allow_project_edits = allow_project_edits
+src\rigby2d_agent\execution_controller.py:162: self.allow_destructive_actions = allow_destructive_actions
+src\rigby2d_agent\execution_controller.py:262: "allow_project_edits": self.allow_project_edits,
+src\rigby2d_agent\execution_controller.py:263: "allow_destructive_actions": self.allow_destructive_actions,
+src\rigby2d_agent\task_verifier.py:71: annotations.get("readOnlyHint") is True
+src\rigby2d_agent\task_verifier.py:72: and annotations.get("destructiveHint") is False
+src\rigby2d_agent\task_verifier.py:265: "工具没有明确的 readOnlyHint=True 标记。",
+src\rigby2d_agent\tool_execution_loop.py:64: allow_project_edits: bool = False,
+src\rigby2d_agent\tool_execution_loop.py:65: allow_destructive_actions: bool = False,
+src\rigby2d_agent\tool_execution_loop.py:80: if not isinstance(allow_project_edits, bool):
+src\rigby2d_agent\tool_execution_loop.py:81: raise TypeError("allow_project_edits must be a bool.")
+src\rigby2d_agent\tool_execution_loop.py:83: if not isinstance(allow_destructive_actions, bool):
+src\rigby2d_agent\tool_execution_loop.py:84: raise TypeError("allow_destructive_actions must be a bool.")
+src\rigby2d_agent\tool_execution_loop.py:106: self.allow_project_edits = allow_project_edits
+src\rigby2d_agent\tool_execution_loop.py:107: self.allow_destructive_actions = allow_destructive_actions
+src\rigby2d_agent\tool_execution_loop.py:134: def _permission_allowed(
+src\rigby2d_agent\tool_execution_loop.py:137: allow_project_edits: bool,
+src\rigby2d_agent\tool_execution_loop.py:138: allow_destructive_actions: bool,
+src\rigby2d_agent\tool_execution_loop.py:145: read_only = annotations.get("readOnlyHint")
+src\rigby2d_agent\tool_execution_loop.py:146: destructive = annotations.get("destructiveHint")
+src\rigby2d_agent\tool_execution_loop.py:152: return allow_project_edits and allow_destructive_actions
+src\rigby2d_agent\tool_execution_loop.py:153: return allow_project_edits
+src\rigby2d_agent\tool_execution_loop.py:450: if not self._permission_allowed(
+src\rigby2d_agent\tool_execution_loop.py:452: allow_project_edits=self.allow_project_edits,
+src\rigby2d_agent\tool_execution_loop.py:453: allow_destructive_actions=self.allow_destructive_actions,
+
+===== ROOT: D:\AIProjects\Rigby2D-Agent\tests =====
+tests\test_execution_controller.py:66: "readOnlyHint": True,
+tests\test_execution_controller.py:67: "destructiveHint": False,
+tests\test_execution_controller.py:77: "readOnlyHint": True, "destructiveHint": False
+tests\test_execution_controller.py:95: "readOnlyHint": True,
+tests\test_execution_controller.py:96: "destructiveHint": False,
+tests\test_execution_controller.py:196: assert loops[0].options["allow_project_edits"] is False
+tests\test_execution_controller.py:197: assert loops[0].options["allow_destructive_actions"] is False
+tests\test_local_tool_calling_integration.py:12: "readOnlyHint": True,
+tests\test_local_tool_calling_integration.py:13: "destructiveHint": False,
+tests\test_mcp_annotations.py:12: "readOnlyHint": True,
+tests\test_mcp_annotations.py:13: "destructiveHint": False,
+tests\test_mcp_annotations.py:20: assert listed[0]["annotations"]["readOnlyHint"] is True
+tests\test_mcp_annotations.py:21: assert listed[0]["annotations"]["destructiveHint"] is False
+tests\test_mcp_annotations.py:31: "annotations": {"readOnlyHint": True},
+tests\test_mcp_annotations.py:37: assert tool["annotations"]["readOnlyHint"] is True
+tests\test_model_escalation_integration.py:35: "readOnlyHint": True,
+tests\test_model_escalation_integration.py:36: "destructiveHint": False,
+tests\test_model_escalation_integration.py:128: "readOnlyHint": True,
+tests\test_model_escalation_integration.py:129: "destructiveHint": False,
+tests\test_model_tier_integration.py:31: "readOnlyHint": True,
+tests\test_model_tier_integration.py:32: "destructiveHint": False,
+tests\test_task_verifier.py:16: "readOnlyHint": True,
+tests\test_task_verifier.py:17: "destructiveHint": False,
+tests\test_task_verifier.py:128: "inspect_project": {"readOnlyHint": False},
+tests\test_task_verifier.py:150: "readOnlyHint": True,
+tests\test_task_verifier.py:151: "destructiveHint": True,
+tests\test_tool_execution_escalation.py:8: READ_ONLY = {"readOnlyHint": True, "destructiveHint": False}
+tests\test_tool_execution_loop.py:15: "readOnlyHint": True,
+tests\test_tool_execution_loop.py:16: "destructiveHint": False,
+tests\test_tool_execution_loop.py:299: annotations = {"readOnlyHint": False, "destructiveHint": False}
+tests\test_tool_execution_loop.py:312: annotations = {"readOnlyHint": False, "destructiveHint": False}
+tests\test_tool_execution_loop.py:315: loop = ToolExecutionLoop(llm, mcp, retrieval(annotations), allow_project_edits=True)
+tests\test_tool_execution_loop.py:323: annotations = {"readOnlyHint": False, "destructiveHint": True}
+tests\test_tool_execution_loop.py:326: loop = ToolExecutionLoop(llm, mcp, retrieval(annotations), allow_project_edits=True)
+tests\test_tool_execution_loop.py:334: annotations = {"readOnlyHint": False, "destructiveHint": True}
+tests\test_tool_execution_loop.py:339: allow_project_edits=True, allow_destructive_actions=True,
+tests\test_v41_runtime_contract.py:39: "annotations": {"readOnlyHint": True, "destructiveHint": False},
+tests\test_v41_runtime_contract.py:96: fetched["annotations"]["readOnlyHint"] = False
+tests\test_v41_runtime_contract.py:100: assert actual["annotations"]["readOnlyHint"] is True
+
+INSPECTION_RESULT=COMPLETE
