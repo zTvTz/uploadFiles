@@ -1,0 +1,1296 @@
+RIGBY2D V4.0 MCP CONTRACT SOURCE EXTRACTION
+Generated: 2026-12-28T14:52:35.686673+08:00
+Read-only inspection. No project source files modified.
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\mcp_runtime.py
+====================================================================================================
+--- lines 14-44 ---
+   14: MCP_SERVER = Path(r"D:\AIProjects\Rigby2D-MCP\src\mcp\server.js")
+   15: WORKSPACE = Path(r"D:\AIProjects\RigbyProjects")
+   16: 
+   17: 
+   18: class MCPRuntimeError(Exception):
+   19:     pass
+   20: 
+   21: 
+   22: class MCPRuntime:
+   23: 
+   24:     def __init__(self):
+   25:         self.session = None
+   26:         self.tools = {}
+   27:         self._stack = None
+   28: 
+   29:     async def connect(self):
+   30:         if self.session is not None:
+   31:             return self
+   32: 
+   33:         node = shutil.which("node")
+   34: 
+   35:         if not node:
+   36:             raise MCPRuntimeError("找不到 Node.js，请检查 PATH")
+   37: 
+   38:         if not MCP_SERVER.is_file():
+   39:             raise FileNotFoundError(
+   40:                 f"MCP Server 不存在：{MCP_SERVER}"
+   41:             )
+   42: 
+   43:         if not WORKSPACE.is_dir():
+   44:             raise FileNotFoundError(
+--- lines 56-214 ---
+   56: 
+   57:         self._stack = AsyncExitStack()
+   58: 
+   59:         try:
+   60:             read, write = await self._stack.enter_async_context(
+   61:                 stdio_client(params)
+   62:             )
+   63: 
+   64:             self.session = await self._stack.enter_async_context(
+   65:                 ClientSession(read, write)
+   66:             )
+   67: 
+   68:             init = await self.session.initialize()
+   69: 
+   70:             print(
+   71:                 f"[MCP] 协议初始化成功：{init.protocol_version}"
+   72:             )
+   73: 
+   74:             await self.refresh_tools()
+   75: 
+   76:             return self
+   77: 
+   78:         except Exception:
+   79:             await self.close()
+   80:             raise
+   81: 
+   82:     async def close(self):
+   83:         if self._stack is not None:
+   84:             await self._stack.aclose()
+   85: 
+   86:         self._stack = None
+   87:         self.session = None
+   88:         self.tools.clear()
+   89: 
+   90:     async def __aenter__(self):
+   91:         return await self.connect()
+   92: 
+   93:     async def __aexit__(self, exc_type, exc_value, tb):
+   94:         await self.close()
+   95: 
+   96:     @staticmethod
+   97:     def _to_dict(value):
+   98:         if hasattr(value, "model_dump"):
+   99:             return value.model_dump(
+  100:                 by_alias=True,
+  101:                 exclude_none=True,
+  102:             )
+  103: 
+  104:         if isinstance(value, dict):
+  105:             return value
+  106: 
+  107:         return {"value": str(value)}
+  108: 
+  109:     async def refresh_tools(self):
+  110:         if self.session is None:
+  111:             raise MCPRuntimeError("MCP 尚未连接")
+  112: 
+  113:         response = await self.session.list_tools()
+  114: 
+  115:         self.tools = {}
+  116: 
+  117:         for tool in response.tools:
+  118:             data = self._to_dict(tool)
+  119: 
+  120:             name = data.get("name")
+  121: 
+  122:             if not name:
+  123:                 raise MCPRuntimeError(
+  124:                     "发现没有名称的 MCP 工具"
+  125:                 )
+  126: 
+  127:             self.tools[name] = data
+  128: 
+  129:         print(
+  130:             f"[MCP] 工具缓存完成：{len(self.tools)} 个"
+  131:         )
+  132: 
+  133:         return self.tools
+  134: 
+  135:     def list_tools(self):
+  136:         return [
+  137:             dict(tool)
+  138:             for tool in self.tools.values()
+  139:         ]
+  140: 
+  141:     def get_tool(self, name):
+  142:         tool = self.tools.get(name)
+  143: 
+  144:         if tool is None:
+  145:             raise MCPRuntimeError(
+  146:                 f"不存在 MCP 工具：{name}"
+  147:             )
+  148: 
+  149:         return dict(tool)
+  150: 
+  151:     async def call_tool(self, name, arguments=None):
+  152:         if self.session is None:
+  153:             raise MCPRuntimeError("MCP 尚未连接")
+  154: 
+  155:         if name not in self.tools:
+  156:             raise MCPRuntimeError(
+  157:                 f"不存在 MCP 工具：{name}"
+  158:             )
+  159: 
+  160:         if arguments is None:
+  161:             arguments = {}
+  162: 
+  163:         if not isinstance(arguments, dict):
+  164:             raise TypeError(
+  165:                 "工具参数必须是 JSON 对象（Python dict）"
+  166:             )
+  167: 
+  168:         # 确保参数可以序列化为 JSON
+  169:         try:
+  170:             json.dumps(arguments, ensure_ascii=False)
+  171:         except (TypeError, ValueError) as exc:
+  172:             raise TypeError(
+  173:                 f"工具参数不是有效 JSON：{exc}"
+  174:             ) from exc
+  175: 
+  176:         print(f"[MCP] 正在调用：{name}")
+  177: 
+  178:         result = await self.session.call_tool(
+  179:             name=name,
+  180:             arguments=arguments,
+  181:         )
+  182: 
+  183:         data = self._to_dict(result)
+  184: 
+  185:         output = {
+  186:             "tool": name,
+  187:             "isError": bool(data.get("isError", False)),
+  188:             "content": data.get("content", []),
+  189:         }
+  190: 
+  191:         structured = data.get("structuredContent")
+  192: 
+  193:         if structured is not None:
+  194:             output["structuredContent"] = structured
+  195: 
+  196:         if output["isError"]:
+  197:             raise MCPRuntimeError(
+  198:                 "MCP 工具执行失败："
+  199:                 + json.dumps(
+  200:                     output,
+  201:                     ensure_ascii=False,
+  202:                     default=str,
+  203:                 )
+  204:             )
+  205: 
+  206:         return output
+  207: 
+  208: 
+  209: async def main():
+  210:     parser = argparse.ArgumentParser(
+  211:         description="Rigby2D MCP Runtime"
+  212:     )
+  213: 
+  214:     parser.add_argument(
+--- lines 225-292 ---
+  225:     args = parser.parse_args()
+  226: 
+  227:     async with MCPRuntime() as runtime:
+  228: 
+  229:         if args.call:
+  230:             arguments = json.loads(args.arguments)
+  231: 
+  232:             if not isinstance(arguments, dict):
+  233:                 raise ValueError(
+  234:                     "--arguments 必须是 JSON 对象"
+  235:                 )
+  236: 
+  237:             result = await runtime.call_tool(
+  238:                 args.call,
+  239:                 arguments,
+  240:             )
+  241: 
+  242:             print(
+  243:                 json.dumps(
+  244:                     result,
+  245:                     ensure_ascii=False,
+  246:                     indent=2,
+  247:                     default=str,
+  248:                 )
+  249:             )
+  250: 
+  251:         else:
+  252:             tools = runtime.list_tools()
+  253: 
+  254:             print("\n========== MCP 工具列表 ==========")
+  255: 
+  256:             for index, tool in enumerate(tools, 1):
+  257:                 print(
+  258:                     f"{index:02d}. {tool['name']}"
+  259:                 )
+  260: 
+  261:             print(
+  262:                 f"\n工具总数：{len(tools)}"
+  263:             )
+  264: 
+  265:             if "inspect_project" in runtime.tools:
+  266:                 print(
+  267:                     "\n========== inspect_project Schema =========="
+  268:                 )
+  269: 
+  270:                 print(
+  271:                     json.dumps(
+  272:                         runtime.get_tool(
+  273:                             "inspect_project"
+  274:                         )["inputSchema"],
+  275:                         ensure_ascii=False,
+  276:                         indent=2,
+  277:                     )
+  278:                 )
+  279: 
+  280:             print("\nMCPRuntime 测试通过。")
+  281: 
+  282: 
+  283: if __name__ == "__main__":
+  284:     try:
+  285:         asyncio.run(main())
+  286: 
+  287:     except Exception as exc:
+  288:         print(
+  289:             "\nMCPRuntime 执行失败：",
+  290:             file=sys.stderr,
+  291:         )
+  292: 
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_retriever.py
+====================================================================================================
+--- lines 1-22 ---
+    1: import re
+    2: 
+    3: 
+    4: class ToolRetriever:
+    5: 
+    6:     PROFILES = {
+    7:         "autorig": {
+    8:             "priority": 100,
+    9:             "keywords": [
+   10:                 "自动绑骨", "自动绑定骨骼", "骨骼绑定",
+   11:                 "角色绑骨", "自动骨骼", "绑定骨骼",
+   12:                 "autorig", "auto rig", "auto-rig",
+   13:                 "rigging", "automatically rig",
+   14:                 "automatically bind", "rig its skeleton",
+   15:                 "rig the skeleton", "character rig",
+   16:                 "bone binding", "skeleton binding",
+   17:                 "bind bones", "rig a character",
+   18:             ],
+   19:             "primary": ["detect_parts", "autorig"],
+   20:             "support": [
+   21:                 "inspect_project", "describe_rig",
+   22:                 "validate_project",
+--- lines 194-351 ---
+  194:             if token not in self.STOPWORDS and len(token) > 1
+  195:         }
+  196: 
+  197:         for chinese, aliases in self.ALIASES.items():
+  198:             if chinese in task:
+  199:                 terms.update(aliases)
+  200: 
+  201:         return terms
+  202: 
+  203:     def _matched_profiles(self, task):
+  204:         matches = []
+  205: 
+  206:         for name, profile in self.PROFILES.items():
+  207:             if any(
+  208:                 self._keyword_matches(task, keyword)
+  209:                 for keyword in profile["keywords"]
+  210:             ):
+  211:                 matches.append(name)
+  212: 
+  213:         return sorted(
+  214:             matches,
+  215:             key=lambda name: (
+  216:                 -self.PROFILES[name]["priority"],
+  217:                 name,
+  218:             ),
+  219:         )
+  220: 
+  221:     @staticmethod
+  222:     def _tool_text(tool):
+  223:         return " ".join([
+  224:             str(tool.get("name", "")),
+  225:             str(tool.get("description", "")),
+  226:         ]).lower()
+  227: 
+  228:     @staticmethod
+  229:     def _term_matches(term, text):
+  230:         if re.search(r"[\u4e00-\u9fff]", term):
+  231:             return term in text
+  232: 
+  233:         pattern = (
+  234:             r"(?<![a-z0-9_])"
+  235:             + re.escape(term.lower())
+  236:             + r"(?![a-z0-9_])"
+  237:         )
+  238: 
+  239:         return re.search(pattern, text) is not None
+  240: 
+  241:     def retrieve(self, task, tools, top_k=None):
+  242:         if not isinstance(task, str) or not task.strip():
+  243:             raise ValueError("任务描述不能为空")
+  244: 
+  245:         if not isinstance(tools, (list, tuple)):
+  246:             raise TypeError("tools 必须是工具列表")
+  247: 
+  248:         if top_k is None:
+  249:             top_k = self.default_top_k
+  250: 
+  251:         if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+  252:             raise ValueError("top_k 必须是正整数")
+  253: 
+  254:         profiles = self._matched_profiles(task)
+  255:         terms = self._expand_query(task)
+  256: 
+  257:         profile_scores = {}
+  258:         tool_profiles = {}
+  259: 
+  260:         for profile_name in profiles:
+  261:             profile = self.PROFILES[profile_name]
+  262: 
+  263:             for name in profile["primary"]:
+  264:                 profile_scores[name] = max(
+  265:                     profile_scores.get(name, 0),
+  266:                     100 + profile["priority"] // 20,
+  267:                 )
+  268:                 tool_profiles.setdefault(name, set()).add(profile_name)
+  269: 
+  270:             for name in profile["support"]:
+  271:                 profile_scores[name] = max(
+  272:                     profile_scores.get(name, 0),
+  273:                     45 + profile["priority"] // 20,
+  274:                 )
+  275:                 tool_profiles.setdefault(name, set()).add(profile_name)
+  276: 
+  277:         results = []
+  278:         seen_names = set()
+  279: 
+  280:         for tool in tools:
+  281:             if not isinstance(tool, dict):
+  282:                 continue
+  283: 
+  284:             name = tool.get("name", "")
+  285: 
+  286:             if not isinstance(name, str) or not name:
+  287:                 continue
+  288: 
+  289:             if name in seen_names:
+  290:                 continue
+  291: 
+  292:             seen_names.add(name)
+  293: 
+  294:             description = tool.get("description", "")
+  295: 
+  296:             if not isinstance(description, str):
+  297:                 description = str(description)
+  298: 
+  299:             name_lower = name.lower()
+  300:             description_lower = description.lower()
+  301: 
+  302:             score = profile_scores.get(name, 0)
+  303:             matched_terms = []
+  304: 
+  305:             for term in terms:
+  306:                 if self._term_matches(term, name_lower):
+  307:                     score += 12
+  308:                     matched_terms.append(term)
+  309:                 elif self._term_matches(term, description_lower):
+  310:                     score += 3
+  311:                     matched_terms.append(term)
+  312: 
+  313:             if score < self.min_score:
+  314:                 continue
+  315: 
+  316:             related_profiles = sorted(
+  317:                 tool_profiles.get(name, set()),
+  318:                 key=lambda item: (
+  319:                     -self.PROFILES[item]["priority"],
+  320:                     item,
+  321:                 ),
+  322:             )
+  323: 
+  324:             results.append({
+  325:                 "name": name,
+  326:                 "description": description,
+  327:                 "inputSchema": tool.get("inputSchema", {}),
+  328:                 "annotations": tool.get("annotations"),
+  329:                 "score": score,
+  330:                 "matchedTerms": sorted(set(matched_terms)),
+  331:                 "profiles": related_profiles,
+  332:                 "source": "profile" if related_profiles else "text",
+  333:             })
+  334: 
+  335:         results.sort(
+  336:             key=lambda item: (-item["score"], item["name"])
+  337:         )
+  338: 
+  339:         selected = results[:top_k]
+  340: 
+  341:         return {
+  342:             "task": task,
+  343:             "matchedProfiles": profiles,
+  344:             "totalAvailable": len(tools),
+  345:             "totalMatched": len(results),
+  346:             "selectedCount": len(selected),
+  347:             "selected": selected,
+  348:         }
+  349: 
+  350:     def retrieve_from_runtime(self, task, runtime, top_k=None):
+  351:         return self.retrieve(task, runtime.list_tools(), top_k)
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_validator.py
+====================================================================================================
+--- lines 1-37 ---
+    1: """Validate model tool calls against the current retrieval allowlist."""
+    2: 
+    3: import json
+    4: from collections.abc import Mapping
+    5: from typing import Any
+    6: 
+    7: from jsonschema import Draft202012Validator, SchemaError, ValidationError
+    8: 
+    9: 
+   10: class ToolValidationError(Exception):
+   11:     """Raised when a model-generated tool call is not authorized or valid."""
+   12: 
+   13: 
+   14: class ToolValidator:
+   15:     """Validate tool names and arguments against retrieved MCP tool schemas."""
+   16: 
+   17:     def __init__(self, retrieval: Mapping[str, Any]):
+   18:         if not isinstance(retrieval, Mapping):
+   19:             raise TypeError("retrieval must be a mapping.")
+   20: 
+   21:         selected = retrieval.get("selected")
+   22: 
+   23:         if not isinstance(selected, list) or not selected:
+   24:             raise ToolValidationError(
+   25:                 "retrieval.selected must be a non-empty list."
+   26:             )
+   27: 
+   28:         self._tools = {}
+   29: 
+   30:         for item in selected:
+   31:             if not isinstance(item, Mapping):
+   32:                 raise ToolValidationError(
+   33:                     "Every selected tool definition must be a mapping."
+   34:                 )
+   35: 
+   36:             name = item.get("name")
+   37: 
+--- lines 47-152 ---
+   47:                     f"Duplicate tool in allowlist: {name}"
+   48:                 )
+   49: 
+   50:             schema = item.get("inputSchema")
+   51: 
+   52:             if not isinstance(schema, Mapping):
+   53:                 raise ToolValidationError(
+   54:                     f"Tool '{name}' has no valid inputSchema mapping."
+   55:                 )
+   56: 
+   57:             schema = dict(schema)
+   58: 
+   59:             schema_type = schema.get("type")
+   60: 
+   61:             if schema_type != "object":
+   62:                 raise ToolValidationError(
+   63:                     f"Tool '{name}' inputSchema root type must be 'object'."
+   64:                 )
+   65: 
+   66:             try:
+   67:                 Draft202012Validator.check_schema(schema)
+   68:             except SchemaError as exc:
+   69:                 raise ToolValidationError(
+   70:                     f"Tool '{name}' has an invalid JSON Schema: {exc.message}"
+   71:                 ) from exc
+   72: 
+   73:             self._tools[name] = {
+   74:                 "name": name,
+   75:                 "description": item.get("description", ""),
+   76:                 "schema": schema,
+   77:                 "validator": Draft202012Validator(schema),
+   78:             }
+   79: 
+   80:         if not self._tools:
+   81:             raise ToolValidationError("The tool allowlist is empty.")
+   82: 
+   83:     @property
+   84:     def allowed_tool_names(self) -> tuple[str, ...]:
+   85:         """Return the names authorized for this task."""
+   86:         return tuple(self._tools)
+   87: 
+   88:     def validate(self, tool_name: str, arguments: Mapping[str, Any]) -> bool:
+   89:         """Validate authorization, JSON compatibility, and the full schema."""
+   90: 
+   91:         if not isinstance(tool_name, str) or not tool_name.strip():
+   92:             raise ToolValidationError("Tool name must be a non-empty string.")
+   93: 
+   94:         tool_name = tool_name.strip()
+   95: 
+   96:         tool = self._tools.get(tool_name)
+   97: 
+   98:         if tool is None:
+   99:             raise ToolValidationError(
+  100:                 f"Tool '{tool_name}' is not in the current task allowlist."
+  101:             )
+  102: 
+  103:         if not isinstance(arguments, Mapping):
+  104:             raise ToolValidationError(
+  105:                 f"Arguments for '{tool_name}' must be a JSON object."
+  106:             )
+  107: 
+  108:         arguments = dict(arguments)
+  109: 
+  110:         try:
+  111:             json.dumps(
+  112:                 arguments,
+  113:                 ensure_ascii=False,
+  114:                 allow_nan=False,
+  115:             )
+  116:         except (TypeError, ValueError) as exc:
+  117:             raise ToolValidationError(
+  118:                 f"Arguments for '{tool_name}' are not JSON-compatible: {exc}"
+  119:             ) from exc
+  120: 
+  121:         errors = sorted(
+  122:             tool["validator"].iter_errors(arguments),
+  123:             key=lambda error: (
+  124:                 tuple(str(part) for part in error.absolute_path),
+  125:                 error.message,
+  126:             ),
+  127:         )
+  128: 
+  129:         if errors:
+  130:             error = errors[0]
+  131:             location = "$"
+  132: 
+  133:             for part in error.absolute_path:
+  134:                 if isinstance(part, int):
+  135:                     location += f"[{part}]"
+  136:                 else:
+  137:                     location += f"[{part!r}]"
+  138: 
+  139:             raise ToolValidationError(
+  140:                 f"Invalid arguments for '{tool_name}' at {location}: "
+  141:                 f"{error.message}"
+  142:             )
+  143: 
+  144:         return True
+  145: 
+  146:     def validate_call(self, tool_call: Any) -> bool:
+  147:         """Validate a normalized ToolCall without depending on its class."""
+  148: 
+  149:         name = getattr(tool_call, "name", None)
+  150:         arguments = getattr(tool_call, "arguments", None)
+  151: 
+  152:         return self.validate(name, arguments)
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py
+====================================================================================================
+--- lines 16-47 ---
+   16: from rigby2d_agent.tool_validator import (
+   17:     ToolValidationError,
+   18:     ToolValidator,
+   19: )
+   20: from .model_escalation import (MODEL_ESCALATION_TOOL_NAME, ModelEscalationRequest, model_escalation_tool_spec)
+   21: from .model_escalation_session import ModelEscalationSession
+   22: 
+   23: 
+   24: class ToolExecutionError(Exception):
+   25:     """Raised when the execution loop receives an invalid response."""
+   26: 
+   27: 
+   28: class ToolPermissionError(ToolExecutionError):
+   29:     """Raised when a tool is blocked by the execution permission policy."""
+   30: 
+   31: 
+   32: @dataclass(frozen=True, slots=True)
+   33: class ToolExecutionResult:
+   34:     """Final state of one execution-loop run."""
+   35: 
+   36:     status: str
+   37:     final_message: str | None
+   38:     messages: tuple[LLMMessage, ...]
+   39:     rounds: int
+   40:     tool_calls: int
+   41:     tool_calls_succeeded: int
+   42:     tool_calls_failed: int
+   43:     finish_reason: str | None = None
+   44: 
+   45:     @property
+   46:     def acceptance_required(self) -> bool:
+   47:         """Task-level verification is performed by a separate component."""
+--- lines 62-96 ---
+   62:         temperature: float | None = None,
+   63:         max_output_tokens: int | None = None,
+   64:         allow_project_edits: bool = False,
+   65:         allow_destructive_actions: bool = False,
+   66:         event_callback: Callable[..., Any] | None = None,
+   67:         escalation_session: ModelEscalationSession | None = None,
+   68:         task_id: str | None = None,
+   69:         escalation_before_accept: Callable[[ModelEscalationRequest, str], None] | None = None,
+   70:     ):
+   71:         if not callable(getattr(llm_client, "complete", None)):
+   72:             raise TypeError("llm_client must implement complete().")
+   73: 
+   74:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   75:             raise TypeError("mcp_runtime must implement call_tool().")
+   76: 
+   77:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   78:             raise TypeError("mcp_runtime must implement get_tool().")
+   79: 
+   80:         if not isinstance(allow_project_edits, bool):
+   81:             raise TypeError("allow_project_edits must be a bool.")
+   82: 
+   83:         if not isinstance(allow_destructive_actions, bool):
+   84:             raise TypeError("allow_destructive_actions must be a bool.")
+   85: 
+   86:         if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+   87:             raise TypeError("max_rounds must be an integer.")
+   88: 
+   89:         if isinstance(max_tool_calls, bool) or not isinstance(max_tool_calls, int):
+   90:             raise TypeError("max_tool_calls must be an integer.")
+   91: 
+   92:         if max_rounds <= 0:
+   93:             raise ValueError("max_rounds must be positive.")
+   94: 
+   95:         if max_tool_calls <= 0:
+   96:             raise ValueError("max_tool_calls must be positive.")
+--- lines 113-161 ---
+  113:         if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
+  114:             raise ValueError('task_id must be a non-empty string or None.')
+  115:         if escalation_before_accept is not None and not callable(escalation_before_accept):
+  116:             raise TypeError("escalation_before_accept must be callable or None.")
+  117:         self.escalation_session = escalation_session
+  118:         self.task_id = task_id
+  119:         self.escalation_before_accept = escalation_before_accept
+  120: 
+  121:         self.tools = tuple(
+  122:             ToolSpec(
+  123:                 name=item["name"],
+  124:                 description=item.get("description", ""),
+  125:                 input_schema=item["inputSchema"],
+  126:             )
+  127:             for item in retrieval["selected"]
+  128:         )
+  129: 
+  130:     @staticmethod
+  131:     def _permission_allowed(
+  132:         tool: Mapping[str, Any],
+  133:         *,
+  134:         allow_project_edits: bool,
+  135:         allow_destructive_actions: bool,
+  136:     ) -> bool:
+  137:         "Fail closed unless runtime annotations prove permission."
+  138:         annotations = tool.get("annotations")
+  139:         if not isinstance(annotations, Mapping):
+  140:             return False
+  141: 
+  142:         read_only = annotations.get("readOnlyHint")
+  143:         destructive = annotations.get("destructiveHint")
+  144:         if not isinstance(read_only, bool) or not isinstance(destructive, bool):
+  145:             return False
+  146:         if read_only:
+  147:             return destructive is False
+  148:         if destructive:
+  149:             return allow_project_edits and allow_destructive_actions
+  150:         return allow_project_edits
+  151: 
+  152:     @staticmethod
+  153:     def _fingerprint(tool_name: str, arguments: Any) -> str:
+  154:         """Build a stable key for detecting repeated failed calls."""
+  155:         try:
+  156:             encoded = json.dumps(
+  157:                 arguments,
+  158:                 ensure_ascii=False,
+  159:                 sort_keys=True,
+  160:                 separators=(",", ":"),
+  161:                 allow_nan=False,
+--- lines 411-498 ---
+  411:                                 "repeated_failure",
+  412:                                 "The same tool and arguments have already "
+  413:                                 "failed. Repeating this call is blocked. "
+  414:                                 "Change the arguments or choose another "
+  415:                                 "recovery strategy.",
+  416:                                 repeated=True,
+  417:                             ),
+  418:                         )
+  419:                     )
+  420:                     continue
+  421: 
+  422:                 try:
+  423:                     self.validator.validate_call(tool_call)
+  424: 
+  425:                     # Use the authoritative current runtime definition.
+  426:                     try:
+  427:                         runtime_tool = self.mcp_runtime.get_tool(tool_call.name)
+  428:                     except Exception as exc:
+  429:                         raise ToolPermissionError(
+  430:                             f"Unable to verify permissions for {tool_call.name!r}: "
+  431:                             f"{type(exc).__name__}: {exc}"
+  432:                         ) from exc
+  433: 
+  434:                     if not isinstance(runtime_tool, Mapping):
+  435:                         raise ToolPermissionError("Runtime tool definition is not a mapping.")
+  436:                     if runtime_tool.get("name") != tool_call.name:
+  437:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+  438:                     if not self._permission_allowed(
+  439:                         runtime_tool,
+  440:                         allow_project_edits=self.allow_project_edits,
+  441:                         allow_destructive_actions=self.allow_destructive_actions,
+  442:                     ):
+  443:                         raise ToolPermissionError(
+  444:                             f"Permission denied for tool {tool_call.name!r}: "
+  445:                             "missing or insufficient MCP annotations/permissions."
+  446:                         )
+  447: 
+  448:                     result = await self.mcp_runtime.call_tool(
+  449:                         tool_call.name,
+  450:                         dict(tool_call.arguments),
+  451:                     )
+  452: 
+  453:                     if not isinstance(result, Mapping):
+  454:                         raise ToolExecutionError(
+  455:                             "MCP call_tool() must return a mapping."
+  456:                         )
+  457: 
+  458:                     if result.get("isError"):
+  459:                         raise MCPRuntimeError(
+  460:                             self._serialize(result)
+  461:                         )
+  462: 
+  463:                     payload = {
+  464:                         "ok": True,
+  465:                         "result": result,
+  466:                     }
+  467: 
+  468:                     messages.append(
+  469:                         self._tool_message(tool_call, payload)
+  470:                     )
+  471:                     succeeded += 1
+  472: 
+  473:                 except ToolPermissionError as exc:
+  474:                     failed_fingerprints.add(fingerprint)
+  475:                     failed += 1
+  476:                     await self._emit_event("failed", tool_call)
+  477:                     messages.append(
+  478:                         self._tool_message(
+  479:                             tool_call,
+  480:                             self._error_payload("permission_denied", str(exc)),
+  481:                         )
+  482:                     )
+  483: 
+  484:                 except ToolValidationError as exc:
+  485:                     failed_fingerprints.add(fingerprint)
+  486:                     failed += 1
+  487:                     await self._emit_event("failed", tool_call)
+  488: 
+  489:                     messages.append(
+  490:                         self._tool_message(
+  491:                             tool_call,
+  492:                             self._error_payload(
+  493:                                 "validation_error",
+  494:                                 str(exc),
+  495:                             ),
+  496:                         )
+  497:                     )
+  498: 
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\src\mcp\protocol.js
+====================================================================================================
+--- lines 1-172 ---
+    1: // SPDX-License-Identifier: MIT OR Apache-2.0
+    2: // Minimal Model Context Protocol server core: JSON-RPC 2.0 messages, protocol version
+    3: // negotiation, tool listing and tool calls. Transport-independent; `serveStdio` connects it to
+    4: // newline-delimited JSON on stdin/stdout. No dependencies.
+    5: 
+    6: /** Protocol revisions this server implements, newest first. */
+    7: export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+    8: 
+    9: export const ErrorCode = Object.freeze({
+   10:   PARSE_ERROR: -32700,
+   11:   INVALID_REQUEST: -32600,
+   12:   METHOD_NOT_FOUND: -32601,
+   13:   INVALID_PARAMS: -32602,
+   14:   INTERNAL_ERROR: -32603,
+   15: });
+   16: 
+   17: /** An error a tool reports to the model (returned as a tool result with `isError`). */
+   18: export class ToolError extends Error {}
+   19: 
+   20: const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+   21: 
+   22: const TYPE_CHECKS = {
+   23:   string: (v) => typeof v === 'string',
+   24:   number: (v) => typeof v === 'number' && Number.isFinite(v),
+   25:   integer: (v) => Number.isInteger(v),
+   26:   boolean: (v) => typeof v === 'boolean',
+   27:   object: isObject,
+   28:   array: Array.isArray,
+   29: };
+   30: 
+   31: /**
+   32:  * Checks `args` against a tool's input schema (the subset tools here use: object with typed,
+   33:  * optionally enumerated properties, `required` and `additionalProperties: false`). Returns a list
+   34:  * of problems, empty when valid.
+   35:  */
+   36: export function checkArguments(schema, args) {
+   37:   if (!isObject(args)) return ['arguments must be an object'];
+   38:   const problems = [];
+   39:   const props = schema.properties ?? {};
+   40:   for (const name of schema.required ?? []) if (args[name] === undefined) problems.push(`'${name}' is required`);
+   41:   for (const [name, value] of Object.entries(args)) {
+   42:     const prop = Object.hasOwn(props, name) ? props[name] : undefined;
+   43:     if (!prop) {
+   44:       if (schema.additionalProperties === false) problems.push(`unknown argument '${name}'`);
+   45:       continue;
+   46:     }
+   47:     if (prop.type && !TYPE_CHECKS[prop.type]?.(value)) problems.push(`'${name}' must be of type ${prop.type}`);
+   48:     else if (prop.enum && !prop.enum.includes(value)) problems.push(`'${name}' must be one of ${prop.enum.join(', ')}`);
+   49:     else if (prop.minimum !== undefined && value < prop.minimum) problems.push(`'${name}' must be at least ${prop.minimum}`);
+   50:     else if (prop.maximum !== undefined && value > prop.maximum) problems.push(`'${name}' must be at most ${prop.maximum}`);
+   51:   }
+   52:   return problems;
+   53: }
+   54: 
+   55: /**
+   56:  * Creates a server. `tools` are { name, title, description, inputSchema, annotations, handler },
+   57:  * where `handler(args)` returns a JSON-serializable object (sent as structured content and as
+   58:  * text) or throws `ToolError`. Returns { handle(message) -> Promise<response | null> }.
+   59:  */
+   60: export function createServer({ name, title, version, instructions, tools, log = () => {} }) {
+   61:   const byName = new Map(tools.map((t) => [t.name, t]));
+   62:   let negotiated = null;
+   63: 
+   64:   const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+   65:   const fail = (id, code, message, data) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
+   66: 
+   67:   async function callTool(params) {
+   68:     const tool = byName.get(params?.name);
+   69:     if (!tool) return { error: [ErrorCode.INVALID_PARAMS, `unknown tool '${params?.name}'`] };
+   70:     const args = params.arguments ?? {};
+   71:     const problems = checkArguments(tool.inputSchema, args);
+   72:     // Invalid arguments are reported to the model as a tool error so it can correct the call.
+   73:     if (problems.length) return { result: toolError(`Invalid arguments: ${problems.join('; ')}.`) };
+   74:     try {
+   75:       const value = await tool.handler(args);
+   76:       return { result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], structuredContent: value, isError: false } };
+   77:     } catch (e) {
+   78:       if (e instanceof ToolError) return { result: toolError(e.message) };
+   79:       log(`tool ${tool.name} failed: ${e?.stack ?? e}`);
+   80:       return { result: toolError(`Internal error: ${e?.message ?? e}`) };
+   81:     }
+   82:   }
+   83: 
+   84:   async function handle(message) {
+   85:     if (!isObject(message) || message.jsonrpc !== '2.0') return fail(message?.id ?? null, ErrorCode.INVALID_REQUEST, 'invalid JSON-RPC 2.0 message');
+   86:     const { id, method, params } = message;
+   87:     const isNotification = id === undefined;
+   88:     if (typeof method !== 'string') {
+   89:       // A response from the client (this server sends no requests) or a malformed message.
+   90:       return isNotification || 'result' in message || 'error' in message ? null : fail(id, ErrorCode.INVALID_REQUEST, 'missing method');
+   91:     }
+   92:     if (isNotification) return null; // notifications/initialized, notifications/cancelled, ...
+   93: 
+   94:     switch (method) {
+   95:       case 'initialize': {
+   96:         const requested = params?.protocolVersion;
+   97:         negotiated = PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0];
+   98:         return ok(id, {
+   99:           protocolVersion: negotiated,
+  100:           capabilities: { tools: { listChanged: false } },
+  101:           serverInfo: { name, title, version },
+  102:           ...(instructions ? { instructions } : {}),
+  103:         });
+  104:       }
+  105:       case 'ping':
+  106:         return ok(id, {});
+  107:       case 'tools/list':
+  108:         return ok(id, {
+  109:           tools: tools.map(({ name: n, title: t, description, inputSchema, annotations }) => ({ name: n, title: t, description, inputSchema, ...(annotations ? { annotations } : {}) })),
+  110:         });
+  111:       case 'tools/call': {
+  112:         if (!isObject(params) || typeof params.name !== 'string') return fail(id, ErrorCode.INVALID_PARAMS, "tools/call needs a tool 'name'");
+  113:         const out = await callTool(params);
+  114:         return out.error ? fail(id, ...out.error) : ok(id, out.result);
+  115:       }
+  116:       default:
+  117:         return fail(id, ErrorCode.METHOD_NOT_FOUND, `method '${method}' is not supported`);
+  118:     }
+  119:   }
+  120: 
+  121:   return {
+  122:     handle,
+  123:     get protocolVersion() {
+  124:       return negotiated;
+  125:     },
+  126:   };
+  127: }
+  128: 
+  129: function toolError(text) {
+  130:   return { content: [{ type: 'text', text }], isError: true };
+  131: }
+  132: 
+  133: /**
+  134:  * Serves `server` over newline-delimited JSON-RPC: one message per line on `input`, responses on
+  135:  * `output`. Requests are answered in arrival order. Resolves when `input` ends.
+  136:  */
+  137: export function serveStdio(server, input, output, log = () => {}) {
+  138:   const write = (msg) => output.write(`${JSON.stringify(msg)}\n`);
+  139:   let buffer = '';
+  140:   let queue = Promise.resolve();
+  141:   const dispatch = (line) => {
+  142:     let message;
+  143:     try {
+  144:       message = JSON.parse(line);
+  145:     } catch {
+  146:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.PARSE_ERROR, message: 'parse error' } });
+  147:       return;
+  148:     }
+  149:     if (Array.isArray(message)) {
+  150:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.INVALID_REQUEST, message: 'batches are not supported' } });
+  151:       return;
+  152:     }
+  153:     queue = queue
+  154:       .then(() => server.handle(message))
+  155:       .then((response) => response && write(response))
+  156:       .catch((e) => {
+  157:         log(`request failed: ${e?.stack ?? e}`);
+  158:         if (message?.id !== undefined) write({ jsonrpc: '2.0', id: message.id, error: { code: ErrorCode.INTERNAL_ERROR, message: 'internal error' } });
+  159:       });
+  160:   };
+  161:   input.setEncoding?.('utf8');
+  162:   input.on('data', (chunk) => {
+  163:     buffer += chunk;
+  164:     let nl;
+  165:     while ((nl = buffer.indexOf('\n')) >= 0) {
+  166:       const line = buffer.slice(0, nl).trim();
+  167:       buffer = buffer.slice(nl + 1);
+  168:       if (line) dispatch(line);
+  169:     }
+  170:   });
+  171:   return new Promise((resolve) => input.on('end', () => queue.then(resolve)));
+  172: }
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\src\mcp\registry.js
+====================================================================================================
+--- lines 1-13 ---
+    1: // SPDX-License-Identifier: MIT OR Apache-2.0
+    2: // Shared by stdio, --help, the desktop extension and the tool reference.
+    3: import { authoringReadTools } from './authoring.js';
+    4: import { createEditTools } from './edits.js';
+    5: import { createFilmTools } from './film.js';
+    6: import { createRiggingTools } from './rigging.js';
+    7: import { createScriptTools } from './scripting.js';
+    8: import { createSceneTools } from './scene.js';
+    9: import { createTools } from './tools.js';
+   10: 
+   11: export function projectTools(workspace) {
+   12:   return [...createTools(workspace), ...createEditTools(workspace), ...createFilmTools(workspace), ...createRiggingTools(workspace), ...createSceneTools(workspace), ...createScriptTools(workspace), ...authoringReadTools(workspace)];
+   13: }
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\src\mcp\server.js
+====================================================================================================
+--- lines 1-59 ---
+    1: #!/usr/bin/env node
+    2: // SPDX-License-Identifier: MIT OR Apache-2.0
+    3: // Rigby2D MCP server: lets AI assistants inspect, validate, sample, edit and convert Rigby2D projects
+    4: // over the Model Context Protocol (stdio transport). Usage:
+    5: //   node src/mcp/server.js [--root <dir>]...
+    6: // Each --root is a folder the tools may read and write (default: the current folder).
+    7: 
+    8: import fs from 'node:fs';
+    9: 
+   10: import { createServer, serveStdio } from './protocol.js';
+   11: import { Workspace } from './tools.js';
+   12: import { projectTools } from './registry.js';
+   13: 
+   14: const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+   15: const log = (text) => process.stderr.write(`rigby2d-mcp: ${text}\n`);
+   16: 
+   17: const HELP = `Rigby2D MCP server ${version}
+   18: 
+   19: Usage: rigby2d-mcp [--root <dir> | <dir>]...
+   20: 
+   21: Serves the Model Context Protocol over stdin/stdout for AI assistants.
+   22:   --root <dir>   Folder the tools may access (repeatable; default: current folder).
+   23:   <dir>          The same, without --root.
+   24:   --help         Show this help.
+   25:   --version      Show the version.
+   26: 
+   27: Tools (use tools/list for parameters)`;
+   28: 
+   29: function parseArgs(argv) {
+   30:   const roots = [];
+   31:   for (let i = 0; i < argv.length; i++) {
+   32:     const arg = argv[i];
+   33:     if (arg === '--help' || arg === '-h') return { help: true };
+   34:     if (arg === '--version' || arg === '-v') return { version: true };
+   35:     if (arg === '--root') {
+   36:       if (!argv[i + 1]) throw new Error('--root needs a folder');
+   37:       roots.push(argv[++i]);
+   38:     } else if (arg.startsWith('--root=')) roots.push(arg.slice('--root='.length));
+   39:     // A plain folder is a root too (MCP bundles pass each folder the user picked as one argument).
+   40:     else if (!arg.startsWith('-')) roots.push(arg);
+   41:     else throw new Error(`unknown argument '${arg}' (see --help)`);
+   42:   }
+   43:   return { roots };
+   44: }
+   45: 
+   46: async function main() {
+   47:   let args;
+   48:   try {
+   49:     args = parseArgs(process.argv.slice(2));
+   50:   } catch (e) {
+   51:     log(e.message);
+   52:     process.exit(2);
+   53:   }
+   54:   if (args.help) return void process.stdout.write(`${HELP}\n${projectTools(new Workspace([])).map((t) => '  ' + t.name).join('\n')}\n`);
+   55:   if (args.version) return void process.stdout.write(`${version}\n`);
+   56: 
+   57:   let workspace;
+   58:   try {
+   59:     workspace = await Workspace.open(args.roots);
+--- lines 73-88 ---
+   73:       'save the file they are given in its own format, or a copy when output is set; check results with sample_pose or validate_project. ' +
+   74:       '.rigby work files also hold the workspace (set_workspace), film output settings (set_output), the pose library (save_pose, apply_pose), ' +
+   75:       '2.5D turns (add_turn, set_turn, set_turn_key, shape_turn_side, delete_turn), slot folders (add_slot_group, set_slot_group, delete_slot_group), ' +
+   76:       'face controls (add_face_control, set_face_control), and audio tracks with lip-sync (add_audio_track, lip_sync); inspect_project lists them. ' +
+   77:       'run_script runs a Python script with the rigby scripting API for anything the other tools do not cover (dry_run: true for queries). ' +
+   78:       'Scenes: add_actor puts characters (other .rigby files) on a stage, add_clip places their animations on the scene shots, set_actor and set_layer_depth stage them. autorig rigs layered artwork (a PSD or an unrigged .rigby) in one step; detect_parts previews it. retarget_animation copies animations between characters (map_bones previews the bone matching). ' +
+   79:       'Rendering video is done in the editor (File > Render animation). ' +
+   80:       `Files must be inside the workspace: ${workspace.roots.join(', ')}.`,
+   81:     tools: projectTools(workspace),
+   82:     log,
+   83:   });
+   84:   log(`ready (workspace: ${workspace.roots.join(', ')})`);
+   85:   await serveStdio(server, process.stdin, process.stdout, log);
+   86: }
+   87: 
+   88: main();
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\package.json
+====================================================================================================
+--- lines 1-82 ---
+    1: {
+    2:   "name": "rigby2d",
+    3:   "version": "0.6.2",
+    4:   "description": "Rigby2D: open-source 2D skeletal animation for games, films and interactive experiences. Built-in MCP server for AI assistants.",
+    5:   "license": "MIT OR Apache-2.0",
+    6:   "private": true,
+    7:   "type": "module",
+    8:   "author": "jaisurya-dev-art (https://github.com/jaisurya-dev-art)",
+    9:   "homepage": "https://github.com/jaisurya-dev-art/rigby2d#readme",
+   10:   "bugs": "https://github.com/jaisurya-dev-art/rigby2d/issues",
+   11:   "repository": {
+   12:     "type": "git",
+   13:     "url": "git+https://github.com/jaisurya-dev-art/rigby2d.git"
+   14:   },
+   15:   "bin": {
+   16:     "rigby": "bin/rigby.js",
+   17:     "rigby2d-mcp": "src/mcp/server.js"
+   18:   },
+   19:   "keywords": [
+   20:     "animation",
+   21:     "skeletal-animation",
+   22:     "2d",
+   23:     "rigging",
+   24:     "gamedev",
+   25:     "film",
+   26:     "interactive",
+   27:     "tauri",
+   28:     "editor",
+   29:     "mcp",
+   30:     "ai"
+   31:   ],
+   32:   "scripts": {
+   33:     "dev": "tauri dev",
+   34:     "build": "tauri build",
+   35:     "tauri": "tauri",
+   36:     "web:dev": "vite",
+   37:     "web:build": "vite build",
+   38:     "test": "node --test \"test/*.test.js\"",
+   39:     "build:mcpb": "node mcpb/build.mjs",
+   40:     "build:phaser": "node runtimes/phaser/build.mjs",
+   41:     "build:pixi": "node runtimes/pixi/build.mjs",
+   42:     "build:pixi:npm": "npm run build --prefix runtimes/pixi",
+   43:     "typecheck:pixi": "tsc -p runtimes/pixi/tsconfig.json",
+   44:     "verify:pixi:npm": "npm run verify --prefix runtimes/pixi",
+   45:     "site:dev": "vite --config site/vite.config.js",
+   46:     "site:build": "node runtimes/phaser/build.mjs && vite build --config site/vite.config.js && vite build --base=/editor/ --outDir _site/editor --emptyOutDir",
+   47:     "build:cocos": "node runtimes/cocos/build.mjs",
+   48:     "ui:check": "node test/ui/check.mjs"
+   49:   },
+   50:   "engines": {
+   51:     "node": ">=20"
+   52:   },
+   53:   "dependencies": {
+   54:     "@codemirror/lang-python": "^6.2.1",
+   55:     "@huggingface/transformers": "^4.3.1",
+   56:     "@mediapipe/tasks-vision": "^1.3.0",
+   57:     "@tauri-apps/api": "^2.12.3",
+   58:     "@tauri-apps/plugin-dialog": "^2.8.2",
+   59:     "@tauri-apps/plugin-fs": "^2.7.0",
+   60:     "@tauri-apps/plugin-http": "^2.8.3",
+   61:     "@tauri-apps/plugin-opener": "^2.7.2",
+   62:     "@tauri-apps/plugin-process": "^2.4.0",
+   63:     "@tauri-apps/plugin-updater": "^2.14.1",
+   64:     "ag-psd": "^31.0.3",
+   65:     "codemirror": "^6.0.2",
+   66:     "paper": "^0.17.0",
+   67:     "perfect-freehand": "^1.2.3",
+   68:     "pyodide": "^314.0.7"
+   69:   },
+   70:   "devDependencies": {
+   71:     "@anthropic-ai/mcpb": "^2.1.2",
+   72:     "@tauri-apps/cli": "^2.12.2",
+   73:     "highlight.js": "^11.12.0",
+   74:     "marked": "^18.1.1",
+   75:     "pixi.js": "^8.22.0",
+   76:     "playwright": "^1.64.1",
+   77:     "tsup": "^8.5.1",
+   78:     "tsx": "^4.23.15",
+   79:     "typescript": "^5.9.3",
+   80:     "vite": "^8.3.4"
+   81:   }
+   82: }
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\test\mcp.test.js
+====================================================================================================
+--- lines 21-98 ---
+   21: const JSON_FILE = 'branding/rigbytron/export/rigbytron.json';
+   22: 
+   23: const request = (id, method, params) => ({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
+   24: 
+   25: function echoServer() {
+   26:   return createServer({
+   27:     name: 'test',
+   28:     version: '1.0.0',
+   29:     tools: [
+   30:       {
+   31:         name: 'echo',
+   32:         description: 'Echo',
+   33:         inputSchema: { type: 'object', properties: { text: { type: 'string' }, n: { type: 'integer', minimum: 1 } }, required: ['text'], additionalProperties: false },
+   34:         handler: async ({ text }) => {
+   35:           if (text === 'fail') throw new ToolError('asked to fail');
+   36:           if (text === 'crash') throw new Error('boom');
+   37:           return { text };
+   38:         },
+   39:       },
+   40:     ],
+   41:   });
+   42: }
+   43: 
+   44: test('mcp protocol: initialize negotiates the protocol version', async () => {
+   45:   const server = echoServer();
+   46:   const known = await server.handle(request(1, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } }));
+   47:   assert.equal(known.result.protocolVersion, '2025-03-26');
+   48:   assert.deepEqual(known.result.capabilities, { tools: { listChanged: false } });
+   49:   assert.equal(known.result.serverInfo.name, 'test');
+   50:   const unknown = await server.handle(request(2, 'initialize', { protocolVersion: '1999-01-01' }));
+   51:   assert.equal(unknown.result.protocolVersion, PROTOCOL_VERSIONS[0]);
+   52: });
+   53: 
+   54: test('mcp protocol: ping, notifications, unknown methods and malformed messages', async () => {
+   55:   const server = echoServer();
+   56:   assert.deepEqual((await server.handle(request(1, 'ping'))).result, {});
+   57:   assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+   58:   assert.equal((await server.handle(request(2, 'resources/list'))).error.code, ErrorCode.METHOD_NOT_FOUND);
+   59:   assert.equal((await server.handle({ id: 3, method: 'ping' })).error.code, ErrorCode.INVALID_REQUEST);
+   60:   assert.equal((await server.handle(request(4, 'tools/call', {}))).error.code, ErrorCode.INVALID_PARAMS);
+   61: });
+   62: 
+   63: test('mcp protocol: tool calls report results, tool errors and unknown tools', async () => {
+   64:   const server = echoServer();
+   65:   const list = await server.handle(request(1, 'tools/list'));
+   66:   assert.deepEqual(list.result.tools.map((t) => t.name), ['echo']);
+   67:   const ok = await server.handle(request(2, 'tools/call', { name: 'echo', arguments: { text: 'hi' } }));
+   68:   assert.equal(ok.result.isError, false);
+   69:   assert.deepEqual(ok.result.structuredContent, { text: 'hi' });
+   70:   assert.deepEqual(JSON.parse(ok.result.content[0].text), { text: 'hi' });
+   71:   const failed = await server.handle(request(3, 'tools/call', { name: 'echo', arguments: { text: 'fail' } }));
+   72:   assert.equal(failed.result.isError, true);
+   73:   assert.equal(failed.result.content[0].text, 'asked to fail');
+   74:   const crashed = await server.handle(request(4, 'tools/call', { name: 'echo', arguments: { text: 'crash' } }));
+   75:   assert.equal(crashed.result.isError, true);
+   76:   assert.match(crashed.result.content[0].text, /Internal error: boom/);
+   77:   const badArgs = await server.handle(request(5, 'tools/call', { name: 'echo', arguments: { text: 1, extra: true } }));
+   78:   assert.equal(badArgs.result.isError, true);
+   79:   assert.match(badArgs.result.content[0].text, /'text' must be of type string; unknown argument 'extra'/);
+   80:   assert.equal((await server.handle(request(6, 'tools/call', { name: 'nope' }))).error.code, ErrorCode.INVALID_PARAMS);
+   81: });
+   82: 
+   83: test('mcp protocol: argument checks', () => {
+   84:   const schema = { type: 'object', properties: { v: { type: 'string', enum: ['a', 'b'] }, t: { type: 'number', minimum: 0 } }, required: ['v'] };
+   85:   assert.deepEqual(checkArguments(schema, { v: 'a', t: 1 }), []);
+   86:   assert.deepEqual(checkArguments(schema, {}), ["'v' is required"]);
+   87:   assert.deepEqual(checkArguments(schema, { v: 'c' }), ["'v' must be one of a, b"]);
+   88:   assert.deepEqual(checkArguments(schema, { v: 'a', t: -1 }), ["'t' must be at least 0"]);
+   89:   assert.deepEqual(checkArguments(schema, []), ['arguments must be an object']);
+   90: });
+   91: 
+   92: async function toolbox() {
+   93:   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'rigby-mcp-'));
+   94:   const ws = await Workspace.open([REPO, tmp]);
+   95:   const tools = Object.fromEntries([...createTools(ws), ...createEditTools(ws)].map((t) => [t.name, t.handler]));
+   96:   return { tmp, tools };
+   97: }
+   98: 
+--- lines 246-273 ---
+  246:   const lines = [];
+  247:   let buffer = '';
+  248:   child.stdout.setEncoding('utf8');
+  249:   child.stdout.on('data', (d) => {
+  250:     buffer += d;
+  251:     let nl;
+  252:     while ((nl = buffer.indexOf('\n')) >= 0) {
+  253:       lines.push(JSON.parse(buffer.slice(0, nl)));
+  254:       buffer = buffer.slice(nl + 1);
+  255:     }
+  256:   });
+  257:   const send = (msg) => child.stdin.write(`${typeof msg === 'string' ? msg : JSON.stringify(msg)}\n`);
+  258:   send(request(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }));
+  259:   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  260:   send(request(2, 'tools/list'));
+  261:   send(request(3, 'tools/call', { name: 'inspect_project', arguments: { path: SKEL } }));
+  262:   send('{not json');
+  263:   child.stdin.end();
+  264:   await new Promise((resolve) => child.on('close', resolve));
+  265:   const byId = new Map(lines.map((m) => [m.id, m]));
+  266:   assert.equal(byId.get(1).result.serverInfo.name, 'rigby2d');
+  267:   const listed = byId.get(2).result.tools;
+  268:   assert.equal(new Set(listed.map((t) => t.name)).size, 70);
+  269:   assert.ok(listed.some((t) => t.name === 'add_turn'));
+  270:   assert.equal(byId.get(3).result.structuredContent.counts.bones, 11);
+  271:   assert.equal(byId.get(null).error.code, ErrorCode.PARSE_ERROR);
+  272:   assert.equal(lines.length, 4);
+  273: });
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\test\mcpbatch.test.js
+====================================================================================================
+No target keywords found.
+
