@@ -1,0 +1,50 @@
+BASELINE src\rigby2d_agent\task_verifier.py: b1a18636ee6f391453154bd0c3fbfee944c3841f7d86b66a69c2faf7c9f856cd
+BASELINE tests\test_task_verifier.py: cfba1e51f3fa6f4c487747cb77ebc19c4197508864e1592266462ba834af25fe
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v42d-task-verifier-schema-guard-20261228-233436
+PATCHED src\rigby2d_agent\task_verifier.py: 555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+PATCHED tests\test_task_verifier.py: d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+
+===== TARGETED SECURITY TESTS =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.....................................                                    [100%]
+37 passed in 1.84s
+EXIT_CODE=0
+
+===== FULL TEST SUITE =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 55%]
+........................................................................ [ 69%]
+........................................................................ [ 83%]
+........................................................................ [ 98%]
+..........                                                               [100%]
+508 passed, 6 subtests passed in 15.94s
+EXIT_CODE=0
+
+===== GIT DIFF CHECK =====
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+EXIT_CODE=0
+
+===== FINAL FILE HASHES =====
+src\rigby2d_agent\task_verifier.py: 555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+tests\test_task_verifier.py: d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+RESULT=SUCCESS
+ROLLBACK=NOT_REQUIRED
