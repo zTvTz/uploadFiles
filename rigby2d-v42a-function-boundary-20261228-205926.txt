@@ -1,0 +1,89 @@
+SOURCE=D:\AIProjects\Rigby2D-MCP\src\mcp\protocol.js
+SHA256=370141FFCFDDEBC9D318C103ECEA4D5E1E5E839A16857A3E9DBE76563FF160BF
+TOTAL_LINES=172
+MATCH_COUNT=4
+MATCHES_BEGIN
+36: export function checkArguments(schema, args) {
+60: export function createServer({ name, title, version, instructions, tools, log = () => {} }) {
+71:     const problems = checkArguments(tool.inputSchema, args);
+137: export function serveStdio(server, input, output, log = () => {}) {
+MATCHES_END
+CONTEXT_BEGIN
+----- around line 36 -----
+32:  * Checks `args` against a tool's input schema (the subset tools here use: object with typed,
+33:  * optionally enumerated properties, `required` and `additionalProperties: false`). Returns a list
+34:  * of problems, empty when valid.
+35:  */
+36: export function checkArguments(schema, args) {
+37:   if (!isObject(args)) return ['arguments must be an object'];
+38:   const problems = [];
+39:   const props = schema.properties ?? {};
+40:   for (const name of schema.required ?? []) if (args[name] === undefined) problems.push(`'${name}' is required`);
+41:   for (const [name, value] of Object.entries(args)) {
+42:     const prop = Object.hasOwn(props, name) ? props[name] : undefined;
+43:     if (!prop) {
+44:       if (schema.additionalProperties === false) problems.push(`unknown argument '${name}'`);
+45:       continue;
+46:     }
+47:     if (prop.type && !TYPE_CHECKS[prop.type]?.(value)) problems.push(`'${name}' must be of type ${prop.type}`);
+48:     else if (prop.enum && !prop.enum.includes(value)) problems.push(`'${name}' must be one of ${prop.enum.join(', ')}`);
+49:     else if (prop.minimum !== undefined && value < prop.minimum) problems.push(`'${name}' must be at least ${prop.minimum}`);
+----- around line 60 -----
+56:  * Creates a server. `tools` are { name, title, description, inputSchema, annotations, handler },
+57:  * where `handler(args)` returns a JSON-serializable object (sent as structured content and as
+58:  * text) or throws `ToolError`. Returns { handle(message) -> Promise<response | null> }.
+59:  */
+60: export function createServer({ name, title, version, instructions, tools, log = () => {} }) {
+61:   const byName = new Map(tools.map((t) => [t.name, t]));
+62:   let negotiated = null;
+63: 
+64:   const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+65:   const fail = (id, code, message, data) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
+66: 
+67:   async function callTool(params) {
+68:     const tool = byName.get(params?.name);
+69:     if (!tool) return { error: [ErrorCode.INVALID_PARAMS, `unknown tool '${params?.name}'`] };
+70:     const args = params.arguments ?? {};
+71:     const problems = checkArguments(tool.inputSchema, args);
+72:     // Invalid arguments are reported to the model as a tool error so it can correct the call.
+73:     if (problems.length) return { result: toolError(`Invalid arguments: ${problems.join('; ')}.`) };
+----- around line 71 -----
+67:   async function callTool(params) {
+68:     const tool = byName.get(params?.name);
+69:     if (!tool) return { error: [ErrorCode.INVALID_PARAMS, `unknown tool '${params?.name}'`] };
+70:     const args = params.arguments ?? {};
+71:     const problems = checkArguments(tool.inputSchema, args);
+72:     // Invalid arguments are reported to the model as a tool error so it can correct the call.
+73:     if (problems.length) return { result: toolError(`Invalid arguments: ${problems.join('; ')}.`) };
+74:     try {
+75:       const value = await tool.handler(args);
+76:       return { result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], structuredContent: value, isError: false } };
+77:     } catch (e) {
+78:       if (e instanceof ToolError) return { result: toolError(e.message) };
+79:       log(`tool ${tool.name} failed: ${e?.stack ?? e}`);
+80:       return { result: toolError(`Internal error: ${e?.message ?? e}`) };
+81:     }
+82:   }
+83: 
+84:   async function handle(message) {
+----- around line 137 -----
+133: /**
+134:  * Serves `server` over newline-delimited JSON-RPC: one message per line on `input`, responses on
+135:  * `output`. Requests are answered in arrival order. Resolves when `input` ends.
+136:  */
+137: export function serveStdio(server, input, output, log = () => {}) {
+138:   const write = (msg) => output.write(`${JSON.stringify(msg)}\n`);
+139:   let buffer = '';
+140:   let queue = Promise.resolve();
+141:   const dispatch = (line) => {
+142:     let message;
+143:     try {
+144:       message = JSON.parse(line);
+145:     } catch {
+146:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.PARSE_ERROR, message: 'parse error' } });
+147:       return;
+148:     }
+149:     if (Array.isArray(message)) {
+150:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.INVALID_REQUEST, message: 'batches are not supported' } });
+CONTEXT_END
+SOURCE_MODIFIED=NO
