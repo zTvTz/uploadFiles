@@ -1,0 +1,5 @@
+BASELINE_PROTOCOL_SHA256=370141ffcfddebc9d318c103ecea4d5e1e5e839a16857a3e9dbe76563ff160bf
+ERROR=Error: checkArguments function boundary is missing or ambiguous.
+    at file:///D:/%E6%9D%82%E7%89%A9/uploadFiles/rigby2d-v42a-protocol-fix-20261228-205742.mjs:336:11
+AUTO_ROLLBACK=NOT_REQUIRED
+PATCH_RESULT=FAIL
