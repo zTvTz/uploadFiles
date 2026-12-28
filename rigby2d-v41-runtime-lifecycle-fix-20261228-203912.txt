@@ -1,0 +1,58 @@
+RIGBY2D V4.1 RUNTIME LIFECYCLE FIX
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v41-runtime-lifecycle-20261228-203912
+REPORT=D:\杂物\uploadFiles\rigby2d-v41-runtime-lifecycle-fix-20261228-203912.txt
+BASELINE src/rigby2d_agent/mcp_runtime.py: e0be94cf049d328b943167bfcd31b55fe6dbef755266f52f7e933ed8605bd99a
+BASELINE src/rigby2d_agent/tool_execution_loop.py: a682e0b0375cfa67d7583f27b6749e7000d1cb279587bd9a56f705ffaf34c106
+BASELINE tests/test_v41_runtime_contract.py: a4bb87ae6699223853374527cb1c4516db8e5e7b53b427b2c0f03c04501d94bb
+BACKUP_CREATED=YES
+AST_PARSE=PASS
+
+===== TARGETED TESTS =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+............................................                             [100%]
+44 passed in 2.28s
+
+EXIT_CODE=0
+
+===== FULL TEST SUITE =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 55%]
+........................................................................ [ 69%]
+........................................................................ [ 84%]
+........................................................................ [ 98%]
+........                                                                 [100%]
+506 passed, 6 subtests passed in 16.06s
+
+EXIT_CODE=0
+
+===== GIT DIFF CHECK =====
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+EXIT_CODE=0
+
+===== FINAL HASHES =====
+src/rigby2d_agent/mcp_runtime.py 57250ed4b9b5dab2eacbd81c44b24ddc5e51c504d57a5dada9b0909c33b93bd1
+src/rigby2d_agent/tool_execution_loop.py a682e0b0375cfa67d7583f27b6749e7000d1cb279587bd9a56f705ffaf34c106
+tests/test_v41_runtime_contract.py d96c4b929e443287266db16deac85c591efdbcafbd1a350b7032cd611b9a0a82
+PATCH_RESULT=PASS
+AUTO_ROLLBACK=NO
+GIT_INDEX=NOT_TOUCHED
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v41-runtime-lifecycle-20261228-203912
