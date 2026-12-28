@@ -1,0 +1,2618 @@
+RIGBY2D V4.2 SECURITY AND VALIDATION SOURCE INSPECTION
+MODE: READ ONLY
+AGENT: D:\AIProjects\Rigby2D-Agent
+SERVER: D:\AIProjects\Rigby2D-MCP
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\src\mcp\protocol.js
+LINES: 172
+SHA256: 370141ffcfddebc9d318c103ecea4d5e1e5e839a16857a3e9dbe76563ff160bf
+    ...
+    9: export const ErrorCode = Object.freeze({
+   10:   PARSE_ERROR: -32700,
+   11:   INVALID_REQUEST: -32600,
+   12:   METHOD_NOT_FOUND: -32601,
+   13:   INVALID_PARAMS: -32602,
+   14:   INTERNAL_ERROR: -32603,
+   15: });
+   16: 
+   17: /** An error a tool reports to the model (returned as a tool result with `isError`). */
+   18: export class ToolError extends Error {}
+   19: 
+   20: const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+   21: 
+   22: const TYPE_CHECKS = {
+   23:   string: (v) => typeof v === 'string',
+   24:   number: (v) => typeof v === 'number' && Number.isFinite(v),
+   25:   integer: (v) => Number.isInteger(v),
+   26:   boolean: (v) => typeof v === 'boolean',
+   27:   object: isObject,
+   28:   array: Array.isArray,
+   29: };
+   30: 
+   31: /**
+   32:  * Checks `args` against a tool's input schema (the subset tools here use: object with typed,
+   33:  * optionally enumerated properties, `required` and `additionalProperties: false`). Returns a list
+   34:  * of problems, empty when valid.
+   35:  */
+   36: export function checkArguments(schema, args) {
+   37:   if (!isObject(args)) return ['arguments must be an object'];
+   38:   const problems = [];
+   39:   const props = schema.properties ?? {};
+   40:   for (const name of schema.required ?? []) if (args[name] === undefined) problems.push(`'${name}' is required`);
+   41:   for (const [name, value] of Object.entries(args)) {
+   42:     const prop = Object.hasOwn(props, name) ? props[name] : undefined;
+   43:     if (!prop) {
+   44:       if (schema.additionalProperties === false) problems.push(`unknown argument '${name}'`);
+   45:       continue;
+   46:     }
+   47:     if (prop.type && !TYPE_CHECKS[prop.type]?.(value)) problems.push(`'${name}' must be of type ${prop.type}`);
+   48:     else if (prop.enum && !prop.enum.includes(value)) problems.push(`'${name}' must be one of ${prop.enum.join(', ')}`);
+   49:     else if (prop.minimum !== undefined && value < prop.minimum) problems.push(`'${name}' must be at least ${prop.minimum}`);
+   50:     else if (prop.maximum !== undefined && value > prop.maximum) problems.push(`'${name}' must be at most ${prop.maximum}`);
+   51:   }
+   52:   return problems;
+   53: }
+   54: 
+   55: /**
+   56:  * Creates a server. `tools` are { name, title, description, inputSchema, annotations, handler },
+   57:  * where `handler(args)` returns a JSON-serializable object (sent as structured content and as
+   58:  * text) or throws `ToolError`. Returns { handle(message) -> Promise<response | null> }.
+   59:  */
+   60: export function createServer({ name, title, version, instructions, tools, log = () => {} }) {
+   61:   const byName = new Map(tools.map((t) => [t.name, t]));
+   62:   let negotiated = null;
+   63: 
+   64:   const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+   65:   const fail = (id, code, message, data) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
+   66: 
+   67:   async function callTool(params) {
+   68:     const tool = byName.get(params?.name);
+   69:     if (!tool) return { error: [ErrorCode.INVALID_PARAMS, `unknown tool '${params?.name}'`] };
+   70:     const args = params.arguments ?? {};
+   71:     const problems = checkArguments(tool.inputSchema, args);
+   72:     // Invalid arguments are reported to the model as a tool error so it can correct the call.
+   73:     if (problems.length) return { result: toolError(`Invalid arguments: ${problems.join('; ')}.`) };
+   74:     try {
+   75:       const value = await tool.handler(args);
+   76:       return { result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], structuredContent: value, isError: false } };
+   77:     } catch (e) {
+   78:       if (e instanceof ToolError) return { result: toolError(e.message) };
+   79:       log(`tool ${tool.name} failed: ${e?.stack ?? e}`);
+   80:       return { result: toolError(`Internal error: ${e?.message ?? e}`) };
+   81:     }
+   82:   }
+   83: 
+   84:   async function handle(message) {
+   85:     if (!isObject(message) || message.jsonrpc !== '2.0') return fail(message?.id ?? null, ErrorCode.INVALID_REQUEST, 'invalid JSON-RPC 2.0 message');
+   86:     const { id, method, params } = message;
+   87:     const isNotification = id === undefined;
+   88:     if (typeof method !== 'string') {
+   89:       // A response from the client (this server sends no requests) or a malformed message.
+   90:       return isNotification || 'result' in message || 'error' in message ? null : fail(id, ErrorCode.INVALID_REQUEST, 'missing method');
+   91:     }
+   92:     if (isNotification) return null; // notifications/initialized, notifications/cancelled, ...
+   93: 
+   94:     switch (method) {
+   95:       case 'initialize': {
+   96:         const requested = params?.protocolVersion;
+   97:         negotiated = PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0];
+   98:         return ok(id, {
+   99:           protocolVersion: negotiated,
+  100:           capabilities: { tools: { listChanged: false } },
+  101:           serverInfo: { name, title, version },
+  102:           ...(instructions ? { instructions } : {}),
+  103:         });
+  104:       }
+  105:       case 'ping':
+  106:         return ok(id, {});
+  107:       case 'tools/list':
+  108:         return ok(id, {
+  109:           tools: tools.map(({ name: n, title: t, description, inputSchema, annotations }) => ({ name: n, title: t, description, inputSchema, ...(annotations ? { annotations } : {}) })),
+  110:         });
+  111:       case 'tools/call': {
+  112:         if (!isObject(params) || typeof params.name !== 'string') return fail(id, ErrorCode.INVALID_PARAMS, "tools/call needs a tool 'name'");
+  113:         const out = await callTool(params);
+  114:         return out.error ? fail(id, ...out.error) : ok(id, out.result);
+  115:       }
+  116:       default:
+  117:         return fail(id, ErrorCode.METHOD_NOT_FOUND, `method '${method}' is not supported`);
+  118:     }
+  119:   }
+  120: 
+  121:   return {
+  122:     handle,
+  123:     get protocolVersion() {
+  124:       return negotiated;
+  125:     },
+  126:   };
+  127: }
+  128: 
+  129: function toolError(text) {
+  130:   return { content: [{ type: 'text', text }], isError: true };
+  131: }
+  132: 
+  133: /**
+  134:  * Serves `server` over newline-delimited JSON-RPC: one message per line on `input`, responses on
+  135:  * `output`. Requests are answered in arrival order. Resolves when `input` ends.
+  136:  */
+  137: export function serveStdio(server, input, output, log = () => {}) {
+  138:   const write = (msg) => output.write(`${JSON.stringify(msg)}\n`);
+  139:   let buffer = '';
+  140:   let queue = Promise.resolve();
+  141:   const dispatch = (line) => {
+  142:     let message;
+  143:     try {
+  144:       message = JSON.parse(line);
+  145:     } catch {
+  146:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.PARSE_ERROR, message: 'parse error' } });
+  147:       return;
+  148:     }
+  149:     if (Array.isArray(message)) {
+  150:       write({ jsonrpc: '2.0', id: null, error: { code: ErrorCode.INVALID_REQUEST, message: 'batches are not supported' } });
+  151:       return;
+  152:     }
+  153:     queue = queue
+  154:       .then(() => server.handle(message))
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\src\mcp\tools.js
+LINES: 756
+SHA256: aebe8a04b18bcb85ef3b1d55462f0874e0bb54db728e0ef7555d87252547dff4
+    ...
+   29: // ---- workspace --------------------------------------------------------------------------------
+   30: 
+   31: /** Directories the tools may read and write. Paths outside them are refused. */
+   32: export class Workspace {
+   33:   /** `roots`: absolute or relative directories (resolved against the current directory). */
+   34:   static async open(roots) {
+   35:     const resolved = [];
+   36:     for (const r of roots.length ? roots : [process.cwd()]) {
+   37:       try {
+   38:         resolved.push(await fs.realpath(path.resolve(r)));
+   39:       } catch {
+   40:         throw new Error(`workspace root not found: ${r}`);
+   41:       }
+   42:     }
+   43:     return new Workspace(resolved);
+   44:   }
+   45: 
+   46:   constructor(roots) {
+   47:     this.roots = roots;
+   48:   }
+   49: 
+   50:   inside(p) {
+   51:     return this.roots.some((root) => {
+   52:       const rel = path.relative(root, p);
+   53:       return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+   54:     });
+   55:   }
+   56: 
+   57:   /** An existing file inside the workspace (relative paths resolve against the first root). */
+   58:   async existing(p) {
+   59:     let real;
+   60:     try {
+   61:       real = await fs.realpath(path.resolve(this.roots[0], p));
+   62:     } catch {
+   63:       throw new ToolError(`File not found: ${p}`);
+   64:     }
+   65:     if (!this.inside(real)) throw new ToolError(`Access denied: ${p} is outside the workspace (${this.roots.join(', ')}).`);
+   66:     return real;
+   67:   }
+   68: 
+   69:   /** A file to write inside the workspace; its folder must exist. */
+   70:   async writable(p) {
+   71:     const target = path.resolve(this.roots[0], p);
+   72:     let dir;
+   73:     try {
+   74:       dir = await fs.realpath(path.dirname(target));
+   75:     } catch {
+   76:       throw new ToolError(`Folder not found: ${path.dirname(target)}`);
+   77:     }
+   78:     const real = path.join(dir, path.basename(target));
+   79:     if (!this.inside(real)) throw new ToolError(`Access denied: ${p} is outside the workspace (${this.roots.join(', ')}).`);
+   80:     return real;
+   81:   }
+   82: }
+   83: 
+    ...
+  420: 
+  421:   return {
+  422:     file: p.file,
+  423:     format: p.format,
+  424:     valid: errors.length === 0,
+  425:     errors,
+  426:     warnings,
+  427:     checks: { structure: structure ? 'failed' : 'ok', images: p.images ? (missingImages.length ? 'missing' : 'ok') : 'not checked', jsonRoundTrip: roundTrip, binaryExport, stateMachines: machines },
+  428:   };
+  429: }
+  430: 
+  431: // ---- conversion -------------------------------------------------------------------------------
+  432: 
+  433: async function convert(ws, { input, output, version = '4.3', overwrite = false }) {
+  434:   const source = await ws.existing(input);
+  435:   const target = await ws.writable(output);
+  436:   if (path.resolve(source) === path.resolve(target)) throw new ToolError('The output must be a different file than the input.');
+  437:   const ext = path.extname(target).toLowerCase();
+  438:   if (ext !== '.json' && ext !== '.skel') throw new ToolError("The output must end in .json or .skel (write .rigby work files from the editor, which holds the images).");
+  439:   if (ext === '.skel' && version !== '4.3') throw new ToolError('Binary .skel files are written as format 4.3.');
+  440:   if (!overwrite) {
+  441:     const exists = await fs.stat(target).then(() => true, () => false);
+  442:     if (exists) throw new ToolError(`${output} already exists. Pass overwrite: true to replace it.`);
+  443:   }
+  444:   const p = await loadProject(source);
+  445:   let bytes;
+  446:   let warnings;
+  447:   try {
+  448:     if (ext === '.skel') {
+  449:       const out = writeSkeletonJson(p.doc, { version: '4.3', binary: true });
+  450:       bytes = writeSkeletonBinary(out.json);
+  451:       warnings = out.warnings;
+  452:     } else {
+  453:       const out = writeSkeletonJson(p.doc, { version });
+  454:       bytes = new TextEncoder().encode(JSON.stringify(out.json, null, 2));
+  455:       warnings = out.warnings;
+  456:     }
+  457:   } catch (e) {
+  458:     throw new ToolError(`Conversion failed: ${e.message}`);
+  459:   }
+  460:   await fs.writeFile(target, bytes);
+  461:   return {
+  462:     input: source,
+  463:     output: target,
+  464:     format: ext.slice(1),
+  465:     version: ext === '.skel' ? '4.3' : version,
+  466:     bytes: bytes.length,
+  467:     warnings,
+  468:     note: 'Only skeleton data is written. Use the existing .atlas and page images, or export from the Rigby2D editor to repack them.',
+  469:   };
+  470: }
+  471: 
+  472: // ---- images -----------------------------------------------------------------------------------
+  473: 
+  474: /**
+  475:  * The images of a loaded project named in `names` (a Set): from the work file, an images folder,
+  476:  * or unpacked from the atlas. Returns Map(name -> { bytes } (PNG) or { width, height, rgba }).
+  477:  */
+  478: export async function projectImages(p, names) {
+  479:   const images = new Map();
+  480:   const dir = path.dirname(p.file);
+  481:   if (p.format === 'rigby') {
+  482:     for (const n of names) if (p.entries.has(`images/${n}.png`)) images.set(n, { bytes: p.entries.get(`images/${n}.png`) });
+  483:   } else if (p.imageSource?.startsWith('atlas ')) {
+  484:     const atlas = parseAtlas(await fs.readFile(path.join(dir, p.imageSource.slice(6)), 'utf8'));
+  485:     const pages = new Map();
+  486:     for (const page of atlas.pages) pages.set(page.name, decodePng(await fs.readFile(path.join(dir, page.name))));
+  487:     for (const [n, picture] of unpackAtlas(atlas, pages)) if (names.has(n)) images.set(n, picture);
+  488:   } else if (p.imageSource?.startsWith('folder ')) {
+  489:     const imagesDir = path.join(dir, p.imageSource.slice(7));
+  490:     for (const n of names) {
+  491:       const bytes = await fs.readFile(path.join(imagesDir, `${n}.png`)).catch(() => null);
+  492:       if (bytes) images.set(n, { bytes });
+  493:     }
+  494:   }
+  495:   return images;
+  496: }
+  497: 
+  498: // ---- Defold game objects ----------------------------------------------------------------------
+  499: 
+  500: async function defoldModel(ws, { input, output_folder, name, folder, animation = '', skin = '', overwrite = false }) {
+  501:   const source = await ws.existing(input);
+  502:   const p = await loadProject(source);
+  503:   if (p.doc.scene) throw new ToolError('A Defold model is made from a character, not a scene: pass the character file.');
+  504:   const outDir = output_folder ? await ws.existing(output_folder) : path.dirname(source);
+  505:   if (!(await fs.stat(outDir)).isDirectory()) throw new ToolError(`${output_folder} is not a folder.`);
+  506:   const base = name || path.basename(source, path.extname(source));
+  507:   // The folder's path in the Defold project: given, or found from the game.project above it (inside the workspace).
+  508:   let projectFolder = folder ?? null;
+  509:   if (!projectFolder) {
+  510:     projectFolder = await defoldFolderOf(outDir, async (root) => ws.inside(path.resolve(root)) && fs.stat(path.join(root, 'game.project')).then(() => true, () => false));
+  511:     if (!projectFolder) throw new ToolError('No game.project found in the output folder or above it. Pass folder: the output folder path in the Defold project, such as "/assets/hero".');
+  512:   }
+  513:   if (!projectFolder.startsWith('/')) throw new ToolError('folder is a path in the Defold project and starts with "/", such as "/assets/hero".');
+  514:   if (animation && !p.doc.animations.some((a) => a.name === animation)) throw new ToolError(`No animation '${animation}'. The skeleton has: ${p.doc.animations.map((a) => a.name).join(', ') || 'none'}.`);
+  515:   if (skin && skin !== 'default' && !p.doc.skins.some((s) => s.name === skin)) throw new ToolError(`No skin '${skin}'.`);
+  516:   const used = new Set(usedImages(p.doc));
+  517:   const images = await projectImages(p, used);
+  518:   const missing = [...used].filter((n) => !images.has(n));
+  519:   const files = defoldModelFiles({ doc: p.doc, images, name: base, folder: projectFolder, animation, skin });
+  520:   const targets = [];
+  521:   for (const f of files) {
+  522:     const target = path.join(outDir, f.path);
+  523:     if (!ws.inside(target)) throw new ToolError(`Access denied: ${target} is outside the workspace.`);
+  524:     if (!overwrite && (await fs.stat(target).then(() => true, () => false))) throw new ToolError(`${f.path} already exists. Pass overwrite: true to replace it.`);
+  525:     targets.push([target, f.png ? (f.png.bytes ?? encodePng({ width: f.png.width, height: f.png.height, data: f.png.rgba })) : (f.bytes ?? f.text)]);
+  526:   }
+  527:   await fs.mkdir(path.join(outDir, 'images'), { recursive: true });
+  528:   for (const [target, data] of targets) await fs.writeFile(target, data);
+  529:   return {
+  530:     model: path.join(outDir, `${base}.rigbymodel`),
+  531:     gameObject: path.join(outDir, `${base}.go`),
+  532:     folder: projectFolder,
+  533:     files: files.map((f) => f.path),
+  534:     images: images.size,
+  535:     missingImages: missing,
+  536:     note: `Add ${projectFolder}/${base}.go to a collection (or ${projectFolder}/${base}.rigbymodel to a game object): the Defold editor plays it in the scene view, and the game plays it. The project needs the rigby2d library.`,
+  537:   };
+  538: }
+  539: 
+  540: // ---- sprite sheets ----------------------------------------------------------------------------
+  541: 
+  542: /** Image lookup for a loaded project: the work file's images, or the export's atlas or images folder. */
+  543: async function rasterLookup(p) {
+  544:   const decode = (bytes, pma = false) => ({ ...decodePng(bytes), pma });
+  545:   if (p.format === 'rigby') {
+  546:     const textures = new Map();
+  547:     for (const name of p.images) textures.set(name, decode(p.entries.get(`images/${name}.png`)));
+  548:     return imageLookup(textures);
+  549:   }
+  550:   const dir = path.dirname(p.file);
+  551:   if (p.imageSource?.startsWith('atlas ')) {
+  552:     const atlas = parseAtlas(await fs.readFile(path.join(dir, p.imageSource.slice(6)), 'utf8'));
+    ...
+  560:     for (const name of p.images) {
+  561:       const bytes = await fs.readFile(path.join(folder, `${name}.png`)).catch(() => null);
+  562:       if (bytes) textures.set(name, decode(bytes));
+  563:     }
+  564:     return imageLookup(textures);
+  565:   }
+  566:   throw new ToolError('No images found for this skeleton: put its .atlas and page images (or an images folder) next to it.');
+  567: }
+  568: 
+  569: async function exportSpriteSheet(ws, args) {
+  570:   const source = await ws.existing(args.input);
+  571:   const folder = await ws.existing(args.output_folder);
+  572:   if (!(await fs.stat(folder)).isDirectory()) throw new ToolError(`${args.output_folder} is not a folder.`);
+  573:   const p = await loadProject(source);
+  574:   if (p.doc.scene) throw new ToolError('Sprite sheets are made from a character, not a scene: pass the character file.');
+  575:   const name = (args.name ?? path.basename(source, path.extname(source))).replace(/[\\/:*?"<>|\s]+/g, '_');
+  576:   if (args.skin) {
+  577:     if (!p.doc.skins.some((k) => k.name === args.skin)) throw new ToolError(`No skin '${args.skin}'. Skins: ${p.doc.skins.map((k) => k.name).join(', ') || 'none'}.`);
+  578:     p.doc.skin = args.skin;
+  579:   }
+  580:   const missing = (args.animations ?? []).filter((a) => !p.doc.animations.some((x) => x.name === a));
+  581:   if (missing.length) throw new ToolError(`No animation ${missing.map((m) => `'${m}'`).join(', ')}. Animations: ${p.doc.animations.map((a) => a.name).join(', ')}.`);
+  582:   const lookup = await rasterLookup(p);
+  583:   let result;
+  584:   try {
+  585:     result = buildSpriteSheet(p.doc, lookup, {
+  586:       name,
+  587:       format: args.format ?? 'json',
+  588:       animations: args.animations ?? null,
+  589:       fps: args.fps ?? 30,
+  590:       scale: args.scale ?? 1,
+  591:       layout: args.layout ?? 'packed',
+  592:       padding: args.padding ?? 2,
+  593:       trim: args.trim ?? true,
+  594:       dedupe: args.dedupe ?? true,
+  595:       loop: args.loop ?? true,
+  596:       maxWidth: args.max_width ?? 4096,
+  597:       pot: args.power_of_two ?? false,
+  598:       defoldFolder: args.defold_folder ?? name,
+  599:       version: String(p.doc.format ?? ''),
+  600:     });
+  601:   } catch (e) {
+  602:     throw new ToolError(`Sprite sheet failed: ${e.message}`);
+  603:   }
+  604:   const targets = result.files.map((f) => path.join(folder, ...f.path.split('/')));
+  605:   if (!args.overwrite) {
+  606:     for (const t of targets) {
+  607:       if (await fs.stat(t).then(() => true, () => false)) throw new ToolError(`${path.relative(folder, t)} already exists in ${args.output_folder}. Pass overwrite: true to replace it.`);
+  608:     }
+  609:   }
+  610:   for (const [k, f] of result.files.entries()) {
+  611:     await fs.mkdir(path.dirname(targets[k]), { recursive: true });
+  612:     await fs.writeFile(targets[k], f.png ? encodePng({ width: f.png.width, height: f.png.height, data: f.png.rgba }) : f.text);
+  613:   }
+  614:   return { input: source, folder, files: result.files.map((f) => f.path), ...result.summary };
+  615: }
+  616: 
+  617: // ---- tool table -------------------------------------------------------------------------------
+  618: 
+  619: export const PATH = { type: 'string', description: 'Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root.' };
+  620: export const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  621: 
+  622: /** The tools, bound to a workspace. */
+  623: export function createTools(ws) {
+  624:   const load = async (p) => loadProject(await ws.existing(p));
+  625:   return [
+  626:     {
+  627:       name: 'inspect_project',
+  628:       title: 'Inspect project',
+  629:       description: 'Summarize a Rigby2D project file: format and version, counts of bones, slots, skins, constraints, events and images, the animations with their durations, 2.5D turns, slot groups and any read warnings.',
+  630:       inputSchema: { type: 'object', properties: { path: PATH }, required: ['path'], additionalProperties: false },
+  631:       annotations: READ_ONLY,
+  632:       handler: async ({ path: p }) => summary(await load(p)),
+  633:     },
+  634:     {
+  635:       name: 'describe_rig',
+  636:       title: 'Describe rig',
+  637:       description: 'List the bone hierarchy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachments, the attachments of each extra skin, 2.5D turns with part depths, slot groups and viewport visibility and locks.',
+  638:       inputSchema: { type: 'object', properties: { path: PATH }, required: ['path'], additionalProperties: false },
+  639:       annotations: READ_ONLY,
+  640:       handler: async ({ path: p }) => ({ file: (await ws.existing(p)), ...rig((await load(p)).doc) }),
+  641:     },
+  642:     {
+  643:       name: 'describe_animation',
+  644:       title: 'Describe animation',
+  645:       description: 'Show one animation: its duration, the key times of every bone, slot, deform, IK and draw-order timeline, its events, and other timelines it holds.',
+  646:       inputSchema: {
+  647:         type: 'object',
+  648:         properties: { path: PATH, animation: { type: 'string', description: 'Animation name (see inspect_project).' } },
+  649:         required: ['path', 'animation'],
+  650:         additionalProperties: false,
+  651:       },
+  652:       annotations: READ_ONLY,
+  653:       handler: async ({ path: p, animation }) => {
+  654:         const { doc } = await load(p);
+  655:         return describeAnimation(doc, findAnimation(doc, animation));
+  656:       },
+  657:     },
+  658:     {
+  659:       name: 'sample_pose',
+  660:       title: 'Sample pose',
+  661:       description: 'Evaluate the skeleton with the Rigby2D runtime: the setup pose, or an animation at a time. Returns world transforms of every bone, the visible attachment of each slot, the draw order, events up to that time and the bounds of everything drawn.',
+  662:       inputSchema: {
+  663:         type: 'object',
+  664:         properties: {
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\test\mcp.test.js
+LINES: 273
+SHA256: bf714952f0c03f27919424530bf0c841086ec0b844c62c8ff82890a1340e00f9
+    1: // SPDX-License-Identifier: MIT OR Apache-2.0
+    2: // MCP server: protocol handling, the project tools (on the bundled Rigbytron project) and the
+    3: // stdio transport.
+    4: 
+    5: import assert from 'node:assert/strict';
+    6: import { spawn } from 'node:child_process';
+    7: import fs from 'node:fs/promises';
+    8: import os from 'node:os';
+    9: import path from 'node:path';
+   10: import { test } from 'node:test';
+   11: import { fileURLToPath } from 'node:url';
+   12: 
+   13: import { ErrorCode, PROTOCOL_VERSIONS, ToolError, checkArguments, createServer } from '../src/mcp/protocol.js';
+   14: import { createEditTools } from '../src/mcp/edits.js';
+   15: import { Workspace, createTools } from '../src/mcp/tools.js';
+   16: import { unzip } from '../src/editor/zip.js';
+   17: 
+   18: const REPO = path.resolve(fileURLToPath(import.meta.url), '../..');
+   19: const RIGBY = 'branding/rigbytron/rigbytron.rigby';
+   20: const SKEL = 'branding/rigbytron/export/rigbytron.skel';
+   21: const JSON_FILE = 'branding/rigbytron/export/rigbytron.json';
+   22: 
+   23: const request = (id, method, params) => ({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
+   24: 
+   25: function echoServer() {
+   26:   return createServer({
+   27:     name: 'test',
+   28:     version: '1.0.0',
+   29:     tools: [
+   30:       {
+   31:         name: 'echo',
+   32:         description: 'Echo',
+   33:         inputSchema: { type: 'object', properties: { text: { type: 'string' }, n: { type: 'integer', minimum: 1 } }, required: ['text'], additionalProperties: false },
+   34:         handler: async ({ text }) => {
+   35:           if (text === 'fail') throw new ToolError('asked to fail');
+   36:           if (text === 'crash') throw new Error('boom');
+   37:           return { text };
+   38:         },
+   39:       },
+   40:     ],
+   41:   });
+   42: }
+   43: 
+   44: test('mcp protocol: initialize negotiates the protocol version', async () => {
+   45:   const server = echoServer();
+   46:   const known = await server.handle(request(1, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } }));
+   47:   assert.equal(known.result.protocolVersion, '2025-03-26');
+   48:   assert.deepEqual(known.result.capabilities, { tools: { listChanged: false } });
+   49:   assert.equal(known.result.serverInfo.name, 'test');
+   50:   const unknown = await server.handle(request(2, 'initialize', { protocolVersion: '1999-01-01' }));
+   51:   assert.equal(unknown.result.protocolVersion, PROTOCOL_VERSIONS[0]);
+   52: });
+   53: 
+   54: test('mcp protocol: ping, notifications, unknown methods and malformed messages', async () => {
+   55:   const server = echoServer();
+   56:   assert.deepEqual((await server.handle(request(1, 'ping'))).result, {});
+   57:   assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+   58:   assert.equal((await server.handle(request(2, 'resources/list'))).error.code, ErrorCode.METHOD_NOT_FOUND);
+   59:   assert.equal((await server.handle({ id: 3, method: 'ping' })).error.code, ErrorCode.INVALID_REQUEST);
+   60:   assert.equal((await server.handle(request(4, 'tools/call', {}))).error.code, ErrorCode.INVALID_PARAMS);
+   61: });
+   62: 
+   63: test('mcp protocol: tool calls report results, tool errors and unknown tools', async () => {
+   64:   const server = echoServer();
+   65:   const list = await server.handle(request(1, 'tools/list'));
+   66:   assert.deepEqual(list.result.tools.map((t) => t.name), ['echo']);
+   67:   const ok = await server.handle(request(2, 'tools/call', { name: 'echo', arguments: { text: 'hi' } }));
+   68:   assert.equal(ok.result.isError, false);
+   69:   assert.deepEqual(ok.result.structuredContent, { text: 'hi' });
+   70:   assert.deepEqual(JSON.parse(ok.result.content[0].text), { text: 'hi' });
+   71:   const failed = await server.handle(request(3, 'tools/call', { name: 'echo', arguments: { text: 'fail' } }));
+   72:   assert.equal(failed.result.isError, true);
+   73:   assert.equal(failed.result.content[0].text, 'asked to fail');
+   74:   const crashed = await server.handle(request(4, 'tools/call', { name: 'echo', arguments: { text: 'crash' } }));
+   75:   assert.equal(crashed.result.isError, true);
+   76:   assert.match(crashed.result.content[0].text, /Internal error: boom/);
+   77:   const badArgs = await server.handle(request(5, 'tools/call', { name: 'echo', arguments: { text: 1, extra: true } }));
+   78:   assert.equal(badArgs.result.isError, true);
+   79:   assert.match(badArgs.result.content[0].text, /'text' must be of type string; unknown argument 'extra'/);
+   80:   assert.equal((await server.handle(request(6, 'tools/call', { name: 'nope' }))).error.code, ErrorCode.INVALID_PARAMS);
+   81: });
+   82: 
+   83: test('mcp protocol: argument checks', () => {
+   84:   const schema = { type: 'object', properties: { v: { type: 'string', enum: ['a', 'b'] }, t: { type: 'number', minimum: 0 } }, required: ['v'] };
+   85:   assert.deepEqual(checkArguments(schema, { v: 'a', t: 1 }), []);
+   86:   assert.deepEqual(checkArguments(schema, {}), ["'v' is required"]);
+   87:   assert.deepEqual(checkArguments(schema, { v: 'c' }), ["'v' must be one of a, b"]);
+   88:   assert.deepEqual(checkArguments(schema, { v: 'a', t: -1 }), ["'t' must be at least 0"]);
+   89:   assert.deepEqual(checkArguments(schema, []), ['arguments must be an object']);
+   90: });
+   91: 
+   92: async function toolbox() {
+   93:   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'rigby-mcp-'));
+   94:   const ws = await Workspace.open([REPO, tmp]);
+   95:   const tools = Object.fromEntries([...createTools(ws), ...createEditTools(ws)].map((t) => [t.name, t.handler]));
+   96:   return { tmp, tools };
+   97: }
+   98: 
+   99: test('mcp tools: inspect, describe and sample the Rigbytron project', async () => {
+  100:   const { tools } = await toolbox();
+  101:   const info = await tools.inspect_project({ path: RIGBY });
+  102:   assert.equal(info.format, 'rigby');
+  103:   assert.deepEqual(info.counts, { bones: 11, slots: 9, skins: 1, constraints: 0, events: 1, animations: 2, images: 10 });
+  104:   assert.deepEqual(info.animations.map((a) => [a.name, a.duration]), [['hold', 2.4], ['release', 1.6]]);
+  105: 
+  106:   const skel = await tools.inspect_project({ path: SKEL });
+  107:   assert.equal(skel.format, 'skel');
+  108:   assert.equal(skel.counts.bones, 11);
+  109: 
+  110:   const rig = await tools.describe_rig({ path: JSON_FILE });
+  111:   assert.equal(rig.bones[0].name, 'root');
+  112:   assert.equal(rig.bones.find((b) => b.name === 'hand_r').parent, 'forearm_r');
+  113:   assert.deepEqual(rig.slots.find((s) => s.name === 'hand').attachments.map((a) => a.name), ['hand', 'hand_e']);
+  114: 
+  115:   const release = await tools.describe_animation({ path: RIGBY, animation: 'release' });
+  116:   assert.deepEqual(release.events, [{ time: 0.42, name: 'slash' }]);
+  117:   assert.deepEqual(release.slots.find((s) => s.slot === 'hand').attachmentKeys.map((k) => k.name), ['hand', 'hand_e']);
+  118: 
+  119:   const setup = await tools.sample_pose({ path: SKEL });
+  120:   const outward = await tools.sample_pose({ path: SKEL, animation: 'release', time: 1.2 });
+  121:   assert.equal(setup.slots.find((s) => s.name === 'hand').attachment, 'hand');
+  122:   assert.equal(outward.slots.find((s) => s.name === 'hand').attachment, 'hand_e');
+  123:   assert.deepEqual(outward.eventsUpToTime.map((e) => e.name), ['slash']);
+  124:   const handX = (pose) => pose.bones.find((b) => b.name === 'hand_r').x;
+  125:   assert.ok(handX(outward) < handX(setup) - 300, 'the hand ends out to the side');
+  126:   assert.ok(outward.bounds.maxY > 1200);
+  127: 
+  128:   await assert.rejects(tools.describe_animation({ path: RIGBY, animation: 'walk' }), /No animation 'walk'. Animations: hold, release/);
+  129:   await assert.rejects(tools.sample_pose({ path: RIGBY, skin: 'gold' }), /No skin 'gold'/);
+  130: });
+  131: 
+  132: test('mcp tools: validate finds no problems in the shipped files and reports missing images', async () => {
+  133:   const { tmp, tools } = await toolbox();
+  134:   for (const p of [RIGBY, SKEL, JSON_FILE]) {
+  135:     const report = await tools.validate_project({ path: p });
+  136:     assert.equal(report.valid, true, p);
+  137:     assert.deepEqual(report.warnings, [], p);
+  138:     assert.deepEqual(report.checks, { structure: 'ok', images: 'ok', jsonRoundTrip: 'ok', binaryExport: 'ok', stateMachines: 'none' }, p);
+  139:   }
+  140:   // Without its atlas the images cannot be checked; with an atlas missing a region they are missing.
+  141:   const lone = path.join(tmp, 'lone.json');
+  142:   await fs.copyFile(path.join(REPO, JSON_FILE), lone);
+  143:   assert.equal((await tools.validate_project({ path: lone })).checks.images, 'not checked');
+  144:   const atlas = await fs.readFile(path.join(REPO, 'branding/rigbytron/export/rigbytron.atlas'), 'utf8');
+  145:   await fs.writeFile(path.join(tmp, 'lone.atlas'), atlas.replace(/^hand_e$/m, 'hand_x'));
+  146:   const report = await tools.validate_project({ path: lone });
+  147:   assert.equal(report.valid, false);
+  148:   assert.match(report.errors[0], /1 image\(s\) missing from the atlas lone.atlas: hand_e/);
+  149: });
+  150: 
+  151: test('mcp tools: convert writes JSON and .skel inside the workspace only', async () => {
+  152:   const { tmp, tools } = await toolbox();
+  153:   const out = path.join(tmp, 'rigbytron-38.json');
+  154:   const res = await tools.convert_project({ input: RIGBY, output: out, version: '3.8' });
+  155:   assert.equal(res.version, '3.8');
+  156:   const written = JSON.parse(await fs.readFile(out, 'utf8'));
+  157:   assert.equal(written.bones.length, 11);
+  158:   await assert.rejects(tools.convert_project({ input: RIGBY, output: out }), /already exists/);
+  159:   await tools.convert_project({ input: RIGBY, output: out, overwrite: true });
+  160: 
+  161:   const skel = path.join(tmp, 'r.skel');
+  162:   await tools.convert_project({ input: out, output: skel });
+  163:   assert.equal((await tools.inspect_project({ path: skel })).counts.animations, 2);
+  164:   await assert.rejects(tools.convert_project({ input: RIGBY, output: path.join(tmp, 'r.skel'), version: '4.2', overwrite: true }), /format 4.3/);
+  165:   await assert.rejects(tools.convert_project({ input: RIGBY, output: path.join(tmp, 'r.rigby') }), /must end in .json or .skel/);
+  166: 
+  167:   const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'rigby-outside-'));
+  168:   await fs.copyFile(path.join(REPO, SKEL), path.join(outside, 'x.skel'));
+  169:   await assert.rejects(tools.inspect_project({ path: path.join(outside, 'x.skel') }), /outside the workspace/);
+  170:   await assert.rejects(tools.convert_project({ input: RIGBY, output: path.join(outside, 'y.json') }), /outside the workspace/);
+  171:   await assert.rejects(tools.inspect_project({ path: 'README.md' }), /Unsupported file type '.md'/);
+  172: });
+  173: 
+  174: test('mcp edits: build a new animation in a work file', async () => {
+  175:   const { tmp, tools } = await toolbox();
+  176:   const file = path.join(tmp, 'rigbytron.rigby');
+  177:   await fs.copyFile(path.join(REPO, RIGBY), file);
+  178:   const imagesBefore = [...unzip(new Uint8Array(await fs.readFile(file)))].filter(([k]) => k.startsWith('images/'));
+  179: 
+  180:   await tools.add_bone({ path: file, name: 'antenna', parent: 'head', x: 0, y: 400, rotation: 90, length: 60 });
+  181:   await assert.rejects(tools.add_bone({ path: file, name: 'antenna', parent: 'head' }), /already exists/);
+  182:   await assert.rejects(tools.add_bone({ path: file, name: 'x', parent: 'nope' }), /No bone 'nope'/);
+  183:   const rig = await tools.describe_rig({ path: file });
+  184:   assert.deepEqual(rig.bones.at(-1), { name: 'antenna', parent: 'head', length: 60, x: 0, y: 400, rotation: 90, scaleX: 1, scaleY: 1, shearX: 0, shearY: 0, inherit: 'normal' });
+  185: 
+  186:   await tools.add_animation({ path: file, name: 'wave' });
+  187:   await tools.set_bone_key({ path: file, animation: 'wave', bone: 'upperarm_r', channel: 'rotate', time: 0, value: 0, curve: 'easeInOut' });
+  188:   const key = await tools.set_bone_key({ path: file, animation: 'wave', bone: 'upperarm_r', channel: 'rotate', time: 0.5, value: 40 });
+  189:   assert.equal(key.duration, 0.5);
+  190:   await tools.set_bone_key({ path: file, animation: 'wave', bone: 'hip', channel: 'translate', time: 0.5, y: -10 });
+  191:   await assert.rejects(tools.set_bone_key({ path: file, animation: 'wave', bone: 'hip', channel: 'scale', time: 0 }), /needs 'x' and.or 'y'/);
+  192:   await tools.set_attachment_key({ path: file, animation: 'wave', slot: 'hand', time: 0.25, attachment: 'hand_e' });
+  193:   await assert.rejects(tools.set_attachment_key({ path: file, animation: 'wave', slot: 'hand', time: 0, attachment: 'head' }), /no attachment 'head'/);
+  194:   const event = await tools.set_event_key({ path: file, animation: 'wave', event: 'wave_hi', time: 0.5, string: 'hi' });
+  195:   assert.equal(event.createdDefinition, true);
+  196: 
+  197:   const setup = await tools.sample_pose({ path: file });
+  198:   const end = await tools.sample_pose({ path: file, animation: 'wave', time: 0.5 });
+  199:   const rot = (pose, n) => pose.bones.find((b) => b.name === n).rotation;
+  200:   assert.ok(Math.abs(rot(end, 'upperarm_r') - rot(setup, 'upperarm_r') - 40) < 1e-6);
+  201:   assert.equal(end.slots.find((s) => s.name === 'hand').attachment, 'hand_e');
+  202:   assert.deepEqual(end.eventsUpToTime, [{ time: 0.5, name: 'wave_hi' }]);
+  203:   const wave = await tools.describe_animation({ path: file, animation: 'wave' });
+  204:   assert.deepEqual(wave.bones.find((b) => b.bone === 'upperarm_r').keys, { rotate: [0, 0.5] });
+  205: 
+  206:   await tools.delete_bone_key({ path: file, animation: 'wave', bone: 'hip', channel: 'translate', time: 0.5 });
+  207:   await assert.rejects(tools.delete_bone_key({ path: file, animation: 'wave', bone: 'hip', channel: 'translate', time: 0.5 }), /No translate key/);
+  208:   const setupChange = await tools.set_bone_setup({ path: file, bone: 'antenna', rotation: 80, length: 70 });
+  209:   assert.deepEqual(setupChange.changed, ['rotation', 'length']);
+  210: 
+  211:   const report = await tools.validate_project({ path: file });
+  212:   assert.equal(report.valid, true);
+  213:   assert.deepEqual(report.warnings, []);
+  214:   const imagesAfter = [...unzip(new Uint8Array(await fs.readFile(file)))].filter(([k]) => k.startsWith('images/'));
+  215:   assert.deepEqual(imagesAfter, imagesBefore, 'images are kept byte for byte');
+  216:   assert.deepEqual((await fs.readdir(tmp)).filter((n) => n.endsWith('.tmp')), [], 'no temporary files are left');
+  217: });
+  218: 
+  219: test('mcp edits: save to an output file and edit skeleton exports in their format', async () => {
+  220:   const { tmp, tools } = await toolbox();
+  221:   const json = path.join(tmp, 'r.json');
+  222:   const skel = path.join(tmp, 'r.skel');
+  223:   await fs.copyFile(path.join(REPO, JSON_FILE), json);
+  224:   await fs.copyFile(path.join(REPO, SKEL), skel);
+  225:   const before = await fs.readFile(json, 'utf8');
+  226: 
+  227:   const copy = path.join(tmp, 'r-edited.json');
+  228:   await tools.add_animation({ path: json, name: 'idle', output: copy });
+  229:   assert.equal(await fs.readFile(json, 'utf8'), before, 'the input is unchanged when output is given');
+  230:   assert.deepEqual((await tools.inspect_project({ path: copy })).animations.map((a) => a.name), ['hold', 'release', 'idle']);
+  231:   await assert.rejects(tools.add_animation({ path: json, name: 'idle', output: copy }), /already exists. Pass overwrite/);
+  232:   await assert.rejects(tools.add_animation({ path: json, name: 'idle', output: path.join(tmp, 'r.skel') }), /same extension/);
+  233: 
+  234:   await tools.set_bone_key({ path: copy, animation: 'idle', bone: 'head', channel: 'rotate', time: 1, value: 5, curve: 'stepped' });
+  235:   assert.equal(JSON.parse(await fs.readFile(copy, 'utf8')).skeleton.spine.startsWith('4.3'), true);
+  236:   assert.equal((await tools.validate_project({ path: copy })).valid, true);
+  237: 
+  238:   await tools.set_event_key({ path: skel, animation: 'release', event: 'slash', time: 0.42, int: 3 });
+  239:   const release = await tools.describe_animation({ path: skel, animation: 'release' });
+  240:   assert.deepEqual(release.events, [{ time: 0.42, name: 'slash' }], 'an event key at the same time is replaced');
+  241:   assert.equal((await tools.validate_project({ path: skel })).valid, true);
+  242: });
+  243: 
+  244: test('mcp server: answers over stdio', async () => {
+  245:   const child = spawn(process.execPath, [path.join(REPO, 'src/mcp/server.js'), '--root', REPO], { stdio: ['pipe', 'pipe', 'pipe'] });
+  246:   const lines = [];
+  247:   let buffer = '';
+  248:   child.stdout.setEncoding('utf8');
+  249:   child.stdout.on('data', (d) => {
+  250:     buffer += d;
+  251:     let nl;
+  252:     while ((nl = buffer.indexOf('\n')) >= 0) {
+  253:       lines.push(JSON.parse(buffer.slice(0, nl)));
+  254:       buffer = buffer.slice(nl + 1);
+  255:     }
+  256:   });
+  257:   const send = (msg) => child.stdin.write(`${typeof msg === 'string' ? msg : JSON.stringify(msg)}\n`);
+  258:   send(request(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }));
+  259:   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  260:   send(request(2, 'tools/list'));
+  261:   send(request(3, 'tools/call', { name: 'inspect_project', arguments: { path: SKEL } }));
+  262:   send('{not json');
+  263:   child.stdin.end();
+  264:   await new Promise((resolve) => child.on('close', resolve));
+  265:   const byId = new Map(lines.map((m) => [m.id, m]));
+  266:   assert.equal(byId.get(1).result.serverInfo.name, 'rigby2d');
+  267:   const listed = byId.get(2).result.tools;
+  268:   assert.equal(new Set(listed.map((t) => t.name)).size, 70);
+  269:   assert.ok(listed.some((t) => t.name === 'add_turn'));
+  270:   assert.equal(byId.get(3).result.structuredContent.counts.bones, 11);
+  271:   assert.equal(byId.get(null).error.code, ErrorCode.PARSE_ERROR);
+  272:   assert.equal(lines.length, 4);
+  273: });
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\test\mcpconstraints.test.js
+LINES: 132
+SHA256: 797dd144b3f3c45cca9f3e15c66e33edaa151e5d0f41571c2031e54d8436ddcc
+    1: // SPDX-License-Identifier: MIT OR Apache-2.0
+    2: // MCP constraint tools (add_constraint, set_constraint, delete_constraint), in batch_edit too, and
+    3: // rename_bone keeping constraint references.
+    4: 
+    5: import assert from 'node:assert/strict';
+    6: import fs from 'node:fs/promises';
+    7: import os from 'node:os';
+    8: import path from 'node:path';
+    9: import { test } from 'node:test';
+   10: import { fileURLToPath } from 'node:url';
+   11: 
+   12: import { listConstraints } from '../src/core/constraintdata.js';
+   13: import { Pose } from '../src/core/pose.js';
+   14: import { createEditTools } from '../src/mcp/edits.js';
+   15: import { createFilmTools } from '../src/mcp/film.js';
+   16: import { Workspace, createTools, loadProject } from '../src/mcp/tools.js';
+   17: 
+   18: const REPO = path.resolve(fileURLToPath(import.meta.url), '../..');
+   19: 
+   20: async function project() {
+   21:   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'rigby-mcp-constraints-'));
+   22:   const ws = await Workspace.open([tmp]);
+   23:   const tools = Object.fromEntries([...createTools(ws), ...createEditTools(ws), ...createFilmTools(ws)].map((t) => [t.name, t.handler]));
+   24:   const file = path.join(tmp, 'rigbytron.rigby');
+   25:   await fs.copyFile(path.join(REPO, 'branding/rigbytron/rigbytron.rigby'), file);
+   26:   // Two plain bones to constrain, so the tests don't depend on the demo's own rig.
+   27:   await tools.batch_edit({
+   28:     path: file,
+   29:     operations: [
+   30:       { op: 'add_bone', name: 'a', parent: 'root', x: 100, y: 50, rotation: 20, length: 40 },
+   31:       { op: 'add_bone', name: 'b', parent: 'a', x: 40, length: 40 },
+   32:       { op: 'add_bone', name: 'aim', parent: 'root', x: 180, y: 120 },
+   33:     ],
+   34:   });
+   35:   return { tmp, tools, file };
+   36: }
+   37: 
+   38: const doc = async (_ws, file) => (await loadProject(file)).doc;
+   39: const worldOf = (sk, name) => new Pose(sk).world[sk.bones.findIndex((b) => b.name === name)];
+   40: 
+   41: test('add_constraint: IK, transform (keeping the pose), path, physics per bone and slider', async () => {
+   42:   const { tmp, tools, file } = await project();
+   43:   const ws = await Workspace.open([tmp]);
+   44:   const before = worldOf(await doc(ws, file), 'b');
+   45:   await tools.add_constraint({ path: file, type: 'ik', name: 'arm-ik', bones: ['a', 'b'], target: 'aim', settings: { bendPositive: false, softness: 4 } });
+   46:   let sk = await doc(ws, file);
+   47:   const ik = sk.ik.find((c) => c.name === 'arm-ik');
+   48:   assert.deepEqual([ik.bendPositive, ik.softness], [false, 4]);
+   49:   assert.deepEqual(ik.bones.map((i) => sk.bones[i].name), ['a', 'b']);
+   50:   // The IK chain now reaches for the target: b moved.
+   51:   assert.notDeepEqual(worldOf(sk, 'b'), before);
+   52: 
+   53:   await tools.delete_constraint({ path: file, constraint: 'arm-ik' });
+   54:   const rest = worldOf(await doc(ws, file), 'b');
+   55:   await tools.add_constraint({ path: file, type: 'transform', name: 'follow', bones: ['b'], target: 'aim' });
+   56:   sk = await doc(ws, file);
+   57:   const after = worldOf(sk, 'b');
+   58:   for (const k of ['a', 'b', 'c', 'd', 'tx', 'ty']) assert.ok(Math.abs(after[k] - rest[k]) < 1e-3, `transform keeps the pose (${k})`);
+   59:   assert.equal(listConstraints(sk).find((c) => c.name === 'follow').data.source, 'aim');
+   60: 
+   61:   const r = await tools.add_constraint({ path: file, type: 'physics', name: 'jiggle', bones: ['a', 'b'], settings: { strength: 80 } });
+   62:   assert.deepEqual(r.added, ['jiggle1', 'jiggle2']);
+   63:   sk = await doc(ws, file);
+   64:   const phys = listConstraints(sk).filter((c) => c.type === 'physics');
+   65:   assert.deepEqual(phys.map((c) => [c.data.bone, c.data.rotate, c.data.strength]), [['a', 1, 80], ['b', 1, 80]]);
+   66: 
+   67:   const anim = sk.animations[0].name;
+   68:   await tools.add_constraint({ path: file, type: 'slider', name: 'dial', target: 'aim', settings: { animation: anim } });
+   69:   sk = await doc(ws, file);
+   70:   const slider = listConstraints(sk).find((c) => c.name === 'dial').data;
+   71:   assert.deepEqual([slider.animation, slider.bone], [anim, 'aim']);
+   72: 
+   73:   // Errors name the problem and save nothing.
+   74:   await assert.rejects(tools.add_constraint({ path: file, type: 'ik', name: 'x', bones: ['a'], target: 'nope' }), /No bone 'nope'/);
+   75:   await assert.rejects(tools.add_constraint({ path: file, type: 'ik', name: 'follow', bones: ['a'], target: 'aim' }), /already exists/);
+   76:   await assert.rejects(tools.add_constraint({ path: file, type: 'ik', name: 'x', bones: ['aim', 'b'], target: 'a' }), /must be a child/);
+   77:   await assert.rejects(tools.add_constraint({ path: file, type: 'path', name: 'p', bones: ['a'], target: 'no-slot' }), /No slot 'no-slot'/);
+   78: });
+   79: 
+   80: test('set_constraint changes settings, renames and reorders; delete removes keys too', async () => {
+   81:   const { tmp, tools, file } = await project();
+   82:   const ws = await Workspace.open([tmp]);
+   83:   await tools.add_constraint({ path: file, type: 'physics', name: 'p1', bones: ['a'] });
+   84:   await tools.add_constraint({ path: file, type: 'transform', name: 't1', bones: ['b'], target: 'aim', keepPose: false, settings: { mixRotate: 0.5, localSource: true } });
+   85:   await tools.set_constraint({ path: file, constraint: 't1', settings: { mixRotate: 0.25, localSource: null, clamp: true }, rename: 'follow', order: 0 });
+   86:   const sk = await doc(ws, file);
+   87:   const list = listConstraints(sk);
+   88:   assert.equal(list[0].name, 'follow', 'moved first');
+   89:   const d = list[0].data;
+   90:   assert.deepEqual([d.mixRotate, d.localSource, d.clamp], [0.25, undefined, true]);
+   91:   await assert.rejects(tools.set_constraint({ path: file, constraint: 'follow', settings: { name: 'x' } }), /cannot be changed/);
+   92:   await assert.rejects(tools.set_constraint({ path: file, constraint: 'missing' }), /No constraint 'missing'/);
+   93:   await tools.delete_constraint({ path: file, constraint: 'follow' });
+   94:   assert.deepEqual(listConstraints(await doc(ws, file)).map((c) => c.name).filter((n) => ['follow', 'p1'].includes(n)), ['p1']);
+   95: });
+   96: 
+   97: test('constraint tools work inside batch_edit, atomically', async () => {
+   98:   const { tmp, tools, file } = await project();
+   99:   const ws = await Workspace.open([tmp]);
+  100:   const stamp = await fs.readFile(file);
+  101:   await assert.rejects(
+  102:     tools.batch_edit({
+  103:       path: file,
+  104:       operations: [
+  105:         { op: 'add_constraint', type: 'physics', name: 'ok', bones: ['a'] },
+  106:         { op: 'add_constraint', type: 'ik', name: 'bad', bones: ['a'], target: 'missing' },
+  107:       ],
+  108:     }),
+  109:     /Operation 2 \(add_constraint\) failed/,
+  110:   );
+  111:   assert.deepEqual(await fs.readFile(file), stamp, 'nothing saved when an operation fails');
+  112:   await tools.batch_edit({
+  113:     path: file,
+  114:     operations: [
+  115:       { op: 'add_constraint', type: 'ik', name: 'arm-ik', bones: ['a', 'b'], target: 'aim' },
+  116:       { op: 'set_constraint', constraint: 'arm-ik', settings: { mix: 0.5 } },
+  117:     ],
+  118:   });
+  119:   assert.equal((await doc(ws, file)).ik.find((c) => c.name === 'arm-ik').mix, 0.5);
+  120: });
+  121: 
+  122: test('rename_bone keeps constraint references', async () => {
+  123:   const { tmp, tools, file } = await project();
+  124:   const ws = await Workspace.open([tmp]);
+  125:   await tools.add_constraint({ path: file, type: 'transform', name: 'follow', bones: ['b'], target: 'aim' });
+  126:   await tools.add_constraint({ path: file, type: 'physics', name: 'wobble', bones: ['a'] });
+  127:   await tools.rename_bone({ path: file, bone: 'aim', name: 'driver' });
+  128:   await tools.rename_bone({ path: file, bone: 'a', name: 'upper' });
+  129:   const list = listConstraints(await doc(ws, file));
+  130:   assert.equal(list.find((c) => c.name === 'follow').data.source, 'driver');
+  131:   assert.equal(list.find((c) => c.name === 'wobble').data.bone, 'upper');
+  132: });
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-MCP\test\mcpbatch.test.js
+LINES: 114
+SHA256: 12904ed12ec318933af2ec7a087f6fde979fb25050bd0e8a587c7c64577f27bb
+    1: // SPDX-License-Identifier: MIT OR Apache-2.0
+    2: // MCP batch_edit (issue #1): many edits in one atomic call, custom bezier curves, and saving
+    3: // that leaves the structure of older files alone.
+    4: 
+    5: import assert from 'node:assert/strict';
+    6: import fs from 'node:fs/promises';
+    7: import os from 'node:os';
+    8: import path from 'node:path';
+    9: import { test } from 'node:test';
+   10: import { fileURLToPath } from 'node:url';
+   11: 
+   12: import { createEditTools } from '../src/mcp/edits.js';
+   13: import { Workspace, createTools, loadProject } from '../src/mcp/tools.js';
+   14: import { unzip } from '../src/editor/zip.js';
+   15: 
+   16: const REPO = path.resolve(fileURLToPath(import.meta.url), '../..');
+   17: 
+   18: async function project() {
+   19:   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'rigby-mcp-batch-'));
+   20:   const ws = await Workspace.open([tmp]);
+   21:   const tools = Object.fromEntries([...createTools(ws), ...createEditTools(ws)].map((t) => [t.name, t.handler]));
+   22:   const file = path.join(tmp, 'rigbytron.rigby');
+   23:   await fs.copyFile(path.join(REPO, 'branding/rigbytron/rigbytron.rigby'), file);
+   24:   return { tmp, tools, file };
+   25: }
+   26: 
+   27: /** 40 rotate keys on the head over 2 seconds, alternating easing and a custom curve. */
+   28: const KEYS = Array.from({ length: 40 }, (_, i) => ({
+   29:   op: 'set_bone_key',
+   30:   animation: 'wave',
+   31:   bone: 'head',
+   32:   channel: 'rotate',
+   33:   time: i * 0.05,
+   34:   value: Math.sin(i / 3) * 20,
+   35:   curve: i % 2 ? 'easeInOut' : [0.25, 0.1, 0.25, 1],
+   36: }));
+   37: 
+   38: const projectJson = async (file) => JSON.parse(new TextDecoder().decode(unzip(new Uint8Array(await fs.readFile(file))).get('project.json')));
+   39: 
+   40: test('batch_edit: an animation with 40 keys in one call, loaded and saved once', async () => {
+   41:   const { tools, file } = await project();
+   42:   const r = await tools.batch_edit({ path: file, operations: [{ op: 'add_animation', name: 'wave' }, ...KEYS, { op: 'set_event_key', animation: 'wave', event: 'peak', time: 1 }] });
+   43:   assert.equal(r.applied, 42);
+   44:   assert.deepEqual(r.operations, { add_animation: 1, set_bone_key: 40, set_event_key: 1 });
+   45:   const p = await loadProject(file);
+   46:   const anim = p.doc.animations.find((a) => a.name === 'wave');
+   47:   const keys = anim.boneTimeline(p.doc.boneIndex('head')).rotate;
+   48:   assert.equal(keys.length, 40);
+   49:   assert.deepEqual(keys[0].curve, { bezier: [0.25, 0.1, 0.25, 1] }, 'custom bezier stored as given');
+   50:   assert.deepEqual(keys[1].curve, { bezier: [0.42, 0, 0.58, 1] });
+   51:   assert.ok(Math.abs(anim.duration - 1.95) < 1e-9);
+   52:   assert.equal(anim.events.length, 1);
+   53: });
+   54: 
+   55: test('batch_edit: much faster than one call per key, with the same result', async () => {
+   56:   // Untimed first: module loading and JIT warm-up would otherwise land on the batch alone.
+   57:   const warm = await project();
+   58:   await warm.tools.batch_edit({ path: warm.file, operations: [{ op: 'add_animation', name: 'wave' }, ...KEYS] });
+   59:   const batch = await project();
+   60:   let t = performance.now();
+   61:   await batch.tools.batch_edit({ path: batch.file, operations: [{ op: 'add_animation', name: 'wave' }, ...KEYS] });
+   62:   const batchMs = performance.now() - t;
+   63: 
+   64:   const single = await project();
+   65:   t = performance.now();
+   66:   await single.tools.add_animation({ path: single.file, name: 'wave' });
+   67:   for (const { op: _op, ...k } of KEYS) await single.tools.set_bone_key({ path: single.file, ...k });
+   68:   const singleMs = performance.now() - t;
+   69: 
+   70:   const keysOf = async (file) => {
+   71:     const p = await loadProject(file);
+   72:     return p.doc.animations.find((a) => a.name === 'wave').boneTimeline(p.doc.boneIndex('head')).rotate;
+   73:   };
+   74:   assert.deepEqual(await keysOf(batch.file), await keysOf(single.file), 'identical keys and curves');
+   75:   // A clear margin, with room for slow shared CI machines.
+   76:   assert.ok(batchMs * 3 < singleMs, `batch ${batchMs.toFixed(0)} ms vs ${singleMs.toFixed(0)} ms one by one`);
+   77: });
+   78: 
+   79: test('batch_edit: atomic: a failing operation saves nothing and says which one failed', async () => {
+   80:   const { tools, file } = await project();
+   81:   const before = await fs.readFile(file);
+   82:   await assert.rejects(
+   83:     tools.batch_edit({ path: file, operations: [{ op: 'add_animation', name: 'wave' }, KEYS[0], { ...KEYS[1], bone: 'tail' }, KEYS[2]] }),
+   84:     /Operation 3 \(set_bone_key\) failed, so nothing was saved: No bone 'tail'/,
+   85:   );
+   86:   assert.deepEqual(await fs.readFile(file), before, 'the file is unchanged');
+   87:   // Arguments are checked before the project is touched.
+   88:   await assert.rejects(tools.batch_edit({ path: file, operations: [{ op: 'add_animation', name: 'x' }, { op: 'set_bone_key', bone: 'head' }] }), /Operation 2 \(set_bone_key\): 'animation' is required/);
+   89:   await assert.rejects(tools.batch_edit({ path: file, operations: [{ op: 'explode' }] }), /Operation 1: unknown op 'explode'/);
+   90:   await assert.rejects(tools.batch_edit({ path: file, operations: [{ op: 'add_animation', name: 'x', path: 'other.rigby' }] }), /unknown argument 'path'/);
+   91:   await assert.rejects(tools.batch_edit({ path: file, operations: [] }), /'operations' is empty/);
+   92:   assert.deepEqual(await fs.readFile(file), before);
+   93: });
+   94: 
+   95: test('custom bezier curves: validated, and accepted by set_bone_key too', async () => {
+   96:   const { tools, file } = await project();
+   97:   await tools.add_animation({ path: file, name: 'wave' });
+   98:   await tools.set_bone_key({ path: file, animation: 'wave', bone: 'head', channel: 'rotate', time: 0, value: 0, curve: [0.68, -0.55, 0.27, 1.55] });
+   99:   const p = await loadProject(file);
+  100:   assert.deepEqual(p.doc.animations.find((a) => a.name === 'wave').boneTimeline(p.doc.boneIndex('head')).rotate[0].curve, { bezier: [0.68, -0.55, 0.27, 1.55] });
+  101:   await assert.rejects(tools.set_bone_key({ path: file, animation: 'wave', bone: 'head', channel: 'rotate', time: 1, value: 0, curve: [1.2, 0, 0.5, 1] }), /within 0\.\.1/);
+  102:   await assert.rejects(tools.set_bone_key({ path: file, animation: 'wave', bone: 'head', channel: 'rotate', time: 1, value: 0, curve: [0.5, 0] }), /four numbers/);
+  103:   await assert.rejects(tools.set_bone_key({ path: file, animation: 'wave', bone: 'head', channel: 'rotate', time: 1, value: 0, curve: 'bouncy' }), /Unknown curve 'bouncy'/);
+  104: });
+  105: 
+  106: test('saving keeps the structure of older files: no settings field is added', async () => {
+  107:   const { tools, file } = await project();
+  108:   const original = await projectJson(file);
+  109:   assert.equal('settings' in original, false, 'the bundled demo predates settings');
+  110:   await tools.batch_edit({ path: file, operations: [{ op: 'add_animation', name: 'wave' }, KEYS[0]] });
+  111:   const saved = await projectJson(file);
+  112:   assert.equal('settings' in saved, false, 'still no settings field');
+  113:   assert.deepEqual(Object.keys(saved), Object.keys(original), 'the same top-level fields, in the same order');
+  114: });
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py
+LINES: 549
+SHA256: a682e0b0375cfa67d7583f27b6749e7000d1cb279587bd9a56f705ffaf34c106
+    ...
+   56:         llm_client,
+   57:         mcp_runtime,
+   58:         retrieval: Mapping[str, Any],
+   59:         *,
+   60:         max_rounds: int = 8,
+   61:         max_tool_calls: int = 32,
+   62:         temperature: float | None = None,
+   63:         max_output_tokens: int | None = None,
+   64:         allow_project_edits: bool = False,
+   65:         allow_destructive_actions: bool = False,
+   66:         event_callback: Callable[..., Any] | None = None,
+   67:         escalation_session: ModelEscalationSession | None = None,
+   68:         task_id: str | None = None,
+   69:         escalation_before_accept: Callable[[ModelEscalationRequest, str], None] | None = None,
+   70:     ):
+   71:         if not callable(getattr(llm_client, "complete", None)):
+   72:             raise TypeError("llm_client must implement complete().")
+   73: 
+   74:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   75:             raise TypeError("mcp_runtime must implement call_tool().")
+   76: 
+   77:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   78:             raise TypeError("mcp_runtime must implement get_tool().")
+   79: 
+   80:         if not isinstance(allow_project_edits, bool):
+   81:             raise TypeError("allow_project_edits must be a bool.")
+   82: 
+   83:         if not isinstance(allow_destructive_actions, bool):
+   84:             raise TypeError("allow_destructive_actions must be a bool.")
+   85: 
+   86:         if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+   87:             raise TypeError("max_rounds must be an integer.")
+   88: 
+   89:         if isinstance(max_tool_calls, bool) or not isinstance(max_tool_calls, int):
+   90:             raise TypeError("max_tool_calls must be an integer.")
+   91: 
+   92:         if max_rounds <= 0:
+   93:             raise ValueError("max_rounds must be positive.")
+   94: 
+   95:         if max_tool_calls <= 0:
+   96:             raise ValueError("max_tool_calls must be positive.")
+   97: 
+   98:         self.llm_client = llm_client
+   99:         self.mcp_runtime = mcp_runtime
+  100:         self.validator = ToolValidator(retrieval)
+  101: 
+  102:         self.max_rounds = max_rounds
+  103:         self.max_tool_calls = max_tool_calls
+  104:         self.temperature = temperature
+  105:         self.max_output_tokens = max_output_tokens
+  106:         self.allow_project_edits = allow_project_edits
+  107:         self.allow_destructive_actions = allow_destructive_actions
+  108:         if event_callback is not None and not callable(event_callback):
+  109:             raise TypeError("event_callback must be callable.")
+  110:         self.event_callback = event_callback
+  111:         if escalation_session is not None and not (callable(getattr(escalation_session, 'complete', None)) and callable(getattr(escalation_session, 'request_escalation', None)) and isinstance(getattr(escalation_session, 'escalated', None), bool)):
+  112:             raise TypeError('escalation_session must be a ModelEscalationSession or None.')
+  113:         if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
+  114:             raise ValueError('task_id must be a non-empty string or None.')
+  115:         if escalation_before_accept is not None and not callable(escalation_before_accept):
+  116:             raise TypeError("escalation_before_accept must be callable or None.")
+  117:         self.escalation_session = escalation_session
+  118:         self.task_id = task_id
+  119:         self.escalation_before_accept = escalation_before_accept
+  120: 
+  121:         self.tools = tuple(
+  122:             ToolSpec(
+  123:                 name=item["name"],
+  124:                 description=item.get("description", ""),
+  125:                 input_schema=item["inputSchema"],
+  126:             )
+  127:             for item in retrieval["selected"]
+  128:         )
+  129:         self._schemas_by_name = {
+  130:             item.name: item.input_schema for item in self.tools
+  131:         }
+  132: 
+  133:     @staticmethod
+  134:     def _permission_allowed(
+  135:         tool: Mapping[str, Any],
+  136:         *,
+  137:         allow_project_edits: bool,
+  138:         allow_destructive_actions: bool,
+  139:     ) -> bool:
+  140:         "Fail closed unless runtime annotations prove permission."
+  141:         annotations = tool.get("annotations")
+  142:         if not isinstance(annotations, Mapping):
+  143:             return False
+  144: 
+  145:         read_only = annotations.get("readOnlyHint")
+  146:         destructive = annotations.get("destructiveHint")
+  147:         if not isinstance(read_only, bool) or not isinstance(destructive, bool):
+  148:             return False
+  149:         if read_only:
+  150:             return destructive is False
+  151:         if destructive:
+  152:             return allow_project_edits and allow_destructive_actions
+  153:         return allow_project_edits
+  154: 
+  155:     @staticmethod
+  156:     def _fingerprint(tool_name: str, arguments: Any) -> str:
+  157:         """Build a stable key for detecting repeated failed calls."""
+  158:         try:
+  159:             encoded = json.dumps(
+  160:                 arguments,
+  161:                 ensure_ascii=False,
+  162:                 sort_keys=True,
+  163:                 separators=(",", ":"),
+  164:                 allow_nan=False,
+  165:             )
+  166:         except (TypeError, ValueError):
+  167:             encoded = repr(arguments)
+  168: 
+  169:         return f"{tool_name}:{encoded}"
+  170: 
+  171:     @staticmethod
+  172:     def _serialize(value: Any) -> str:
+  173:         return json.dumps(
+  174:             value,
+  175:             ensure_ascii=False,
+  176:             default=str,
+  177:             separators=(",", ":"),
+    ...
+  418:                                 "recovery strategy.",
+  419:                                 repeated=True,
+  420:                             ),
+  421:                         )
+  422:                     )
+  423:                     continue
+  424: 
+  425:                 try:
+  426:                     self.validator.validate_call(tool_call)
+  427: 
+  428:                     # Use the authoritative current runtime definition.
+  429:                     try:
+  430:                         runtime_tool = self.mcp_runtime.get_tool(tool_call.name)
+  431:                     except Exception as exc:
+  432:                         raise ToolPermissionError(
+  433:                             f"Unable to verify permissions for {tool_call.name!r}: "
+  434:                             f"{type(exc).__name__}: {exc}"
+  435:                         ) from exc
+  436: 
+  437:                     if not isinstance(runtime_tool, Mapping):
+  438:                         raise ToolPermissionError("Runtime tool definition is not a mapping.")
+  439:                     if runtime_tool.get("name") != tool_call.name:
+  440:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+  441: 
+  442:                     expected_schema = self._schemas_by_name.get(tool_call.name)
+  443:                     runtime_schema = runtime_tool.get("inputSchema")
+  444:                     if runtime_schema is not None and runtime_schema != expected_schema:
+  445:                         raise ToolExecutionError(
+  446:                             f"Runtime schema drift detected for {tool_call.name!r}; "
+  447:                             "tool execution was blocked."
+  448:                         )
+  449: 
+  450:                     if not self._permission_allowed(
+  451:                         runtime_tool,
+  452:                         allow_project_edits=self.allow_project_edits,
+  453:                         allow_destructive_actions=self.allow_destructive_actions,
+  454:                     ):
+  455:                         raise ToolPermissionError(
+  456:                             f"Permission denied for tool {tool_call.name!r}: "
+  457:                             "missing or insufficient MCP annotations/permissions."
+  458:                         )
+  459: 
+  460:                     if isinstance(self.mcp_runtime, MCPRuntime):
+  461:                         result = await self.mcp_runtime.call_tool(
+  462:                             tool_call.name,
+  463:                             dict(tool_call.arguments),
+  464:                             expected_schema=expected_schema,
+  465:                         )
+  466:                     else:
+  467:                         result = await self.mcp_runtime.call_tool(
+  468:                             tool_call.name,
+  469:                             dict(tool_call.arguments),
+  470:                         )
+  471: 
+  472:                     if not isinstance(result, Mapping):
+  473:                         raise ToolExecutionError(
+  474:                             "MCP call_tool() must return a mapping."
+  475:                         )
+  476: 
+  477:                     if result.get("isError"):
+  478:                         raise MCPRuntimeError(
+  479:                             self._serialize(result)
+  480:                         )
+  481: 
+  482:                     payload = {
+  483:                         "ok": True,
+  484:                         "result": result,
+  485:                     }
+  486: 
+  487:                     messages.append(
+  488:                         self._tool_message(tool_call, payload)
+  489:                     )
+  490:                     succeeded += 1
+  491: 
+  492:                 except ToolPermissionError as exc:
+  493:                     failed_fingerprints.add(fingerprint)
+  494:                     failed += 1
+  495:                     await self._emit_event("failed", tool_call)
+  496:                     messages.append(
+  497:                         self._tool_message(
+  498:                             tool_call,
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_validator.py
+LINES: 152
+SHA256: a9baa189252844d36d1def1c14b7abd55f7b4bd7edb406911c944dd75daf9883
+    1: """Validate model tool calls against the current retrieval allowlist."""
+    2: 
+    3: import json
+    4: from collections.abc import Mapping
+    5: from typing import Any
+    6: 
+    7: from jsonschema import Draft202012Validator, SchemaError, ValidationError
+    8: 
+    9: 
+   10: class ToolValidationError(Exception):
+   11:     """Raised when a model-generated tool call is not authorized or valid."""
+   12: 
+   13: 
+   14: class ToolValidator:
+   15:     """Validate tool names and arguments against retrieved MCP tool schemas."""
+   16: 
+   17:     def __init__(self, retrieval: Mapping[str, Any]):
+   18:         if not isinstance(retrieval, Mapping):
+   19:             raise TypeError("retrieval must be a mapping.")
+   20: 
+   21:         selected = retrieval.get("selected")
+   22: 
+   23:         if not isinstance(selected, list) or not selected:
+   24:             raise ToolValidationError(
+   25:                 "retrieval.selected must be a non-empty list."
+   26:             )
+   27: 
+   28:         self._tools = {}
+   29: 
+   30:         for item in selected:
+   31:             if not isinstance(item, Mapping):
+   32:                 raise ToolValidationError(
+   33:                     "Every selected tool definition must be a mapping."
+   34:                 )
+   35: 
+   36:             name = item.get("name")
+   37: 
+   38:             if not isinstance(name, str) or not name.strip():
+   39:                 raise ToolValidationError(
+   40:                     "A selected tool has an invalid name."
+   41:                 )
+   42: 
+   43:             name = name.strip()
+   44: 
+   45:             if name in self._tools:
+   46:                 raise ToolValidationError(
+   47:                     f"Duplicate tool in allowlist: {name}"
+   48:                 )
+   49: 
+   50:             schema = item.get("inputSchema")
+   51: 
+   52:             if not isinstance(schema, Mapping):
+   53:                 raise ToolValidationError(
+   54:                     f"Tool '{name}' has no valid inputSchema mapping."
+   55:                 )
+   56: 
+   57:             schema = dict(schema)
+   58: 
+   59:             schema_type = schema.get("type")
+   60: 
+   61:             if schema_type != "object":
+   62:                 raise ToolValidationError(
+   63:                     f"Tool '{name}' inputSchema root type must be 'object'."
+   64:                 )
+   65: 
+   66:             try:
+   67:                 Draft202012Validator.check_schema(schema)
+   68:             except SchemaError as exc:
+   69:                 raise ToolValidationError(
+   70:                     f"Tool '{name}' has an invalid JSON Schema: {exc.message}"
+   71:                 ) from exc
+   72: 
+   73:             self._tools[name] = {
+   74:                 "name": name,
+   75:                 "description": item.get("description", ""),
+   76:                 "schema": schema,
+   77:                 "validator": Draft202012Validator(schema),
+   78:             }
+   79: 
+   80:         if not self._tools:
+   81:             raise ToolValidationError("The tool allowlist is empty.")
+   82: 
+   83:     @property
+   84:     def allowed_tool_names(self) -> tuple[str, ...]:
+   85:         """Return the names authorized for this task."""
+   86:         return tuple(self._tools)
+   87: 
+   88:     def validate(self, tool_name: str, arguments: Mapping[str, Any]) -> bool:
+   89:         """Validate authorization, JSON compatibility, and the full schema."""
+   90: 
+   91:         if not isinstance(tool_name, str) or not tool_name.strip():
+   92:             raise ToolValidationError("Tool name must be a non-empty string.")
+   93: 
+   94:         tool_name = tool_name.strip()
+   95: 
+   96:         tool = self._tools.get(tool_name)
+   97: 
+   98:         if tool is None:
+   99:             raise ToolValidationError(
+  100:                 f"Tool '{tool_name}' is not in the current task allowlist."
+  101:             )
+  102: 
+  103:         if not isinstance(arguments, Mapping):
+  104:             raise ToolValidationError(
+  105:                 f"Arguments for '{tool_name}' must be a JSON object."
+  106:             )
+  107: 
+  108:         arguments = dict(arguments)
+  109: 
+  110:         try:
+  111:             json.dumps(
+  112:                 arguments,
+  113:                 ensure_ascii=False,
+  114:                 allow_nan=False,
+  115:             )
+  116:         except (TypeError, ValueError) as exc:
+  117:             raise ToolValidationError(
+  118:                 f"Arguments for '{tool_name}' are not JSON-compatible: {exc}"
+  119:             ) from exc
+  120: 
+  121:         errors = sorted(
+  122:             tool["validator"].iter_errors(arguments),
+  123:             key=lambda error: (
+  124:                 tuple(str(part) for part in error.absolute_path),
+  125:                 error.message,
+  126:             ),
+  127:         )
+  128: 
+  129:         if errors:
+  130:             error = errors[0]
+  131:             location = "$"
+  132: 
+  133:             for part in error.absolute_path:
+  134:                 if isinstance(part, int):
+  135:                     location += f"[{part}]"
+  136:                 else:
+  137:                     location += f"[{part!r}]"
+  138: 
+  139:             raise ToolValidationError(
+  140:                 f"Invalid arguments for '{tool_name}' at {location}: "
+  141:                 f"{error.message}"
+  142:             )
+  143: 
+  144:         return True
+  145: 
+  146:     def validate_call(self, tool_call: Any) -> bool:
+  147:         """Validate a normalized ToolCall without depending on its class."""
+  148: 
+  149:         name = getattr(tool_call, "name", None)
+  150:         arguments = getattr(tool_call, "arguments", None)
+  151: 
+  152:         return self.validate(name, arguments)
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\mcp_runtime.py
+LINES: 314
+SHA256: 57250ed4b9b5dab2eacbd81c44b24ddc5e51c504d57a5dada9b0909c33b93bd1
+    1: import argparse
+    2: import asyncio
+    3: import copy
+    4: import json
+    5: import shutil
+    6: import sys
+    7: import traceback
+    8: from contextlib import AsyncExitStack
+    9: from pathlib import Path
+   10: 
+   11: from mcp import ClientSession, StdioServerParameters
+   12: from mcp.client.stdio import stdio_client
+   13: from jsonschema import Draft202012Validator
+   14: 
+   15: 
+   16: MCP_SERVER = Path(r"D:\AIProjects\Rigby2D-MCP\src\mcp\server.js")
+   17: WORKSPACE = Path(r"D:\AIProjects\RigbyProjects")
+   18: 
+   19: 
+   20: class MCPRuntimeError(Exception):
+   21:     pass
+   22: 
+   23: 
+   24: class MCPRuntime:
+   25: 
+   26:     def __init__(self):
+   27:         self.session = None
+   28:         self.tools = {}
+   29:         self._stack = None
+   30:         self._tools_lock = asyncio.Lock()
+   31: 
+   32:     async def connect(self):
+   33:         if self.session is not None:
+   34:             return self
+   35: 
+   36:         node = shutil.which("node")
+   37: 
+   38:         if not node:
+   39:             raise MCPRuntimeError("找不到 Node.js，请检查 PATH")
+   40: 
+   41:         if not MCP_SERVER.is_file():
+   42:             raise FileNotFoundError(
+   43:                 f"MCP Server 不存在：{MCP_SERVER}"
+   44:             )
+   45: 
+   46:         if not WORKSPACE.is_dir():
+   47:             raise FileNotFoundError(
+   48:                 f"工作区不存在：{WORKSPACE}"
+   49:             )
+   50: 
+   51:         params = StdioServerParameters(
+   52:             command=node,
+   53:             args=[
+   54:                 str(MCP_SERVER),
+   55:                 "--root",
+   56:                 str(WORKSPACE),
+   57:             ],
+   58:         )
+   59: 
+   60:         self._stack = AsyncExitStack()
+   61: 
+   62:         try:
+   63:             read, write = await self._stack.enter_async_context(
+   64:                 stdio_client(params)
+   65:             )
+   66: 
+   67:             self.session = await self._stack.enter_async_context(
+   68:                 ClientSession(read, write)
+   69:             )
+   70: 
+   71:             init = await self.session.initialize()
+   72: 
+   73:             print(
+   74:                 f"[MCP] 协议初始化成功：{init.protocol_version}"
+   75:             )
+   76: 
+   77:             await self.refresh_tools()
+   78: 
+   79:             return self
+   80: 
+   81:         except Exception:
+   82:             await self.close()
+   83:             raise
+   84: 
+   85:     async def close(self):
+   86:         async with self._tools_lock:
+   87:             if self._stack is not None:
+   88:                 await self._stack.aclose()
+   89: 
+   90:             self._stack = None
+   91:             self.session = None
+   92:             self.tools.clear()
+   93: 
+   94:     async def __aenter__(self):
+   95:         return await self.connect()
+   96: 
+   97:     async def __aexit__(self, exc_type, exc_value, tb):
+   98:         await self.close()
+   99: 
+  100:     @staticmethod
+  101:     def _to_dict(value):
+  102:         if hasattr(value, "model_dump"):
+  103:             return value.model_dump(
+  104:                 by_alias=True,
+  105:                 exclude_none=True,
+  106:             )
+  107: 
+  108:         if isinstance(value, dict):
+  109:             return value
+  110: 
+  111:         return {"value": str(value)}
+  112: 
+  113:     async def refresh_tools(self):
+  114:         if self.session is None:
+  115:             raise MCPRuntimeError("MCP 尚未连接")
+  116: 
+  117:         async with self._tools_lock:
+  118:             candidate = {}
+  119: 
+  120:             try:
+  121:                 response = await self.session.list_tools()
+  122:                 discovered = response.tools
+  123:                 for tool in discovered:
+  124:                     data = copy.deepcopy(self._to_dict(tool))
+  125:                     name = data.get("name")
+  126: 
+  127:                     if not isinstance(name, str) or not name.strip():
+  128:                         raise MCPRuntimeError("发现没有有效名称的 MCP 工具")
+  129:                     if name in candidate:
+  130:                         raise MCPRuntimeError(f"发现重复的 MCP 工具名称：{name}")
+  131: 
+  132:                     schema = data.get("inputSchema")
+  133:                     if not isinstance(schema, dict):
+  134:                         raise MCPRuntimeError(
+  135:                             f"MCP 工具 {name!r} 缺少有效 inputSchema"
+  136:                         )
+  137:                     if schema.get("type") != "object":
+  138:                         raise MCPRuntimeError(
+  139:                             f"MCP 工具 {name!r} 的 inputSchema 根类型必须为 object"
+  140:                         )
+  141: 
+  142:                     try:
+  143:                         Draft202012Validator.check_schema(schema)
+  144:                     except Exception as exc:
+  145:                         raise MCPRuntimeError(
+  146:                             f"MCP 工具 {name!r} 的 inputSchema 无效：{exc}"
+  147:                         ) from exc
+  148: 
+  149:                     candidate[name] = data
+  150:             except MCPRuntimeError:
+  151:                 raise
+  152:             except Exception as exc:
+  153:                 raise MCPRuntimeError(
+  154:                     f"MCP 工具发现或校验失败：{type(exc).__name__}: {exc}"
+  155:                 ) from exc
+  156: 
+  157:             # Publish only after the complete candidate snapshot is valid.
+  158:             self.tools = candidate
+  159: 
+  160:             print(f"[MCP] 工具缓存完成：{len(candidate)} 个")
+  161:             return copy.deepcopy(candidate)
+  162: 
+  163:     def list_tools(self):
+  164:         return copy.deepcopy(list(self.tools.values()))
+  165: 
+  166:     def get_tool(self, name):
+  167:         tool = self.tools.get(name)
+  168:         if tool is None:
+  169:             raise MCPRuntimeError(f"不存在 MCP 工具：{name}")
+  170:         return copy.deepcopy(tool)
+  171: 
+  172:     async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  173:         async with self._tools_lock:
+  174:             if self.session is None:
+  175:                 raise MCPRuntimeError("MCP 尚未连接")
+  176: 
+  177:             current = self.tools.get(name)
+  178:             if current is None:
+  179:                 raise MCPRuntimeError(f"不存在 MCP 工具：{name}")
+  180: 
+  181:             if expected_schema is not None:
+  182:                 if current.get("inputSchema") != expected_schema:
+  183:                     raise MCPRuntimeError(
+  184:                         f"MCP 工具 {name!r} 的 schema 已变化，拒绝执行"
+  185:                     )
+  186: 
+  187:             if arguments is None:
+  188:                 arguments = {}
+  189: 
+  190:             if not isinstance(arguments, dict):
+  191:                 raise TypeError("工具参数必须是 JSON 对象（Python dict）")
+  192: 
+  193:             try:
+  194:                 json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+  195:             except (TypeError, ValueError) as exc:
+  196:                 raise TypeError(f"工具参数不是有效 JSON：{exc}") from exc
+  197: 
+  198:             print(f"[MCP] 正在调用：{name}")
+  199:             result = await self.session.call_tool(
+  200:                 name=name,
+  201:                 arguments=arguments,
+  202:             )
+  203: 
+  204:             data = self._to_dict(result)
+  205:             output = {
+  206:                 "tool": name,
+  207:                 "isError": bool(data.get("isError", False)),
+  208:                 "content": data.get("content", []),
+  209:             }
+  210: 
+  211:             structured = data.get("structuredContent")
+  212:             if structured is not None:
+  213:                 output["structuredContent"] = structured
+  214: 
+  215:             if output["isError"]:
+  216:                 raise MCPRuntimeError(
+  217:                     "MCP 工具执行失败："
+  218:                     + json.dumps(output, ensure_ascii=False, default=str)
+  219:                 )
+  220: 
+  221:             return output
+  222: 
+  223: 
+  224: async def main():
+  225:     parser = argparse.ArgumentParser(
+  226:         description="Rigby2D MCP Runtime"
+  227:     )
+  228: 
+  229:     parser.add_argument(
+  230:         "--call",
+  231:         help="MCP 工具名称",
+  232:     )
+  233: 
+  234:     parser.add_argument(
+  235:         "--arguments",
+  236:         default="{}",
+  237:         help="工具参数 JSON",
+  238:     )
+  239: 
+  240:     args = parser.parse_args()
+  241: 
+  242:     async with MCPRuntime() as runtime:
+  243: 
+  244:         if args.call:
+  245:             arguments = json.loads(args.arguments)
+  246: 
+  247:             if not isinstance(arguments, dict):
+  248:                 raise ValueError(
+  249:                     "--arguments 必须是 JSON 对象"
+  250:                 )
+  251: 
+  252:             result = await runtime.call_tool(
+  253:                 args.call,
+  254:                 arguments,
+  255:             )
+  256: 
+  257:             print(
+  258:                 json.dumps(
+  259:                     result,
+  260:                     ensure_ascii=False,
+  261:                     indent=2,
+  262:                     default=str,
+  263:                 )
+  264:             )
+  265: 
+  266:         else:
+  267:             tools = runtime.list_tools()
+  268: 
+  269:             print("\n========== MCP 工具列表 ==========")
+  270: 
+  271:             for index, tool in enumerate(tools, 1):
+  272:                 print(
+  273:                     f"{index:02d}. {tool['name']}"
+  274:                 )
+  275: 
+  276:             print(
+  277:                 f"\n工具总数：{len(tools)}"
+  278:             )
+  279: 
+  280:             if "inspect_project" in runtime.tools:
+  281:                 print(
+  282:                     "\n========== inspect_project Schema =========="
+  283:                 )
+  284: 
+  285:                 print(
+  286:                     json.dumps(
+  287:                         runtime.get_tool(
+  288:                             "inspect_project"
+  289:                         )["inputSchema"],
+  290:                         ensure_ascii=False,
+  291:                         indent=2,
+  292:                     )
+  293:                 )
+  294: 
+  295:             print("\nMCPRuntime 测试通过。")
+  296: 
+  297: 
+  298: if __name__ == "__main__":
+  299:     try:
+  300:         asyncio.run(main())
+  301: 
+  302:     except Exception as exc:
+  303:         print(
+  304:             "\nMCPRuntime 执行失败：",
+  305:             file=sys.stderr,
+  306:         )
+  307: 
+  308:         traceback.print_exception(
+  309:             type(exc),
+  310:             exc,
+  311:             exc.__traceback__,
+  312:         )
+  313: 
+  314:         sys.exit(1)
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_mcp_annotations.py
+LINES: 37
+SHA256: 1c9bf9a9e120c7d605010cb58bc5826f40b80253429ea365142c0836cc3e4546
+    1: from rigby2d_agent.mcp_runtime import MCPRuntime
+    2: 
+    3: 
+    4: def test_list_tools_preserves_annotations():
+    5:     runtime = MCPRuntime()
+    6:     runtime.tools = {
+    7:         "inspect_project": {
+    8:             "name": "inspect_project",
+    9:             "description": "Inspect",
+   10:             "inputSchema": {"type": "object"},
+   11:             "annotations": {
+   12:                 "readOnlyHint": True,
+   13:                 "destructiveHint": False,
+   14:             },
+   15:         }
+   16:     }
+   17: 
+   18:     listed = runtime.list_tools()
+   19: 
+   20:     assert listed[0]["annotations"]["readOnlyHint"] is True
+   21:     assert listed[0]["annotations"]["destructiveHint"] is False
+   22: 
+   23: 
+   24: def test_get_tool_preserves_annotations():
+   25:     runtime = MCPRuntime()
+   26:     runtime.tools = {
+   27:         "inspect_project": {
+   28:             "name": "inspect_project",
+   29:             "description": "Inspect",
+   30:             "inputSchema": {"type": "object"},
+   31:             "annotations": {"readOnlyHint": True},
+   32:         }
+   33:     }
+   34: 
+   35:     tool = runtime.get_tool("inspect_project")
+   36: 
+   37:     assert tool["annotations"]["readOnlyHint"] is True
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_tool_validator.py
+LINES: 224
+SHA256: c77691780a836f847b7a6294a850b383c01ffeda253cf5b0c53d5fff3a86ac75
+    1: import pytest
+    2: 
+    3: from rigby2d_agent.llm_client import ToolCall
+    4: from rigby2d_agent.tool_validator import (
+    5:     ToolValidationError,
+    6:     ToolValidator,
+    7: )
+    8: 
+    9: 
+   10: def make_retrieval():
+   11:     return {
+   12:         "selected": [
+   13:             {
+   14:                 "name": "make_mesh",
+   15:                 "description": "Create a character mesh.",
+   16:                 "inputSchema": {
+   17:                     "type": "object",
+   18:                     "properties": {
+   19:                         "character_id": {"type": "string"},
+   20:                         "density": {
+   21:                             "type": "integer",
+   22:                             "minimum": 1,
+   23:                             "maximum": 100,
+   24:                         },
+   25:                         "points": {
+   26:                             "type": "array",
+   27:                             "items": {
+   28:                                 "type": "number",
+   29:                             },
+   30:                         },
+   31:                     },
+   32:                     "required": ["character_id", "density"],
+   33:                     "additionalProperties": False,
+   34:                 },
+   35:             },
+   36:             {
+   37:                 "name": "inspect_project",
+   38:                 "description": "Inspect the current project.",
+   39:                 "inputSchema": {
+   40:                     "type": "object",
+   41:                     "properties": {
+   42:                         "path": {"type": "string"},
+   43:                     },
+   44:                     "required": ["path"],
+   45:                     "additionalProperties": False,
+   46:                 },
+   47:             },
+   48:         ]
+   49:     }
+   50: 
+   51: 
+   52: def test_valid_arguments_pass():
+   53:     validator = ToolValidator(make_retrieval())
+   54: 
+   55:     assert validator.validate(
+   56:         "make_mesh",
+   57:         {
+   58:             "character_id": "hiyori",
+   59:             "density": 50,
+   60:             "points": [1, 2.5, 3],
+   61:         },
+   62:     )
+   63: 
+   64: 
+   65: def test_tool_call_object_passes():
+   66:     validator = ToolValidator(make_retrieval())
+   67: 
+   68:     call = ToolCall(
+   69:         id="call_001",
+   70:         name="inspect_project",
+   71:         arguments={"path": "Character.psd"},
+   72:     )
+   73: 
+   74:     assert validator.validate_call(call)
+   75: 
+   76: 
+   77: def test_unlisted_tool_is_rejected():
+   78:     validator = ToolValidator(make_retrieval())
+   79: 
+   80:     with pytest.raises(ToolValidationError, match="allowlist"):
+   81:         validator.validate("autorig", {})
+   82: 
+   83: 
+   84: def test_missing_required_field_is_rejected():
+   85:     validator = ToolValidator(make_retrieval())
+   86: 
+   87:     with pytest.raises(ToolValidationError, match="required"):
+   88:         validator.validate("make_mesh", {"character_id": "hiyori"})
+   89: 
+   90: 
+   91: def test_wrong_type_is_rejected():
+   92:     validator = ToolValidator(make_retrieval())
+   93: 
+   94:     with pytest.raises(ToolValidationError, match="not of type"):
+   95:         validator.validate(
+   96:             "make_mesh",
+   97:             {
+   98:                 "character_id": "hiyori",
+   99:                 "density": "high",
+  100:             },
+  101:         )
+  102: 
+  103: 
+  104: def test_number_outside_range_is_rejected():
+  105:     validator = ToolValidator(make_retrieval())
+  106: 
+  107:     with pytest.raises(ToolValidationError, match="maximum"):
+  108:         validator.validate(
+  109:             "make_mesh",
+  110:             {
+  111:                 "character_id": "hiyori",
+  112:                 "density": 101,
+  113:             },
+  114:         )
+  115: 
+  116: 
+  117: def test_additional_property_is_rejected():
+  118:     validator = ToolValidator(make_retrieval())
+  119: 
+  120:     with pytest.raises(ToolValidationError, match="Additional properties"):
+  121:         validator.validate(
+  122:             "make_mesh",
+  123:             {
+  124:                 "character_id": "hiyori",
+  125:                 "density": 50,
+  126:                 "unexpected": True,
+  127:             },
+  128:         )
+  129: 
+  130: 
+  131: def test_nested_array_item_type_is_checked():
+  132:     validator = ToolValidator(make_retrieval())
+  133: 
+  134:     with pytest.raises(ToolValidationError, match="not of type"):
+  135:         validator.validate(
+  136:             "make_mesh",
+  137:             {
+  138:                 "character_id": "hiyori",
+  139:                 "density": 50,
+  140:                 "points": [1, "invalid", 3],
+  141:             },
+  142:         )
+  143: 
+  144: 
+  145: def test_arguments_must_be_mapping():
+  146:     validator = ToolValidator(make_retrieval())
+  147: 
+  148:     with pytest.raises(ToolValidationError, match="JSON object"):
+  149:         validator.validate("make_mesh", "invalid")
+  150: 
+  151: 
+  152: def test_invalid_json_value_is_rejected():
+  153:     validator = ToolValidator(make_retrieval())
+  154: 
+  155:     with pytest.raises(ToolValidationError, match="JSON-compatible"):
+  156:         validator.validate(
+  157:             "make_mesh",
+  158:             {
+  159:                 "character_id": "hiyori",
+  160:                 "density": 50,
+  161:                 "points": [float("nan")],
+  162:             },
+  163:         )
+  164: 
+  165: 
+  166: def test_invalid_schema_is_rejected_at_initialization():
+  167:     retrieval = {
+  168:         "selected": [
+  169:             {
+  170:                 "name": "broken_tool",
+  171:                 "description": "Invalid schema.",
+  172:                 "inputSchema": {
+  173:                     "type": "object",
+  174:                     "properties": {
+  175:                         "value": {
+  176:                             "type": "not-a-real-json-schema-type",
+  177:                         }
+  178:                     },
+  179:                 },
+  180:             }
+  181:         ]
+  182:     }
+  183: 
+  184:     with pytest.raises(ToolValidationError, match="invalid JSON Schema"):
+  185:         ToolValidator(retrieval)
+  186: 
+  187: 
+  188: def test_non_object_root_schema_is_rejected():
+  189:     retrieval = {
+  190:         "selected": [
+  191:             {
+  192:                 "name": "invalid_root",
+  193:                 "description": "Invalid root.",
+  194:                 "inputSchema": {
+  195:                     "type": "string",
+  196:                 },
+  197:             }
+  198:         ]
+  199:     }
+  200: 
+  201:     with pytest.raises(ToolValidationError, match="root type"):
+  202:         ToolValidator(retrieval)
+  203: 
+  204: 
+  205: def test_duplicate_allowlist_names_are_rejected():
+  206:     retrieval = make_retrieval()
+  207:     retrieval["selected"].append(retrieval["selected"][0])
+  208: 
+  209:     with pytest.raises(ToolValidationError, match="Duplicate"):
+  210:         ToolValidator(retrieval)
+  211: 
+  212: 
+  213: def test_empty_allowlist_is_rejected():
+  214:     with pytest.raises(ToolValidationError, match="non-empty"):
+  215:         ToolValidator({"selected": []})
+  216: 
+  217: 
+  218: def test_allowed_names_are_exposed():
+  219:     validator = ToolValidator(make_retrieval())
+  220: 
+  221:     assert validator.allowed_tool_names == (
+  222:         "make_mesh",
+  223:         "inspect_project",
+  224:     )
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py
+LINES: 491
+SHA256: b63e7e2a19f03cf181f4f36c5096dbfdecc14a6ef39b7c81298e8a7d2716d89c
+    1: import pytest
+    2: 
+    3: from rigby2d_agent.llm_client import (
+    4:     LLMMessage,
+    5:     LLMResponse,
+    6:     ToolCall,
+    7: )
+    8: from rigby2d_agent.tool_execution_loop import (
+    9:     ToolExecutionError,
+   10:     ToolExecutionLoop,
+   11: )
+   12: 
+   13: 
+   14: READ_ONLY = {
+   15:     "readOnlyHint": True,
+   16:     "destructiveHint": False,
+   17: }
+   18: 
+   19: 
+   20: def retrieval(annotations=READ_ONLY):
+   21:     return {
+   22:         "selected": [
+   23:             {
+   24:                 "name": "inspect_project",
+   25:                 "description": "Inspect project.",
+   26:                 "annotations": annotations,
+   27:                 "inputSchema": {
+   28:                     "type": "object",
+   29:                     "properties": {
+   30:                         "path": {"type": "string"},
+   31:                     },
+   32:                     "required": ["path"],
+   33:                     "additionalProperties": False,
+   34:                 },
+   35:             }
+   36:         ]
+   37:     }
+   38: 
+   39: 
+   40: def call(call_id="call_1", path="Character.psd"):
+   41:     return ToolCall(
+   42:         id=call_id,
+   43:         name="inspect_project",
+   44:         arguments={"path": path},
+   45:     )
+   46: 
+   47: 
+   48: class FakeLLM:
+   49:     def __init__(self, responses):
+   50:         self.responses = list(responses)
+   51:         self.requests = []
+   52: 
+   53:     async def complete(self, request):
+   54:         self.requests.append(request)
+   55:         if not self.responses:
+   56:             raise AssertionError("Unexpected additional LLM request.")
+   57:         return self.responses.pop(0)
+   58: 
+   59: 
+   60: class FakeMCP:
+   61:     def __init__(self, error=None, annotations=READ_ONLY):
+   62:         self.calls = []
+   63:         self.error = error
+   64:         self.annotations = annotations
+   65: 
+   66:     def get_tool(self, name):
+   67:         return {"name": name, "annotations": self.annotations}
+   68: 
+   69:     async def call_tool(self, name, arguments):
+   70:         self.calls.append((name, arguments))
+   71:         if self.error:
+   72:             raise self.error
+   73:         return {
+   74:             "tool": name,
+   75:             "isError": False,
+   76:             "content": [{"type": "text", "text": "Inspection complete"}],
+   77:             "structuredContent": {"valid": True},
+   78:         }
+   79: 
+   80: 
+   81: def assistant_tool(*tool_calls):
+   82:     return LLMResponse(
+   83:         message=LLMMessage(
+   84:             role="assistant",
+   85:             content=None,
+   86:             tool_calls=tuple(tool_calls),
+   87:         ),
+   88:         finish_reason="tool_calls",
+   89:     )
+   90: 
+   91: 
+   92: def assistant_final(content="Finished"):
+   93:     return LLMResponse(
+   94:         message=LLMMessage(role="assistant", content=content),
+   95:         finish_reason="stop",
+   96:     )
+   97: 
+   98: 
+   99: @pytest.mark.asyncio
+  100: async def test_multi_round_tool_execution_and_final_answer():
+  101:     llm = FakeLLM([
+  102:         assistant_tool(call()),
+  103:         assistant_final("Project inspected."),
+  104:     ])
+  105:     mcp = FakeMCP()
+  106: 
+  107:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  108:     result = await loop.run("Inspect the PSD.", "You are an expert.")
+  109: 
+  110:     assert result.status == "model_completed"
+  111:     assert result.final_message == "Project inspected."
+  112:     assert result.rounds == 2
+  113:     assert result.tool_calls == 1
+  114:     assert result.tool_calls_succeeded == 1
+  115:     assert result.tool_calls_failed == 0
+  116:     assert result.acceptance_required is True
+  117: 
+  118:     assert len(mcp.calls) == 1
+  119:     assert mcp.calls[0][0] == "inspect_project"
+  120: 
+  121:     tool_messages = [
+  122:         item for item in result.messages if item.role == "tool"
+  123:     ]
+  124:     assert len(tool_messages) == 1
+  125:     assert tool_messages[0].tool_call_id == "call_1"
+  126:     assert '"ok":true' in tool_messages[0].content
+  127: 
+  128:     assert len(llm.requests[1].messages) == 4
+  129:     assert llm.requests[1].messages[-1].tool_call_id == "call_1"
+  130: 
+  131: 
+  132: @pytest.mark.asyncio
+  133: async def test_invalid_arguments_are_returned_to_model():
+  134:     invalid_call = ToolCall(
+  135:         id="call_bad",
+  136:         name="inspect_project",
+  137:         arguments={},
+  138:     )
+  139: 
+  140:     llm = FakeLLM([
+  141:         assistant_tool(invalid_call),
+  142:         assistant_final("Corrected."),
+  143:     ])
+  144:     mcp = FakeMCP()
+  145: 
+  146:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  147:     result = await loop.run("Inspect.", "Expert.")
+  148: 
+  149:     assert result.status == "model_completed"
+  150:     assert result.tool_calls_failed == 1
+  151:     assert mcp.calls == []
+  152: 
+  153:     tool_message = [
+  154:         item for item in result.messages if item.role == "tool"
+  155:     ][0]
+  156: 
+  157:     assert tool_message.tool_call_id == "call_bad"
+  158:     assert "validation_error" in tool_message.content
+  159: 
+  160: 
+  161: @pytest.mark.asyncio
+  162: async def test_mcp_failure_is_reported_and_same_call_is_blocked():
+  163:     llm = FakeLLM([
+  164:         assistant_tool(call("call_1")),
+  165:         assistant_tool(call("call_2")),
+  166:         assistant_final("Recovered."),
+  167:     ])
+  168:     mcp = FakeMCP(error=RuntimeError("simulated failure"))
+  169: 
+  170:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  171:     result = await loop.run("Inspect.", "Expert.")
+  172: 
+  173:     assert result.status == "model_completed"
+  174:     assert len(mcp.calls) == 1
+  175:     assert result.tool_calls == 2
+  176:     assert result.tool_calls_failed == 2
+  177: 
+  178:     tool_messages = [
+  179:         item for item in result.messages if item.role == "tool"
+  180:     ]
+  181: 
+  182:     assert "execution_error" in tool_messages[0].content
+  183:     assert "repeated_failure" in tool_messages[1].content
+  184:     assert "true" in tool_messages[1].content
+  185: 
+  186: 
+  187: @pytest.mark.asyncio
+  188: async def test_changed_arguments_can_be_retried():
+  189:     llm = FakeLLM([
+  190:         assistant_tool(call("call_1", "bad.psd")),
+  191:         assistant_tool(call("call_2", "good.psd")),
+  192:         assistant_final(),
+  193:     ])
+  194:     mcp = FakeMCP(error=None)
+  195: 
+  196:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  197:     result = await loop.run("Inspect.", "Expert.")
+  198: 
+  199:     assert result.status == "model_completed"
+  200:     assert len(mcp.calls) == 2
+  201:     assert result.tool_calls_succeeded == 2
+  202: 
+  203: 
+  204: @pytest.mark.asyncio
+  205: async def test_max_rounds_stops_execution():
+  206:     llm = FakeLLM([
+  207:         assistant_tool(call("call_1")),
+  208:         assistant_tool(call("call_2")),
+  209:     ])
+  210:     mcp = FakeMCP()
+  211: 
+  212:     loop = ToolExecutionLoop(
+  213:         llm,
+  214:         mcp,
+  215:         retrieval(),
+  216:         max_rounds=2,
+  217:     )
+  218: 
+  219:     result = await loop.run("Inspect.", "Expert.")
+  220: 
+  221:     assert result.status == "max_rounds"
+  222:     assert result.rounds == 2
+  223:     assert result.tool_calls == 2
+  224: 
+  225: 
+  226: @pytest.mark.asyncio
+  227: async def test_max_tool_calls_stops_remaining_calls():
+  228:     llm = FakeLLM([
+  229:         assistant_tool(
+  230:             call("call_1"),
+  231:             call("call_2"),
+  232:         )
+  233:     ])
+  234:     mcp = FakeMCP()
+  235: 
+  236:     loop = ToolExecutionLoop(
+  237:         llm,
+  238:         mcp,
+  239:         retrieval(),
+  240:         max_tool_calls=1,
+  241:     )
+  242: 
+  243:     result = await loop.run("Inspect.", "Expert.")
+  244: 
+  245:     assert result.status == "max_tool_calls"
+  246:     assert len(mcp.calls) == 1
+  247:     assert result.tool_calls == 1
+  248: 
+  249:     tool_messages = [
+  250:         item for item in result.messages if item.role == "tool"
+  251:     ]
+  252: 
+  253:     assert len(tool_messages) == 2
+  254:     assert tool_messages[1].tool_call_id == "call_2"
+  255:     assert "tool_call_limit" in tool_messages[1].content
+  256: 
+  257: 
+  258: @pytest.mark.asyncio
+  259: async def test_duplicate_tool_call_ids_are_rejected():
+  260:     llm = FakeLLM([
+  261:         assistant_tool(
+  262:             call("duplicate"),
+  263:             call("duplicate"),
+  264:         )
+  265:     ])
+  266:     mcp = FakeMCP()
+  267: 
+  268:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  269: 
+  270:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+  271:         await loop.run("Inspect.", "Expert.")
+  272: 
+  273:     assert mcp.calls == []
+  274: 
+  275: 
+  276: @pytest.mark.asyncio
+  277: async def test_unlisted_tool_is_never_executed():
+  278:     unauthorized = ToolCall(
+  279:         id="call_unauthorized",
+  280:         name="autorig",
+  281:         arguments={},
+  282:     )
+  283: 
+  284:     llm = FakeLLM([
+  285:         assistant_tool(unauthorized),
+  286:         assistant_final(),
+  287:     ])
+  288:     mcp = FakeMCP()
+  289: 
+  290:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  291:     result = await loop.run("Inspect.", "Expert.")
+  292: 
+  293:     assert result.tool_calls_failed == 1
+  294:     assert mcp.calls == []
+  295: 
+  296: 
+  297: @pytest.mark.asyncio
+  298: async def test_write_tool_is_blocked_by_default():
+  299:     annotations = {"readOnlyHint": False, "destructiveHint": False}
+  300:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  301:     mcp = FakeMCP(annotations=annotations)
+  302:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations))
+  303:     result = await loop.run("Edit project.", "Expert.")
+  304:     assert result.tool_calls_failed == 1
+  305:     assert mcp.calls == []
+  306:     tool_messages = [item for item in result.messages if item.role == "tool"]
+  307:     assert any("permission_denied" in item.content for item in tool_messages)
+  308: 
+  309: 
+  310: @pytest.mark.asyncio
+  311: async def test_write_tool_runs_when_project_edits_are_enabled():
+  312:     annotations = {"readOnlyHint": False, "destructiveHint": False}
+  313:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  314:     mcp = FakeMCP(annotations=annotations)
+  315:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations), allow_project_edits=True)
+  316:     result = await loop.run("Edit project.", "Expert.")
+  317:     assert result.tool_calls_succeeded == 1
+  318:     assert len(mcp.calls) == 1
+  319: 
+  320: 
+  321: @pytest.mark.asyncio
+  322: async def test_destructive_tool_requires_both_permissions():
+  323:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  324:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  325:     mcp = FakeMCP(annotations=annotations)
+  326:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations), allow_project_edits=True)
+  327:     result = await loop.run("Convert project.", "Expert.")
+  328:     assert result.tool_calls_failed == 1
+  329:     assert mcp.calls == []
+  330: 
+  331: 
+  332: @pytest.mark.asyncio
+  333: async def test_destructive_tool_runs_only_when_both_permissions_enabled():
+  334:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  335:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  336:     mcp = FakeMCP(annotations=annotations)
+  337:     loop = ToolExecutionLoop(
+  338:         llm, mcp, retrieval(annotations),
+  339:         allow_project_edits=True, allow_destructive_actions=True,
+  340:     )
+  341:     result = await loop.run("Convert project.", "Expert.")
+  342:     assert result.tool_calls_succeeded == 1
+  343:     assert len(mcp.calls) == 1
+  344: 
+  345: 
+  346: @pytest.mark.asyncio
+  347: async def test_missing_annotations_are_denied():
+  348:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  349:     mcp = FakeMCP(annotations=None)
+  350:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  351:     result = await loop.run("Inspect.", "Expert.")
+  352:     assert result.tool_calls_failed == 1
+  353:     assert mcp.calls == []
+  354:     tool_messages = [item for item in result.messages if item.role == "tool"]
+  355:     assert any("permission_denied" in item.content for item in tool_messages)
+  356: 
+  357: 
+  358: @pytest.mark.asyncio
+  359: async def test_final_answer_without_tool_calls():
+  360:     llm = FakeLLM([assistant_final("No tools needed.")])
+  361:     mcp = FakeMCP()
+  362: 
+  363:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  364:     result = await loop.run("Explain.", "Expert.")
+  365: 
+  366:     assert result.status == "model_completed"
+  367:     assert result.final_message == "No tools needed."
+  368:     assert result.rounds == 1
+  369:     assert result.tool_calls == 0
+  370: 
+  371: 
+  372: @pytest.mark.asyncio
+  373: async def test_length_finish_reason_is_incomplete():
+  374:     llm = FakeLLM([
+  375:         LLMResponse(
+  376:             message=LLMMessage(
+  377:                 role="assistant",
+  378:                 content="Partial output",
+  379:             ),
+  380:             finish_reason="length",
+  381:         )
+  382:     ])
+  383:     mcp = FakeMCP()
+  384: 
+  385:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  386:     result = await loop.run("Explain.", "Expert.")
+  387: 
+  388:     assert result.status == "incomplete"
+  389:     assert result.final_message == "Partial output"
+  390: 
+  391: 
+  392: def test_invalid_limits_are_rejected():
+  393:     llm = FakeLLM([])
+  394:     mcp = FakeMCP()
+  395: 
+  396:     with pytest.raises(ValueError):
+  397:         ToolExecutionLoop(
+  398:             llm,
+  399:             mcp,
+  400:             retrieval(),
+  401:             max_rounds=0,
+  402:         )
+  403: 
+  404:     with pytest.raises(ValueError):
+  405:         ToolExecutionLoop(
+  406:             llm,
+  407:             mcp,
+  408:             retrieval(),
+  409:             max_tool_calls=0,
+  410:         )
+  411: 
+  412: 
+  413: @pytest.mark.asyncio
+  414: async def test_started_event_failure_prevents_mcp_execution():
+  415:     llm = FakeLLM([assistant_tool(call())])
+  416:     mcp = FakeMCP()
+  417:     events = []
+  418: 
+  419:     def event_callback(event, tool_call):
+  420:         events.append(event)
+  421:         if event == "started":
+  422:             raise RuntimeError("started persistence failed")
+  423: 
+  424:     loop = ToolExecutionLoop(
+  425:         llm,
+  426:         mcp,
+  427:         retrieval(),
+  428:         event_callback=event_callback,
+  429:     )
+  430: 
+  431:     with pytest.raises(RuntimeError, match="started persistence failed"):
+  432:         await loop.run("Inspect.", "Expert.")
+  433: 
+  434:     assert events == ["started"]
+  435:     assert mcp.calls == []
+  436: 
+  437: 
+  438: @pytest.mark.asyncio
+  439: async def test_mcp_failure_emits_failed_event():
+  440:     llm = FakeLLM([
+  441:         assistant_tool(call()),
+  442:         assistant_final(),
+  443:     ])
+  444:     mcp = FakeMCP(error=RuntimeError("MCP operation failed"))
+  445:     events = []
+  446: 
+  447:     def event_callback(event, tool_call):
+  448:         events.append(event)
+  449: 
+  450:     loop = ToolExecutionLoop(
+  451:         llm,
+  452:         mcp,
+  453:         retrieval(),
+  454:         event_callback=event_callback,
+  455:     )
+  456: 
+  457:     result = await loop.run("Inspect.", "Expert.")
+  458: 
+  459:     assert events == ["started", "failed"]
+  460:     assert len(mcp.calls) == 1
+  461:     assert result.tool_calls == 1
+  462:     assert result.tool_calls_succeeded == 0
+  463:     assert result.tool_calls_failed == 1
+  464: 
+  465: 
+  466: @pytest.mark.asyncio
+  467: async def test_succeeded_event_failure_is_not_misreported_as_tool_failure():
+  468:     llm = FakeLLM([
+  469:         assistant_tool(call()),
+  470:         assistant_final(),
+  471:     ])
+  472:     mcp = FakeMCP()
+  473:     events = []
+  474: 
+  475:     def event_callback(event, tool_call):
+  476:         events.append(event)
+  477:         if event == "succeeded":
+  478:             raise RuntimeError("succeeded persistence failed")
+  479: 
+  480:     loop = ToolExecutionLoop(
+  481:         llm,
+  482:         mcp,
+  483:         retrieval(),
+  484:         event_callback=event_callback,
+  485:     )
+  486: 
+  487:     with pytest.raises(RuntimeError, match="succeeded persistence failed"):
+  488:         await loop.run("Inspect.", "Expert.")
+  489: 
+  490:     assert events == ["started", "succeeded"]
+  491:     assert len(mcp.calls) == 1
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_v41_runtime_contract.py
+LINES: 166
+SHA256: d96c4b929e443287266db16deac85c591efdbcafbd1a350b7032cd611b9a0a82
+    1: import asyncio
+    2: from types import SimpleNamespace
+    3: 
+    4: import pytest
+    5: 
+    6: from rigby2d_agent.mcp_runtime import MCPRuntime, MCPRuntimeError
+    7: 
+    8: 
+    9: SCHEMA = {
+   10:     "type": "object",
+   11:     "properties": {"path": {"type": "string"}},
+   12:     "required": ["path"],
+   13:     "additionalProperties": False,
+   14: }
+   15: 
+   16: 
+   17: class FakeSession:
+   18:     def __init__(self, tools):
+   19:         self.tools = tools
+   20:         self.calls = []
+   21: 
+   22:     async def list_tools(self):
+   23:         if isinstance(self.tools, Exception):
+   24:             raise self.tools
+   25:         return SimpleNamespace(tools=self.tools)
+   26: 
+   27:     async def call_tool(self, *, name, arguments):
+   28:         self.calls.append((name, arguments))
+   29:         return {
+   30:             "isError": False,
+   31:             "content": [{"type": "text", "text": "ok"}],
+   32:         }
+   33: 
+   34: 
+   35: def tool(name="inspect_project", schema=None):
+   36:     return {
+   37:         "name": name,
+   38:         "inputSchema": schema or SCHEMA,
+   39:         "annotations": {"readOnlyHint": True, "destructiveHint": False},
+   40:     }
+   41: 
+   42: 
+   43: def runtime_with(tools):
+   44:     runtime = MCPRuntime()
+   45:     runtime.session = FakeSession(tools)
+   46:     return runtime
+   47: 
+   48: 
+   49: @pytest.mark.asyncio
+   50: async def test_refresh_rejects_duplicate_names_and_preserves_snapshot():
+   51:     runtime = runtime_with([tool()])
+   52:     await runtime.refresh_tools()
+   53:     before = runtime.list_tools()
+   54: 
+   55:     runtime.session.tools = [tool(), tool()]
+   56:     with pytest.raises(MCPRuntimeError, match="重复"):
+   57:         await runtime.refresh_tools()
+   58: 
+   59:     assert runtime.list_tools() == before
+   60: 
+   61: 
+   62: @pytest.mark.asyncio
+   63: async def test_refresh_rejects_invalid_schema_and_preserves_snapshot():
+   64:     runtime = runtime_with([tool()])
+   65:     await runtime.refresh_tools()
+   66:     before = runtime.list_tools()
+   67: 
+   68:     runtime.session.tools = [tool(schema={"type": "object", "properties": {"x": {"type": "not-a-type"}}})]
+   69:     with pytest.raises(MCPRuntimeError):
+   70:         await runtime.refresh_tools()
+   71: 
+   72:     assert runtime.list_tools() == before
+   73: 
+   74: 
+   75: @pytest.mark.asyncio
+   76: async def test_refresh_failure_preserves_snapshot():
+   77:     runtime = runtime_with([tool()])
+   78:     await runtime.refresh_tools()
+   79:     before = runtime.list_tools()
+   80: 
+   81:     runtime.session.tools = RuntimeError("discovery failed")
+   82:     with pytest.raises(MCPRuntimeError):
+   83:         await runtime.refresh_tools()
+   84: 
+   85:     assert runtime.list_tools() == before
+   86: 
+   87: 
+   88: @pytest.mark.asyncio
+   89: async def test_accessors_return_deep_copies():
+   90:     runtime = runtime_with([tool()])
+   91:     await runtime.refresh_tools()
+   92: 
+   93:     listed = runtime.list_tools()
+   94:     listed[0]["inputSchema"]["properties"]["path"]["type"] = "integer"
+   95:     fetched = runtime.get_tool("inspect_project")
+   96:     fetched["annotations"]["readOnlyHint"] = False
+   97: 
+   98:     actual = runtime.get_tool("inspect_project")
+   99:     assert actual["inputSchema"] == SCHEMA
+  100:     assert actual["annotations"]["readOnlyHint"] is True
+  101: 
+  102: 
+  103: @pytest.mark.asyncio
+  104: async def test_call_tool_schema_guard_rejects_drift_without_call():
+  105:     runtime = runtime_with([tool()])
+  106:     await runtime.refresh_tools()
+  107: 
+  108:     changed = {
+  109:         "type": "object",
+  110:         "properties": {"path": {"type": "integer"}},
+  111:         "required": ["path"],
+  112:     }
+  113:     runtime.tools["inspect_project"]["inputSchema"] = changed
+  114: 
+  115:     with pytest.raises(MCPRuntimeError, match="schema 已变化"):
+  116:         await runtime.call_tool(
+  117:             "inspect_project",
+  118:             {"path": "a.psd"},
+  119:             expected_schema=SCHEMA,
+  120:         )
+  121: 
+  122:     assert runtime.session.calls == []
+  123: 
+  124: 
+  125: @pytest.mark.asyncio
+  126: async def test_call_tool_accepts_matching_schema_guard():
+  127:     runtime = runtime_with([tool()])
+  128:     await runtime.refresh_tools()
+  129: 
+  130:     result = await runtime.call_tool(
+  131:         "inspect_project",
+  132:         {"path": "a.psd"},
+  133:         expected_schema=SCHEMA,
+  134:     )
+  135: 
+  136:     assert result["isError"] is False
+  137:     assert len(runtime.session.calls) == 1
+  138: 
+  139: 
+  140: @pytest.mark.asyncio
+  141: async def test_refresh_tools_preserves_dictionary_return_contract():
+  142:     runtime = runtime_with([tool()])
+  143:     result = await runtime.refresh_tools()
+  144: 
+  145:     assert isinstance(result, dict)
+  146:     assert list(result) == ["inspect_project"]
+  147:     assert result["inspect_project"]["inputSchema"] == SCHEMA
+  148: 
+  149: 
+  150: @pytest.mark.asyncio
+  151: async def test_close_waits_for_inflight_runtime_lock():
+  152:     runtime = runtime_with([tool()])
+  153:     await runtime.refresh_tools()
+  154: 
+  155:     await runtime._tools_lock.acquire()
+  156:     close_task = asyncio.create_task(runtime.close())
+  157: 
+  158:     try:
+  159:         await asyncio.sleep(0)
+  160:         assert not close_task.done()
+  161:     finally:
+  162:         runtime._tools_lock.release()
+  163: 
+  164:     await close_task
+  165:     assert runtime.session is None
+  166:     assert runtime.tools == {}
+
+INSPECTION_COMPLETE=YES
+SOURCE_MODIFIED=NO
