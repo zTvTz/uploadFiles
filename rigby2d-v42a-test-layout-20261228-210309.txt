@@ -1,0 +1,212 @@
+PROJECT=D:\AIProjects\Rigby2D-MCP
+INSPECTION_ONLY=YES
+
+PACKAGE_JSON_BEGIN
+{
+  "name": "rigby2d",
+  "version": "0.6.2",
+  "description": "Rigby2D: open-source 2D skeletal animation for games, films and interactive experiences. Built-in MCP server for AI assistants.",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "type": "module",
+  "author": "jaisurya-dev-art (https://github.com/jaisurya-dev-art)",
+  "homepage": "https://github.com/jaisurya-dev-art/rigby2d#readme",
+  "bugs": "https://github.com/jaisurya-dev-art/rigby2d/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaisurya-dev-art/rigby2d.git"
+  },
+  "bin": {
+    "rigby": "bin/rigby.js",
+    "rigby2d-mcp": "src/mcp/server.js"
+  },
+  "keywords": [
+    "animation",
+    "skeletal-animation",
+    "2d",
+    "rigging",
+    "gamedev",
+    "film",
+    "interactive",
+    "tauri",
+    "editor",
+    "mcp",
+    "ai"
+  ],
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri",
+    "web:dev": "vite",
+    "web:build": "vite build",
+    "test": "node --test \"test/*.test.js\"",
+    "build:mcpb": "node mcpb/build.mjs",
+    "build:phaser": "node runtimes/phaser/build.mjs",
+    "build:pixi": "node runtimes/pixi/build.mjs",
+    "build:pixi:npm": "npm run build --prefix runtimes/pixi",
+    "typecheck:pixi": "tsc -p runtimes/pixi/tsconfig.json",
+    "verify:pixi:npm": "npm run verify --prefix runtimes/pixi",
+    "site:dev": "vite --config site/vite.config.js",
+    "site:build": "node runtimes/phaser/build.mjs && vite build --config site/vite.config.js && vite build --base=/editor/ --outDir _site/editor --emptyOutDir",
+    "build:cocos": "node runtimes/cocos/build.mjs",
+    "ui:check": "node test/ui/check.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@codemirror/lang-python": "^6.2.1",
+    "@huggingface/transformers": "^4.3.1",
+    "@mediapipe/tasks-vision": "^1.3.0",
+    "@tauri-apps/api": "^2.12.3",
+    "@tauri-apps/plugin-dialog": "^2.8.2",
+    "@tauri-apps/plugin-fs": "^2.7.0",
+    "@tauri-apps/plugin-http": "^2.8.3",
+    "@tauri-apps/plugin-opener": "^2.7.2",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
+    "ag-psd": "^31.0.3",
+    "codemirror": "^6.0.2",
+    "paper": "^0.17.0",
+    "perfect-freehand": "^1.2.3",
+    "pyodide": "^314.0.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "@tauri-apps/cli": "^2.12.2",
+    "highlight.js": "^11.12.0",
+    "marked": "^18.1.1",
+    "pixi.js": "^8.22.0",
+    "playwright": "^1.64.1",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.4"
+  }
+}
+
+PACKAGE_JSON_END
+
+TEST_FILES_BEGIN
+src\editor\inspector.js
+test\addons.test.js
+test\addslot.test.js
+test\analytics.test.js
+test\animnames.test.js
+test\aseprite.test.js
+test\atlaspack.test.js
+test\autorig.test.js
+test\binary.test.js
+test\binary42.test.js
+test\blend2d.test.js
+test\cli.test.js
+test\clipping.test.js
+test\commandsearch.test.js
+test\communitydemos.test.js
+test\constraintdata.test.js
+test\constraintoffsets.test.js
+test\constraints.test.js
+test\core.test.js
+test\curveauto.test.js
+test\defold.test.js
+test\docklayout.test.js
+test\dragonbones.test.js
+test\draw.test.js
+test\editmenu.test.js
+test\editor.test.js
+test\filmfx.test.js
+test\firstkey.test.js
+test\gif.test.js
+test\i18n.test.js
+test\imagefolders.test.js
+test\interop.test.js
+test\keyclip.test.js
+test\keymap.test.js
+test\keyorder.test.js
+test\layouts.test.js
+test\lipsync.test.js
+test\machinedata.test.js
+test\machineedit.test.js
+test\machinelint.test.js
+test\machinepreview.test.js
+test\mcp.test.js
+test\mcpauthoring.test.js
+test\mcpbatch.test.js
+test\mcpconstraints.test.js
+test\mcpcontrols.test.js
+test\mcpfilm.test.js
+test\mcprig.test.js
+test\mcpscene.test.js
+test\meshgen.test.js
+test\meshgeom.test.js
+test\mocap.test.js
+test\nudge.test.js
+test\onion.test.js
+test\output.test.js
+test\pixelgrid.test.js
+test\pixi.test.js
+test\pixi-wasm.test.js
+test\playcontrols.test.js
+test\playmotion.test.js
+test\playrange.test.js
+test\playstage.test.js
+test\playstarter.test.js
+test\pngset.test.js
+test\poses.test.js
+test\posesvg.test.js
+test\posewire.test.js
+test\premultiplied.test.js
+test\psdparts.test.js
+test\recent.test.js
+test\recovery.test.js
+test\registry.test.js
+test\reimport.test.js
+test\releasepost.test.js
+test\render.test.js
+test\rigops.test.js
+test\rootmotion.test.js
+test\savename.test.js
+test\scene.test.js
+test\scripting.test.js
+test\select.test.js
+test\settle.test.js
+test\setupmove.test.js
+test\share.test.js
+test\skins.test.js
+test\slotbone.test.js
+test\slotgroups.test.js
+test\soundevents.test.js
+test\spritesheet.test.js
+test\state.test.js
+test\statemachine.test.js
+test\statemachine-play.test.js
+test\statemachine-pose.test.js
+test\svgimport.test.js
+test\texturefilter.test.js
+test\themes.test.js
+test\timeops.test.js
+test\turn.test.js
+test\tutorials.test.js
+test\ui-lint.test.js
+test\vectorart.test.js
+test\visibility.test.js
+test\warp.test.js
+test\weightops.test.js
+test\winfit.test.js
+test\workspaces.test.js
+TEST_FILES_END
+
+NODE_VERSION
+v22.24.0
+
+NPM_VERSION
+10.9.9
+
+SOURCE_HASH
+370141FFCFDDEBC9D318C103ECEA4D5E1E5E839A16857A3E9DBE76563FF160BF
+
+GIT_STATUS_BEGIN
+ M bin/rigby.js
+ M package-lock.json
+ M src/mcp/server.js
+GIT_STATUS_END
