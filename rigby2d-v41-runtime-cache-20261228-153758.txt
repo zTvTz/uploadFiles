@@ -1,0 +1,57 @@
+RIGBY2D V4.1 RUNTIME CACHE PATCH
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v41-runtime-cache-20261228-153758
+REPORT=D:\杂物\uploadFiles\rigby2d-v41-runtime-cache-20261228-153758.txt
+BASELINE src/rigby2d_agent/mcp_runtime.py: 8aea30586f15c8ab96b546d58037feb4a3a42173ec3ace962192d4fa81941abc
+BASELINE src/rigby2d_agent/tool_execution_loop.py: 09760817d5ea31bd48ed171fc97724582f3cd587a77df5bc8066fe6c0076743f
+BACKUP_CREATED=YES
+AST_PARSE=PASS
+
+===== TARGETED TESTS =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..........................................                               [100%]
+42 passed in 1.65s
+
+EXIT_CODE=0
+
+===== FULL TEST SUITE =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 55%]
+........................................................................ [ 70%]
+........................................................................ [ 84%]
+........................................................................ [ 98%]
+......                                                                   [100%]
+504 passed, 6 subtests passed in 16.48s
+
+EXIT_CODE=0
+
+===== GIT DIFF CHECK =====
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+EXIT_CODE=0
+
+===== FINAL HASHES =====
+src/rigby2d_agent/mcp_runtime.py  e0be94cf049d328b943167bfcd31b55fe6dbef755266f52f7e933ed8605bd99a
+src/rigby2d_agent/tool_execution_loop.py  a682e0b0375cfa67d7583f27b6749e7000d1cb279587bd9a56f705ffaf34c106
+tests/test_v41_runtime_contract.py  a4bb87ae6699223853374527cb1c4516db8e5e7b53b427b2c0f03c04501d94bb
+PATCH_RESULT=PASS
+AUTO_ROLLBACK=NO
+GIT_INDEX=NOT_TOUCHED
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v41-runtime-cache-20261228-153758

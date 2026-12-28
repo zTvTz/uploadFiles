@@ -1,0 +1,64 @@
+RIGBY2D V4.1 RUNTIME CACHE PATCH
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v41-runtime-cache-20261228-153528
+REPORT=D:\杂物\uploadFiles\rigby2d-v41-runtime-cache-20261228-153528.txt
+BASELINE src/rigby2d_agent/mcp_runtime.py: 8aea30586f15c8ab96b546d58037feb4a3a42173ec3ace962192d4fa81941abc
+BASELINE src/rigby2d_agent/tool_execution_loop.py: 09760817d5ea31bd48ed171fc97724582f3cd587a77df5bc8066fe6c0076743f
+BACKUP_CREATED=YES
+AST_PARSE=PASS
+
+===== TARGETED TESTS =====
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..F.......................................                               [100%]
+================================== FAILURES ===================================
+___________________ test_refresh_failure_preserves_snapshot ___________________
+
+    @pytest.mark.asyncio
+    async def test_refresh_failure_preserves_snapshot():
+        runtime = runtime_with([tool()])
+        await runtime.refresh_tools()
+        before = runtime.list_tools()
+    
+        runtime.session.tools = RuntimeError("discovery failed")
+        with pytest.raises(MCPRuntimeError):
+>           await runtime.refresh_tools()
+
+tests\test_v41_runtime_contract.py:83: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\rigby2d_agent\mcp_runtime.py:117: in refresh_tools
+    response = await self.session.list_tools()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <test_v41_runtime_contract.FakeSession object at 0x000002187E339F40>
+
+    async def list_tools(self):
+        if isinstance(self.tools, Exception):
+>           raise self.tools
+E           RuntimeError: discovery failed
+
+tests\test_v41_runtime_contract.py:24: RuntimeError
+---------------------------- Captured stdout call -----------------------------
+[MCP] 工具缓存完成：1 个
+=========================== short test summary info ===========================
+FAILED tests/test_v41_runtime_contract.py::test_refresh_failure_preserves_snapshot
+1 failed, 41 passed in 2.80s
+
+EXIT_CODE=1
+
+PATCH_RESULT=FAIL
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v41-runtime-cache-20261228-153526.py", line 569, in main
+    run(
+  File "D:\杂物\uploadFiles\rigby2d-v41-runtime-cache-20261228-153526.py", line 57, in run
+    raise RuntimeError(f"{label} failed with exit code {p.returncode}")
+RuntimeError: TARGETED TESTS failed with exit code 1
+
+
+===== AUTO ROLLBACK =====
+ROLLBACK src/rigby2d_agent/mcp_runtime.py: 8aea30586f15c8ab96b546d58037feb4a3a42173ec3ace962192d4fa81941abc expected_backup=8aea30586f15c8ab96b546d58037feb4a3a42173ec3ace962192d4fa81941abc
+ROLLBACK src/rigby2d_agent/tool_execution_loop.py: 09760817d5ea31bd48ed171fc97724582f3cd587a77df5bc8066fe6c0076743f expected_backup=09760817d5ea31bd48ed171fc97724582f3cd587a77df5bc8066fe6c0076743f
+AUTO_ROLLBACK=YES
