@@ -1,0 +1,69 @@
+RIGBY2D V4.2 LOCAL PERMISSION POLICY PATCH
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v42-permission-policy-20261228-224611
+SCOPE=AGENT_ONLY
+
+BASELINE src/rigby2d_agent/tool_execution_loop.py SHA256=a682e0b0375cfa67d7583f27b6749e7000d1cb279587bd9a56f705ffaf34c106
+BASELINE src/rigby2d_agent/task_verifier.py SHA256=5be9343c4d28014e13d77a939daa22feb71ea72eb842265c54613df2e08b1ba5
+BASELINE tests/test_tool_execution_loop.py SHA256=b63e7e2a19f03cf181f4f36c5096dbfdecc14a6ef39b7c81298e8a7d2716d89c
+BASELINE tests/test_task_verifier.py SHA256=77b556132889a0f08fb685fad29f3d5e027ac53f5f9392e0a3dab1079246f3f7
+
+BACKUP_CREATED=YES
+
+PATCH_APPLIED=YES
+PERMISSION_INVENTORY=10_READ_ONLY + 60_MUTATING
+MCP_ANNOTATIONS_USED_FOR_AUTHORIZATION=NO
+
+--- TARGETED TESTS ---
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q tests/test_tool_execution_loop.py tests/test_task_verifier.py
+............................                                             [100%]
+28 passed in 2.53s
+
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+EXIT_CODE=0
+
+--- FULL TEST SUITE ---
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 55%]
+........................................................................ [ 69%]
+........................................................................ [ 84%]
+........................................................................ [ 98%]
+.........                                                                [100%]
+507 passed, 6 subtests passed in 16.33s
+
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+EXIT_CODE=0
+
+--- GIT DIFF CHECK ---
+COMMAND: git diff --check -- src/rigby2d_agent/tool_permissions.py src/rigby2d_agent/tool_execution_loop.py src/rigby2d_agent/task_verifier.py tests/test_tool_execution_loop.py tests/test_task_verifier.py
+
+STDERR:
+warning: in the working copy of 'src/rigby2d_agent/task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+EXIT_CODE=0
+
+--- FINAL TARGET HASHES ---
+src/rigby2d_agent/tool_execution_loop.py SHA256=079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27
+src/rigby2d_agent/task_verifier.py SHA256=b1a18636ee6f391453154bd0c3fbfee944c3841f7d86b66a69c2faf7c9f856cd
+tests/test_tool_execution_loop.py SHA256=d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+tests/test_task_verifier.py SHA256=cfba1e51f3fa6f4c487747cb77ebc19c4197508864e1592266462ba834af25fe
+src/rigby2d_agent/tool_permissions.py SHA256=7f1205a589fc4546755020739e0983db177033542b92536fab05954c49e7d058
+
+RESULT=SUCCESS
+ROLLBACK=NOT_REQUIRED
