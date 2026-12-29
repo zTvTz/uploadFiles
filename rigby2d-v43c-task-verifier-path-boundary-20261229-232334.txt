@@ -1,0 +1,31 @@
+=== V4.3-C TaskVerifier path boundary patch ===
+STAMP=20261229-232334
+PROJECT=D:\AIProjects\Rigby2D-Agent
+
+=== 1. Baseline verification ===
+SOURCE_SHA256=555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+TEST_SHA256=6f2f321a01478bd794fb33beac31fc51a3a4ad3d2b11f77d7af00005b2bdbfca
+BASELINE=VERIFIED
+
+=== 2. Create verified backup ===
+BACKUP=VERIFIED
+BACKUP_PATH=D:\AIProjects\Rigby2D-Agent\backups\v43c-task-verifier-path-boundary-20261229-232334
+
+=== 3. Prepare patcher ===
+PATCHER=D:\杂物\uploadFiles\patch-v43c-task-verifier-path-boundary-20261229-232334.py
+
+=== 4. Apply patch ===
+PATCH_EXIT_CODE=0
+NEW_SOURCE_SHA256=0040ef01d957fded2e284a24206e791042c9af489447f8e39a632bc1a28656a8
+NEW_TEST_SHA256=0ffeece8ea9873d10262b0f3cd95db515c6e249f7e6595b404b0216812e67749
+
+=== 5. Targeted tests ===
+TARGETED_EXIT_CODE=1
+TARGETED_STDOUT=D:\杂物\uploadFiles\pytest-v43c-targeted-20261229-232334.stdout
+TARGETED_STDERR=D:\杂物\uploadFiles\pytest-v43c-targeted-20261229-232334.stderr
+FAILURE=Targeted tests failed with exit code 1.
+
+=== Automatic rollback ===
+ROLLBACK=SUCCESS
+RESTORED_SOURCE_SHA256=555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+RESTORED_TEST_SHA256=6f2f321a01478bd794fb33beac31fc51a3a4ad3d2b11f77d7af00005b2bdbfca

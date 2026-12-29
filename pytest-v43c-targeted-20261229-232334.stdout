@@ -1,0 +1,181 @@
+FF.F.FFFF...s                                                            [100%]
+================================== FAILURES ===================================
+_______________ test_success_requires_validation_and_inspection _______________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_success_requires_validati0')
+
+    @pytest.mark.asyncio
+    async def test_success_requires_validation_and_inspection(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime()
+        verifier = TaskVerifier(runtime)
+    
+        result = await verifier.verify(
+            "Inspect project structure",
+            str(project),
+        )
+    
+>       assert result["status"] == "passed"
+E       AssertionError: assert 'failed' == 'passed'
+E         
+E         - passed
+E         + failed
+
+tests\test_task_verifier.py:86: AssertionError
+______________________ test_validation_failure_is_failed ______________________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_validation_failure_is_fai0')
+
+    @pytest.mark.asyncio
+    async def test_validation_failure_is_failed(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime(project_result={"valid": False})
+        result = await TaskVerifier(runtime).verify(
+            "Inspect project",
+            str(project),
+        )
+    
+        assert result["status"] == "failed"
+>       assert result["failed"]
+E       assert []
+
+tests\test_task_verifier.py:104: AssertionError
+____________ test_annotations_cannot_deny_trusted_read_only_tools _____________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_annotations_cannot_deny_t0')
+
+    @pytest.mark.asyncio
+    async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime(
+            annotations={
+                "validate_project": {},
+                "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+            }
+        )
+    
+        result = await TaskVerifier(runtime).verify(
+            "Inspect project",
+            str(project),
+        )
+    
+>       assert result["status"] == "passed"
+E       AssertionError: assert 'failed' == 'passed'
+E         
+E         - passed
+E         + failed
+
+tests\test_task_verifier.py:138: AssertionError
+_________________ test_tool_exception_does_not_report_success _________________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_tool_exception_does_not_r0')
+
+    @pytest.mark.asyncio
+    async def test_tool_exception_does_not_report_success(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+    
+        result = await TaskVerifier(runtime).verify(
+            "Inspect project",
+            str(project),
+        )
+    
+>       assert result["status"] == "needs_review"
+E       AssertionError: assert 'failed' == 'needs_review'
+E         
+E         - needs_review
+E         + failed
+
+tests\test_task_verifier.py:173: AssertionError
+___________________ test_list_tools_exception_needs_review ____________________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_list_tools_exception_need0')
+
+    @pytest.mark.asyncio
+    async def test_list_tools_exception_needs_review(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+        runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+        result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+>       assert result["status"] == "needs_review"
+E       AssertionError: assert 'failed' == 'needs_review'
+E         
+E         - needs_review
+E         + failed
+
+tests\test_task_verifier.py:184: AssertionError
+__________________ test_missing_validation_tool_needs_review __________________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_missing_validation_tool_n0')
+
+    @pytest.mark.asyncio
+    async def test_missing_validation_tool_needs_review(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime()
+        runtime.tools.pop("validate_project")
+    
+        result = await TaskVerifier(runtime).verify(
+            "Inspect project",
+            str(project),
+        )
+    
+>       assert result["status"] == "needs_review"
+E       AssertionError: assert 'failed' == 'needs_review'
+E         
+E         - needs_review
+E         + failed
+
+tests\test_task_verifier.py:201: AssertionError
+__________ test_task_verifier_passes_expected_schema_to_mcp_runtime ___________
+
+tmp_path = WindowsPath('D:/杂物/uploadFiles/pytest-v43c-path-boundary-20261229-232334/test_task_verifier_passes_expe0')
+
+    @pytest.mark.asyncio
+    async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+        from rigby2d_agent.mcp_runtime import MCPRuntime
+    
+        class GuardedRuntime(FakeRuntime, MCPRuntime):
+            def __init__(self):
+                FakeRuntime.__init__(self)
+                self.expected_schemas = []
+    
+            async def call_tool(self, name, arguments=None, *, expected_schema=None):
+                self.expected_schemas.append((name, expected_schema))
+                return await FakeRuntime.call_tool(self, name, arguments)
+    
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = GuardedRuntime()
+        result = await TaskVerifier(runtime).verify(
+            "Inspect project",
+            str(project),
+        )
+    
+>       assert result["status"] == "passed"
+E       AssertionError: assert 'failed' == 'passed'
+E         
+E         - passed
+E         + failed
+
+tests\test_task_verifier.py:225: AssertionError
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:284: Directory symlink creation is unavailable: [WinError 1314] 客户端没有所需的特权。: 'D:\\杂物\\uploadFiles\\pytest-v43c-path-boundary-20261229-232334\\test_resolve_path_rejects_syml0-outside' -> 'D:\\杂物\\uploadFiles\\pytest-v43c-path-boundary-20261229-232334\\test_resolve_path_rejects_syml0\\outside-link'
+FAILED tests/test_task_verifier.py::test_success_requires_validation_and_inspection
+FAILED tests/test_task_verifier.py::test_validation_failure_is_failed - asser...
+FAILED tests/test_task_verifier.py::test_annotations_cannot_deny_trusted_read_only_tools
+FAILED tests/test_task_verifier.py::test_tool_exception_does_not_report_success
+FAILED tests/test_task_verifier.py::test_list_tools_exception_needs_review - ...
+FAILED tests/test_task_verifier.py::test_missing_validation_tool_needs_review
+FAILED tests/test_task_verifier.py::test_task_verifier_passes_expected_schema_to_mcp_runtime
+7 failed, 5 passed, 1 skipped in 1.77s
