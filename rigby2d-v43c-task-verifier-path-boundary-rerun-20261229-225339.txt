@@ -1,0 +1,38 @@
+﻿**********************
+Windows PowerShell 脚本开始
+开始时间: 20261229225339
+用户名: LAPTOP-GK0HONRQ\z1752
+RunAs 用户: LAPTOP-GK0HONRQ\z1752
+配置名称: 
+计算机: LAPTOP-GK0HONRQ (Microsoft Windows NT 10.0.26300.0)
+主机应用程序: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+进程 ID: 28536
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+=== V4.3-C TaskVerifier path boundary rerun ===
+BASELINE=VERIFIED
+BACKUP=VERIFIED
+Backup path: D:\AIProjects\Rigby2D-Agent\backups\v43c-task-verifier-path-boundary-rerun-20261229-225339
+
+PATCH=APPLIED
+New source SHA256: 6DE1E62A3F66D21469AACC40003E4B4ABC55397EDC2E2F875A5F88DFE9E9FD98
+New tests SHA256:  7881EB8E44AF8AA73F4D29FD39BF1893D5CAF8E528AE39AC0BE00AA09BC10D82
+
+=== Targeted tests ===
+PS>TerminatingError(python.exe):“已停止该运行的命令，因为首选项变量“ErrorActionPreference”或通用参数设置为 Stop: D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.”
+>> TerminatingError(python.exe):“已停止该运行的命令，因为首选项变量“ErrorActionPreference”或通用参数设置为 Stop: D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.”
+
+FAILURE=D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+Restoring target files...
+ROLLBACK=SUCCESS
+**********************
+Windows PowerShell 脚本结束
+结束时间: 20261229225340
+**********************
