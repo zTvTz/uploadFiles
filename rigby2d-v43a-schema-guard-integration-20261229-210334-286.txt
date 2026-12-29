@@ -1,0 +1,20 @@
+RIGBY2D V4.3-A SCHEMA GUARD INTEGRATION PATCH
+TIME=2026-12-29T21:03:34
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BASELINE src/rigby2d_agent/tool_execution_loop.py 079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27
+BASELINE tests/test_execution_controller.py a061c8b037134bcc92e51b89af4dc96719ef30cb579f26b668f9879ed1105604
+BASELINE tests/test_local_tool_calling_integration.py 584a986d2c41c2b24cdb7768b730545dfdc0e885e579417e20483454cf0f8a02
+BASELINE tests/test_model_escalation_integration.py d25f23cf458b65598a34f45306680d9210419baeef7fc84b108b6ea69dee9a59
+BASELINE tests/test_model_tier_integration.py 2691a2f02968052e452cc63c16fec1062b6586099ea6d2a0a8fda2f1b356d0eb
+BASELINE tests/test_tool_execution_escalation.py 839687db25d8db3d0e43a49085386ec99ab117ab297885b722c029577de64c47
+BASELINE tests/test_tool_execution_loop.py d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+
+RESULT=FAILED
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v43a-schema-guard-integration-20261229-210334-286.py", line 229, in <module>
+    sources[escalation_rel] = replace_once(
+                              ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v43a-schema-guard-integration-20261229-210334-286.py", line 50, in replace_once
+    raise RuntimeError(
+RuntimeError: Model escalation RecordingMCP anchor count=0, expected exactly 1.
+
