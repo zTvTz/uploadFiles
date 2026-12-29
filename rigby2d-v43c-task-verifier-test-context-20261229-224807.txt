@@ -1,0 +1,258 @@
+﻿FILE: tests\test_task_verifier.py
+TOTAL_LINES: 252
+SHA256:
+6F2F321A01478BD794FB33BEAC31FC51A3A4AD3D2B11F77D7AF00005B2BDBFCA
+
+===== FULL TEST FILE =====
+   1: import pytest
+   2: 
+   3: from rigby2d_agent.task_verifier import TaskVerifier
+   4: 
+   5: 
+   6: SCHEMA = {
+   7:     "type": "object",
+   8:     "properties": {
+   9:         "path": {"type": "string"},
+  10:     },
+  11:     "required": ["path"],
+  12:     "additionalProperties": False,
+  13: }
+  14: 
+  15: READ_ONLY = {
+  16:     "readOnlyHint": True,
+  17:     "destructiveHint": False,
+  18: }
+  19: 
+  20: 
+  21: class FakeRuntime:
+  22:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+  23:         self.project_result = project_result or {
+  24:             "valid": True,
+  25:             "bones": 3,
+  26:         }
+  27:         self.annotations = annotations or {}
+  28:         self.error = error
+  29:         self.list_error = list_error
+  30:         self.calls = []
+  31: 
+  32:         self.tools = {
+  33:             name: {
+  34:                 "name": name,
+  35:                 "description": name,
+  36:                 "inputSchema": SCHEMA,
+  37:                 "annotations": self.annotations.get(name, READ_ONLY),
+  38:             }
+  39:             for name in (
+  40:                 "inspect_project",
+  41:                 "validate_project",
+  42:                 "describe_rig",
+  43:             )
+  44:         }
+  45: 
+  46:     def list_tools(self):
+  47:         if self.list_error:
+  48:             raise self.list_error
+  49:         return list(self.tools.values())
+  50: 
+  51:     def get_tool(self, name):
+  52:         return self.tools[name]
+  53: 
+  54:     async def call_tool(self, name, arguments):
+  55:         self.calls.append((name, arguments))
+  56: 
+  57:         if self.error:
+  58:             raise self.error
+  59: 
+  60:         if name == "validate_project":
+  61:             payload = self.project_result
+  62:         else:
+  63:             payload = {"summary": "inspection evidence"}
+  64: 
+  65:         return {
+  66:             "isError": False,
+  67:             "structuredContent": payload,
+  68:             "content": [],
+  69:         }
+  70: 
+  71: 
+  72: @pytest.mark.asyncio
+  73: async def test_success_requires_validation_and_inspection(tmp_path):
+  74:     project = tmp_path / "Character.rigby"
+  75:     project.write_text("test", encoding="utf-8")
+  76: 
+  77:     runtime = FakeRuntime()
+  78:     verifier = TaskVerifier(runtime)
+  79: 
+  80:     result = await verifier.verify(
+  81:         "Inspect project structure",
+  82:         str(project),
+  83:     )
+  84: 
+  85:     assert result["status"] == "passed"
+  86:     assert "validate_project" in result["passed"]
+  87:     assert "inspect_project" in result["passed"]
+  88:     assert len(runtime.calls) == 2
+  89: 
+  90: 
+  91: @pytest.mark.asyncio
+  92: async def test_validation_failure_is_failed(tmp_path):
+  93:     project = tmp_path / "Character.rigby"
+  94:     project.write_text("test", encoding="utf-8")
+  95: 
+  96:     runtime = FakeRuntime(project_result={"valid": False})
+  97:     result = await TaskVerifier(runtime).verify(
+  98:         "Inspect project",
+  99:         str(project),
+ 100:     )
+ 101: 
+ 102:     assert result["status"] == "failed"
+ 103:     assert result["failed"]
+ 104: 
+ 105: 
+ 106: @pytest.mark.asyncio
+ 107: async def test_missing_project_file_fails_without_tool_calls(tmp_path):
+ 108:     runtime = FakeRuntime()
+ 109:     missing = tmp_path / "missing.rigby"
+ 110: 
+ 111:     result = await TaskVerifier(runtime).verify(
+ 112:         "Inspect project",
+ 113:         str(missing),
+ 114:     )
+ 115: 
+ 116:     assert result["status"] == "failed"
+ 117:     assert runtime.calls == []
+ 118: 
+ 119: 
+ 120: @pytest.mark.asyncio
+ 121: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+ 122:     project = tmp_path / "Character.rigby"
+ 123:     project.write_text("test", encoding="utf-8")
+ 124: 
+ 125:     runtime = FakeRuntime(
+ 126:         annotations={
+ 127:             "validate_project": {},
+ 128:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+ 129:         }
+ 130:     )
+ 131: 
+ 132:     result = await TaskVerifier(runtime).verify(
+ 133:         "Inspect project",
+ 134:         str(project),
+ 135:     )
+ 136: 
+ 137:     assert result["status"] == "passed"
+ 138:     assert {name for name, _ in runtime.calls} == {
+ 139:         "validate_project",
+ 140:         "inspect_project",
+ 141:     }
+ 142: 
+ 143: 
+ 144: def test_task_verifier_uses_local_tool_names_not_annotations():
+ 145:     assert TaskVerifier._read_only({
+ 146:         "name": "inspect_project",
+ 147:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+ 148:     }) is True
+ 149: 
+ 150:     assert TaskVerifier._read_only({
+ 151:         "name": "add_bone",
+ 152:         "annotations": READ_ONLY,
+ 153:     }) is False
+ 154: 
+ 155:     assert TaskVerifier._read_only({
+ 156:         "name": "unregistered_tool",
+ 157:         "annotations": READ_ONLY,
+ 158:     }) is False
+ 159: 
+ 160: @pytest.mark.asyncio
+ 161: async def test_tool_exception_does_not_report_success(tmp_path):
+ 162:     project = tmp_path / "Character.rigby"
+ 163:     project.write_text("test", encoding="utf-8")
+ 164: 
+ 165:     runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+ 166: 
+ 167:     result = await TaskVerifier(runtime).verify(
+ 168:         "Inspect project",
+ 169:         str(project),
+ 170:     )
+ 171: 
+ 172:     assert result["status"] == "needs_review"
+ 173:     assert result["errors"]
+ 174:     assert result["status"] != "passed"
+ 175: 
+ 176: 
+ 177: @pytest.mark.asyncio
+ 178: async def test_list_tools_exception_needs_review(tmp_path):
+ 179:     project = tmp_path / "Character.rigby"
+ 180:     project.write_text("test", encoding="utf-8")
+ 181:     runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+ 182:     result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+ 183:     assert result["status"] == "needs_review"
+ 184:     assert "Unable to list MCP tools" in result["errors"][0]
+ 185: 
+ 186: 
+ 187: @pytest.mark.asyncio
+ 188: async def test_missing_validation_tool_needs_review(tmp_path):
+ 189:     project = tmp_path / "Character.rigby"
+ 190:     project.write_text("test", encoding="utf-8")
+ 191: 
+ 192:     runtime = FakeRuntime()
+ 193:     runtime.tools.pop("validate_project")
+ 194: 
+ 195:     result = await TaskVerifier(runtime).verify(
+ 196:         "Inspect project",
+ 197:         str(project),
+ 198:     )
+ 199: 
+ 200:     assert result["status"] == "needs_review"
+ 201: 
+ 202: @pytest.mark.asyncio
+ 203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+ 204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+ 205: 
+ 206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+ 207:         def __init__(self):
+ 208:             FakeRuntime.__init__(self)
+ 209:             self.expected_schemas = []
+ 210: 
+ 211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+ 212:             self.expected_schemas.append((name, expected_schema))
+ 213:             return await FakeRuntime.call_tool(self, name, arguments)
+ 214: 
+ 215:     project = tmp_path / "Character.rigby"
+ 216:     project.write_text("test", encoding="utf-8")
+ 217: 
+ 218:     runtime = GuardedRuntime()
+ 219:     result = await TaskVerifier(runtime).verify(
+ 220:         "Inspect project",
+ 221:         str(project),
+ 222:     )
+ 223: 
+ 224:     assert result["status"] == "passed"
+ 225:     assert len(runtime.expected_schemas) == 2
+ 226:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+ 227:     assert {name for name, _ in runtime.expected_schemas} == {
+ 228:         "validate_project",
+ 229:         "inspect_project",
+ 230:     }
+ 231: 
+ 232: 
+ 233: @pytest.mark.asyncio
+ 234: async def test_verify_rejects_unknown_runtime_tool_name_without_calling_it(tmp_path):
+ 235:     project = tmp_path / "Character.rigby"
+ 236:     project.write_text("test", encoding="utf-8")
+ 237: 
+ 238:     class UnknownNameRuntime(FakeRuntime):
+ 239:         def get_tool(self, name):
+ 240:             tool = dict(self.tools[name])
+ 241:             tool["name"] = "future_unregistered_tool"
+ 242:             return tool
+ 243: 
+ 244:     runtime = UnknownNameRuntime()
+ 245:     result = await TaskVerifier(runtime).verify(
+ 246:         "Inspect project",
+ 247:         str(project),
+ 248:     )
+ 249: 
+ 250:     assert runtime.calls == []
+ 251:     assert result["status"] != "passed"
+ 252:     assert result["errors"] or result["warnings"]
