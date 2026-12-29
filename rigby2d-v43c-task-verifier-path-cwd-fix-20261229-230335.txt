@@ -1,0 +1,40 @@
+﻿**********************
+Windows PowerShell 脚本开始
+开始时间: 20261229230335
+用户名: LAPTOP-GK0HONRQ\z1752
+RunAs 用户: LAPTOP-GK0HONRQ\z1752
+配置名称: 
+计算机: LAPTOP-GK0HONRQ (Microsoft Windows NT 10.0.26300.0)
+主机应用程序: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+进程 ID: 28536
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+BASELINE=VERIFIED
+BACKUP=VERIFIED
+BACKUP_PATH=D:\AIProjects\Rigby2D-Agent\backups\v43c-task-verifier-path-cwd-fix-20261229-230335
+
+PATCH=APPLIED
+SOURCE_SHA256=6DE1E62A3F66D21469AACC40003E4B4ABC55397EDC2E2F875A5F88DFE9E9FD98
+TEST_SHA256=B62C1BB115389FCFB17BAF0CFBB8BCFCE9E15F0698E22D0F9BD6310FF12F07C9
+
+=== Targeted tests ===
+python.exe : Python 3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)] on win32
+所在位置 行:30 字符: 13
++             & $Exe @Args 1> "$Log.stdout" 2> "$Log.stderr"
++             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Python 3.12.10 ...MD64)] on win32:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+Type "help", "copyright", "credits" or "license" for more information.
+PS>TerminatingError():“管道已被停止。”
+>> TerminatingError():“管道已被停止。”
+**********************
+Windows PowerShell 脚本结束
+结束时间: 20261229230846
+**********************
