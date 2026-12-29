@@ -1,0 +1,857 @@
+﻿
+===== src\rigby2d_agent\task_verifier.py =====
+SHA256: 555B1F7A831432A40E3D44A44CC471607D04BB07B6567F2D8414FAB4700B1B5E
+TOTAL_LINES: 425
+--- LINES 1-45 ---
+    1: """Read-only task acceptance verifier for Rigby2D projects."""
+    2: 
+    3: import json
+    4: from collections.abc import Mapping
+    5: from pathlib import Path
+    6: from typing import Any
+    7: 
+    8: from rigby2d_agent.mcp_runtime import MCPRuntime, WORKSPACE
+    9: from rigby2d_agent.tool_permissions import is_read_only_tool
+   10: 
+   11: 
+   12: class TaskVerifier:
+   13:     """Verify project results using explicitly read-only MCP tools."""
+   14: 
+   15:     BASE_TOOLS = ("inspect_project", "validate_project")
+   16: 
+   17:     RIG_TOOLS = ("describe_rig",)
+   18:     ANIMATION_TOOLS = ("describe_animation", "sample_pose")
+   19: 
+   20:     def __init__(self, mcp_runtime):
+   21:         if not callable(getattr(mcp_runtime, "list_tools", None)):
+   22:             raise TypeError("mcp_runtime must implement list_tools().")
+   23: 
+   24:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   25:             raise TypeError("mcp_runtime must implement get_tool().")
+   26: 
+   27:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   28:             raise TypeError("mcp_runtime must implement call_tool().")
+   29: 
+   30:         self.runtime = mcp_runtime
+   31: 
+   32:     @staticmethod
+   33:     def _resolve_path(project_path: str) -> Path:
+   34:         if not isinstance(project_path, str) or not project_path.strip():
+   35:             raise ValueError("project_path must be a non-empty string.")
+   36: 
+   37:         path = Path(project_path)
+   38: 
+   39:         if not path.is_absolute():
+   40:             path = Path(WORKSPACE) / path
+   41: 
+   42:         return path.resolve()
+   43: 
+   44:     @staticmethod
+   45:     def _task_kind(task: str) -> str:
+--- LINES 100-425 ---
+  100: 
+  101:         return None
+  102: 
+  103:     @staticmethod
+  104:     def _make_result():
+  105:         return {
+  106:             "status": "needs_review",
+  107:             "passed": [],
+  108:             "failed": [],
+  109:             "checks": [],
+  110:             "errors": [],
+  111:             "warnings": [],
+  112:             "evidence": [],
+  113:         }
+  114: 
+  115:     def _record(
+  116:         self,
+  117:         result: dict[str, Any],
+  118:         name: str,
+  119:         status: str,
+  120:         message: str,
+  121:         evidence: Any = None,
+  122:     ):
+  123:         check = {
+  124:             "name": name,
+  125:             "status": status,
+  126:             "message": message,
+  127:         }
+  128: 
+  129:         result["checks"].append(check)
+  130: 
+  131:         if status == "passed":
+  132:             result["passed"].append(name)
+  133:         elif status == "failed":
+  134:             result["failed"].append(name)
+  135: 
+  136:         if evidence is not None:
+  137:             result["evidence"].append({
+  138:                 "tool": name,
+  139:                 "data": evidence,
+  140:             })
+  141: 
+  142:     async def verify(
+  143:         self,
+  144:         task: str,
+  145:         project_path: str,
+  146:         acceptance_criteria: Mapping[str, Any] | None = None,
+  147:         animation_name: str | None = None,
+  148:     ) -> dict[str, Any]:
+  149:         if not isinstance(task, str) or not task.strip():
+  150:             raise ValueError("task must be a non-empty string.")
+  151: 
+  152:         if acceptance_criteria is not None and not isinstance(
+  153:             acceptance_criteria, Mapping
+  154:         ):
+  155:             raise TypeError("acceptance_criteria must be a mapping.")
+  156: 
+  157:         result = self._make_result()
+  158: 
+  159:         try:
+  160:             path = self._resolve_path(project_path)
+  161:         except Exception as exc:
+  162:             result["status"] = "failed"
+  163:             result["errors"].append(str(exc))
+  164:             return result
+  165: 
+  166:         if not path.is_file():
+  167:             result["status"] = "failed"
+  168:             result["errors"].append(
+  169:                 f"Project file does not exist: {path}"
+  170:             )
+  171:             self._record(
+  172:                 result,
+  173:                 "project_file",
+  174:                 "failed",
+  175:                 "待验收项目文件不存在。",
+  176:             )
+  177:             return result
+  178: 
+  179:         self._record(
+  180:             result,
+  181:             "project_file",
+  182:             "passed",
+  183:             "待验收项目文件存在。",
+  184:             {"path": str(path), "size": path.stat().st_size},
+  185:         )
+  186: 
+  187:         try:
+  188:             available = {
+  189:                 item["name"]: item
+  190:                 for item in self.runtime.list_tools()
+  191:                 if isinstance(item, Mapping)
+  192:                 and isinstance(item.get("name"), str)
+  193:             }
+  194:         except Exception as exc:
+  195:             # MCP availability failures do not prove project failure.
+  196:             result["status"] = "needs_review"
+  197:             result["errors"].append(
+  198:                 f"Unable to list MCP tools: {type(exc).__name__}: {exc}"
+  199:             )
+  200:             return result
+  201: 
+  202:         kind = self._task_kind(task)
+  203: 
+  204:         required = list(self.BASE_TOOLS)
+  205: 
+  206:         if kind == "rig":
+  207:             required.extend(self.RIG_TOOLS)
+  208: 
+  209:         if kind == "animation":
+  210:             required.extend(self.RIG_TOOLS)
+  211: 
+  212:             if animation_name:
+  213:                 required.append("describe_animation")
+  214:                 required.append("sample_pose")
+  215:             else:
+  216:                 result["warnings"].append(
+  217:                     "动画任务未提供 animation_name，跳过指定动画时间线检查。"
+  218:                 )
+  219: 
+  220:         required = list(dict.fromkeys(required))
+  221: 
+  222:         passed_validation = False
+  223:         validation_explicitly_failed = False
+  224:         has_inspection = False
+  225:         required_evidence_complete = True
+  226: 
+  227:         for name in required:
+  228:             try:
+  229:                 tool = available.get(name)
+  230: 
+  231:                 if tool is None:
+  232:                     result["warnings"].append(
+  233:                         f"运行时没有注册验收工具：{name}"
+  234:                     )
+  235:                     required_evidence_complete = False
+  236:                     self._record(
+  237:                         result,
+  238:                         name,
+  239:                         "skipped",
+  240:                         "工具未注册，无法执行该项验收。",
+  241:                     )
+  242:                     continue
+  243: 
+  244:                 # Always retrieve the authoritative current definition.
+  245:                 tool = self.runtime.get_tool(name)
+  246: 
+  247:                 if not isinstance(tool, Mapping):
+  248:                     raise TypeError("get_tool() did not return a mapping.")
+  249: 
+  250:                 if not self._read_only(tool):
+  251:                     result["warnings"].append(
+  252:                         f"拒绝调用本地权限名单之外的验收工具：{name}"
+  253:                     )
+  254:                     required_evidence_complete = False
+  255:                     self._record(
+  256:                         result,
+  257:                         name,
+  258:                         "skipped",
+  259:                         "工具不在本地可信只读工具名单中。",
+  260:                     )
+  261:                     continue
+  262: 
+  263:                 schema = tool.get("inputSchema")
+  264: 
+  265:                 if not isinstance(schema, Mapping):
+  266:                     raise ValueError("Tool has no valid inputSchema.")
+  267: 
+  268:                 properties = schema.get("properties", {})
+  269:                 required_args = schema.get("required", [])
+  270: 
+  271:                 if not isinstance(properties, Mapping):
+  272:                     raise ValueError("Tool schema properties is invalid.")
+  273: 
+  274:                 arguments = {}
+  275: 
+  276:                 if "path" in properties:
+  277:                     arguments["path"] = str(path)
+  278: 
+  279:                 if name == "describe_animation":
+  280:                     if not animation_name:
+  281:                         required_evidence_complete = False
+  282:                         self._record(
+  283:                             result,
+  284:                             name,
+  285:                             "skipped",
+  286:                             "缺少 animation_name，无法满足工具参数。",
+  287:                         )
+  288:                         continue
+  289: 
+  290:                     arguments["animation"] = animation_name
+  291: 
+  292:                 if name == "sample_pose":
+  293:                     if animation_name and "animation" in properties:
+  294:                         arguments["animation"] = animation_name
+  295: 
+  296:                     if "time" in properties:
+  297:                         arguments["time"] = 0
+  298: 
+  299:                 missing = [
+  300:                     arg for arg in required_args
+  301:                     if arg not in arguments
+  302:                 ]
+  303: 
+  304:                 if missing:
+  305:                     required_evidence_complete = False
+  306:                     result["warnings"].append(
+  307:                         f"{name} 缺少无法安全推导的必需参数：{missing}"
+  308:                     )
+  309:                     self._record(
+  310:                         result,
+  311:                         name,
+  312:                         "skipped",
+  313:                         "无法安全构造完整的工具参数。",
+  314:                     )
+  315:                     continue
+  316: 
+  317:                 # Only arguments derived from the inspected schema are passed.
+  318:                 if not isinstance(arguments, dict):
+  319:                     raise TypeError("Tool arguments must be a dict.")
+  320: 
+  321:                 if isinstance(self.runtime, MCPRuntime):
+  322:                     raw = await self.runtime.call_tool(
+  323:                         name,
+  324:                         arguments,
+  325:                         expected_schema=schema,
+  326:                     )
+  327:                 else:
+  328:                     raw = await self.runtime.call_tool(name, arguments)
+  329: 
+  330:                 if isinstance(raw, Mapping) and raw.get("isError") is True:
+  331:                     raise RuntimeError("MCP returned isError=True.")
+  332: 
+  333:                 payload = self._extract_payload(raw)
+  334: 
+  335:                 if not isinstance(payload, Mapping) or not payload:
+  336:                     required_evidence_complete = False
+  337:                     result["warnings"].append(
+  338:                         f"{name} 没有返回可识别的结构化验收证据。"
+  339:                     )
+  340:                     self._record(
+  341:                         result,
+  342:                         name,
+  343:                         "unknown",
+  344:                         "工具已调用，但返回结果缺少可判定的结构化证据。",
+  345:                     )
+  346:                     continue
+  347: 
+  348:                 if name == "validate_project":
+  349:                     valid = payload.get("valid")
+  350: 
+  351:                     if valid is True:
+  352:                         passed_validation = True
+  353:                         self._record(
+  354:                             result,
+  355:                             name,
+  356:                             "passed",
+  357:                             "validate_project 明确返回 valid=True。",
+  358:                             payload,
+  359:                         )
+  360:                     elif valid is False:
+  361:                         validation_explicitly_failed = True
+  362:                         self._record(
+  363:                             result,
+  364:                             name,
+  365:                             "failed",
+  366:                             "validate_project 明确返回 valid=False。",
+  367:                             payload,
+  368:                         )
+  369:                         result["errors"].append(
+  370:                             "Rigby2D 项目验证未通过。"
+  371:                         )
+  372:                     else:
+  373:                         required_evidence_complete = False
+  374:                         self._record(
+  375:                             result,
+  376:                             name,
+  377:                             "unknown",
+  378:                             "验证结果没有明确的 valid 布尔值。",
+  379:                             payload,
+  380:                         )
+  381: 
+  382:                 elif name == "inspect_project":
+  383:                     has_inspection = True
+  384:                     self._record(
+  385:                         result,
+  386:                         name,
+  387:                         "passed",
+  388:                         "已取得项目结构检查证据。",
+  389:                         payload,
+  390:                     )
+  391: 
+  392:                 else:
+  393:                     self._record(
+  394:                         result,
+  395:                         name,
+  396:                         "passed",
+  397:                         "已取得只读工具返回的检查证据。",
+  398:                         payload,
+  399:                     )
+  400: 
+  401:             except Exception as exc:
+  402:                 required_evidence_complete = False
+  403:                 result["errors"].append(
+  404:                     f"{name}: {type(exc).__name__}: {exc}"
+  405:                 )
+  406:                 self._record(
+  407:                     result,
+  408:                     name,
+  409:                     "unknown",
+  410:                     f"工具调用或结果处理异常，无法完成验收：{type(exc).__name__}: {exc}",
+  411:                 )
+  412: 
+  413:         if validation_explicitly_failed:
+  414:             result["status"] = "failed"
+  415:         elif (
+  416:             passed_validation
+  417:             and has_inspection
+  418:             and required_evidence_complete
+  419:             and not result["failed"]
+  420:         ):
+  421:             result["status"] = "passed"
+  422:         else:
+  423:             result["status"] = "needs_review"
+  424: 
+  425:         return result
+
+===== src\rigby2d_agent\mcp_runtime.py =====
+SHA256: 57250ED4B9B5DAB2EACBD81C44B24DDC5E51C504D57A5DADA9B0909C33B93BD1
+TOTAL_LINES: 314
+--- LINES 1-100 ---
+    1: import argparse
+    2: import asyncio
+    3: import copy
+    4: import json
+    5: import shutil
+    6: import sys
+    7: import traceback
+    8: from contextlib import AsyncExitStack
+    9: from pathlib import Path
+   10: 
+   11: from mcp import ClientSession, StdioServerParameters
+   12: from mcp.client.stdio import stdio_client
+   13: from jsonschema import Draft202012Validator
+   14: 
+   15: 
+   16: MCP_SERVER = Path(r"D:\AIProjects\Rigby2D-MCP\src\mcp\server.js")
+   17: WORKSPACE = Path(r"D:\AIProjects\RigbyProjects")
+   18: 
+   19: 
+   20: class MCPRuntimeError(Exception):
+   21:     pass
+   22: 
+   23: 
+   24: class MCPRuntime:
+   25: 
+   26:     def __init__(self):
+   27:         self.session = None
+   28:         self.tools = {}
+   29:         self._stack = None
+   30:         self._tools_lock = asyncio.Lock()
+   31: 
+   32:     async def connect(self):
+   33:         if self.session is not None:
+   34:             return self
+   35: 
+   36:         node = shutil.which("node")
+   37: 
+   38:         if not node:
+   39:             raise MCPRuntimeError("找不到 Node.js，请检查 PATH")
+   40: 
+   41:         if not MCP_SERVER.is_file():
+   42:             raise FileNotFoundError(
+   43:                 f"MCP Server 不存在：{MCP_SERVER}"
+   44:             )
+   45: 
+   46:         if not WORKSPACE.is_dir():
+   47:             raise FileNotFoundError(
+   48:                 f"工作区不存在：{WORKSPACE}"
+   49:             )
+   50: 
+   51:         params = StdioServerParameters(
+   52:             command=node,
+   53:             args=[
+   54:                 str(MCP_SERVER),
+   55:                 "--root",
+   56:                 str(WORKSPACE),
+   57:             ],
+   58:         )
+   59: 
+   60:         self._stack = AsyncExitStack()
+   61: 
+   62:         try:
+   63:             read, write = await self._stack.enter_async_context(
+   64:                 stdio_client(params)
+   65:             )
+   66: 
+   67:             self.session = await self._stack.enter_async_context(
+   68:                 ClientSession(read, write)
+   69:             )
+   70: 
+   71:             init = await self.session.initialize()
+   72: 
+   73:             print(
+   74:                 f"[MCP] 协议初始化成功：{init.protocol_version}"
+   75:             )
+   76: 
+   77:             await self.refresh_tools()
+   78: 
+   79:             return self
+   80: 
+   81:         except Exception:
+   82:             await self.close()
+   83:             raise
+   84: 
+   85:     async def close(self):
+   86:         async with self._tools_lock:
+   87:             if self._stack is not None:
+   88:                 await self._stack.aclose()
+   89: 
+   90:             self._stack = None
+   91:             self.session = None
+   92:             self.tools.clear()
+   93: 
+   94:     async def __aenter__(self):
+   95:         return await self.connect()
+   96: 
+   97:     async def __aexit__(self, exc_type, exc_value, tb):
+   98:         await self.close()
+   99: 
+  100:     @staticmethod
+
+===== tests\test_task_verifier.py =====
+SHA256: 6F2F321A01478BD794FB33BEAC31FC51A3A4AD3D2B11F77D7AF00005B2BDBFCA
+TOTAL_LINES: 252
+--- LINES 1-45 ---
+    1: import pytest
+    2: 
+    3: from rigby2d_agent.task_verifier import TaskVerifier
+    4: 
+    5: 
+    6: SCHEMA = {
+    7:     "type": "object",
+    8:     "properties": {
+    9:         "path": {"type": "string"},
+   10:     },
+   11:     "required": ["path"],
+   12:     "additionalProperties": False,
+   13: }
+   14: 
+   15: READ_ONLY = {
+   16:     "readOnlyHint": True,
+   17:     "destructiveHint": False,
+   18: }
+   19: 
+   20: 
+   21: class FakeRuntime:
+   22:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+   23:         self.project_result = project_result or {
+   24:             "valid": True,
+   25:             "bones": 3,
+   26:         }
+   27:         self.annotations = annotations or {}
+   28:         self.error = error
+   29:         self.list_error = list_error
+   30:         self.calls = []
+   31: 
+   32:         self.tools = {
+   33:             name: {
+   34:                 "name": name,
+   35:                 "description": name,
+   36:                 "inputSchema": SCHEMA,
+   37:                 "annotations": self.annotations.get(name, READ_ONLY),
+   38:             }
+   39:             for name in (
+   40:                 "inspect_project",
+   41:                 "validate_project",
+   42:                 "describe_rig",
+   43:             )
+   44:         }
+   45: 
+--- LINES 100-252 ---
+  100:     )
+  101: 
+  102:     assert result["status"] == "failed"
+  103:     assert result["failed"]
+  104: 
+  105: 
+  106: @pytest.mark.asyncio
+  107: async def test_missing_project_file_fails_without_tool_calls(tmp_path):
+  108:     runtime = FakeRuntime()
+  109:     missing = tmp_path / "missing.rigby"
+  110: 
+  111:     result = await TaskVerifier(runtime).verify(
+  112:         "Inspect project",
+  113:         str(missing),
+  114:     )
+  115: 
+  116:     assert result["status"] == "failed"
+  117:     assert runtime.calls == []
+  118: 
+  119: 
+  120: @pytest.mark.asyncio
+  121: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+  122:     project = tmp_path / "Character.rigby"
+  123:     project.write_text("test", encoding="utf-8")
+  124: 
+  125:     runtime = FakeRuntime(
+  126:         annotations={
+  127:             "validate_project": {},
+  128:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+  129:         }
+  130:     )
+  131: 
+  132:     result = await TaskVerifier(runtime).verify(
+  133:         "Inspect project",
+  134:         str(project),
+  135:     )
+  136: 
+  137:     assert result["status"] == "passed"
+  138:     assert {name for name, _ in runtime.calls} == {
+  139:         "validate_project",
+  140:         "inspect_project",
+  141:     }
+  142: 
+  143: 
+  144: def test_task_verifier_uses_local_tool_names_not_annotations():
+  145:     assert TaskVerifier._read_only({
+  146:         "name": "inspect_project",
+  147:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+  148:     }) is True
+  149: 
+  150:     assert TaskVerifier._read_only({
+  151:         "name": "add_bone",
+  152:         "annotations": READ_ONLY,
+  153:     }) is False
+  154: 
+  155:     assert TaskVerifier._read_only({
+  156:         "name": "unregistered_tool",
+  157:         "annotations": READ_ONLY,
+  158:     }) is False
+  159: 
+  160: @pytest.mark.asyncio
+  161: async def test_tool_exception_does_not_report_success(tmp_path):
+  162:     project = tmp_path / "Character.rigby"
+  163:     project.write_text("test", encoding="utf-8")
+  164: 
+  165:     runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+  166: 
+  167:     result = await TaskVerifier(runtime).verify(
+  168:         "Inspect project",
+  169:         str(project),
+  170:     )
+  171: 
+  172:     assert result["status"] == "needs_review"
+  173:     assert result["errors"]
+  174:     assert result["status"] != "passed"
+  175: 
+  176: 
+  177: @pytest.mark.asyncio
+  178: async def test_list_tools_exception_needs_review(tmp_path):
+  179:     project = tmp_path / "Character.rigby"
+  180:     project.write_text("test", encoding="utf-8")
+  181:     runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+  182:     result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+  183:     assert result["status"] == "needs_review"
+  184:     assert "Unable to list MCP tools" in result["errors"][0]
+  185: 
+  186: 
+  187: @pytest.mark.asyncio
+  188: async def test_missing_validation_tool_needs_review(tmp_path):
+  189:     project = tmp_path / "Character.rigby"
+  190:     project.write_text("test", encoding="utf-8")
+  191: 
+  192:     runtime = FakeRuntime()
+  193:     runtime.tools.pop("validate_project")
+  194: 
+  195:     result = await TaskVerifier(runtime).verify(
+  196:         "Inspect project",
+  197:         str(project),
+  198:     )
+  199: 
+  200:     assert result["status"] == "needs_review"
+  201: 
+  202: @pytest.mark.asyncio
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  205: 
+  206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  207:         def __init__(self):
+  208:             FakeRuntime.__init__(self)
+  209:             self.expected_schemas = []
+  210: 
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+  214: 
+  215:     project = tmp_path / "Character.rigby"
+  216:     project.write_text("test", encoding="utf-8")
+  217: 
+  218:     runtime = GuardedRuntime()
+  219:     result = await TaskVerifier(runtime).verify(
+  220:         "Inspect project",
+  221:         str(project),
+  222:     )
+  223: 
+  224:     assert result["status"] == "passed"
+  225:     assert len(runtime.expected_schemas) == 2
+  226:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+  227:     assert {name for name, _ in runtime.expected_schemas} == {
+  228:         "validate_project",
+  229:         "inspect_project",
+  230:     }
+  231: 
+  232: 
+  233: @pytest.mark.asyncio
+  234: async def test_verify_rejects_unknown_runtime_tool_name_without_calling_it(tmp_path):
+  235:     project = tmp_path / "Character.rigby"
+  236:     project.write_text("test", encoding="utf-8")
+  237: 
+  238:     class UnknownNameRuntime(FakeRuntime):
+  239:         def get_tool(self, name):
+  240:             tool = dict(self.tools[name])
+  241:             tool["name"] = "future_unregistered_tool"
+  242:             return tool
+  243: 
+  244:     runtime = UnknownNameRuntime()
+  245:     result = await TaskVerifier(runtime).verify(
+  246:         "Inspect project",
+  247:         str(project),
+  248:     )
+  249: 
+  250:     assert runtime.calls == []
+  251:     assert result["status"] != "passed"
+  252:     assert result["errors"] or result["warnings"]
+
+===== tests\test_v41_runtime_contract.py =====
+SHA256: D96C4B929E443287266DB16DEAC85C591EFDBCAFBD1A350B7032CD611B9A0A82
+TOTAL_LINES: 166
+--- LINES 1-166 ---
+    1: import asyncio
+    2: from types import SimpleNamespace
+    3: 
+    4: import pytest
+    5: 
+    6: from rigby2d_agent.mcp_runtime import MCPRuntime, MCPRuntimeError
+    7: 
+    8: 
+    9: SCHEMA = {
+   10:     "type": "object",
+   11:     "properties": {"path": {"type": "string"}},
+   12:     "required": ["path"],
+   13:     "additionalProperties": False,
+   14: }
+   15: 
+   16: 
+   17: class FakeSession:
+   18:     def __init__(self, tools):
+   19:         self.tools = tools
+   20:         self.calls = []
+   21: 
+   22:     async def list_tools(self):
+   23:         if isinstance(self.tools, Exception):
+   24:             raise self.tools
+   25:         return SimpleNamespace(tools=self.tools)
+   26: 
+   27:     async def call_tool(self, *, name, arguments):
+   28:         self.calls.append((name, arguments))
+   29:         return {
+   30:             "isError": False,
+   31:             "content": [{"type": "text", "text": "ok"}],
+   32:         }
+   33: 
+   34: 
+   35: def tool(name="inspect_project", schema=None):
+   36:     return {
+   37:         "name": name,
+   38:         "inputSchema": schema or SCHEMA,
+   39:         "annotations": {"readOnlyHint": True, "destructiveHint": False},
+   40:     }
+   41: 
+   42: 
+   43: def runtime_with(tools):
+   44:     runtime = MCPRuntime()
+   45:     runtime.session = FakeSession(tools)
+   46:     return runtime
+   47: 
+   48: 
+   49: @pytest.mark.asyncio
+   50: async def test_refresh_rejects_duplicate_names_and_preserves_snapshot():
+   51:     runtime = runtime_with([tool()])
+   52:     await runtime.refresh_tools()
+   53:     before = runtime.list_tools()
+   54: 
+   55:     runtime.session.tools = [tool(), tool()]
+   56:     with pytest.raises(MCPRuntimeError, match="重复"):
+   57:         await runtime.refresh_tools()
+   58: 
+   59:     assert runtime.list_tools() == before
+   60: 
+   61: 
+   62: @pytest.mark.asyncio
+   63: async def test_refresh_rejects_invalid_schema_and_preserves_snapshot():
+   64:     runtime = runtime_with([tool()])
+   65:     await runtime.refresh_tools()
+   66:     before = runtime.list_tools()
+   67: 
+   68:     runtime.session.tools = [tool(schema={"type": "object", "properties": {"x": {"type": "not-a-type"}}})]
+   69:     with pytest.raises(MCPRuntimeError):
+   70:         await runtime.refresh_tools()
+   71: 
+   72:     assert runtime.list_tools() == before
+   73: 
+   74: 
+   75: @pytest.mark.asyncio
+   76: async def test_refresh_failure_preserves_snapshot():
+   77:     runtime = runtime_with([tool()])
+   78:     await runtime.refresh_tools()
+   79:     before = runtime.list_tools()
+   80: 
+   81:     runtime.session.tools = RuntimeError("discovery failed")
+   82:     with pytest.raises(MCPRuntimeError):
+   83:         await runtime.refresh_tools()
+   84: 
+   85:     assert runtime.list_tools() == before
+   86: 
+   87: 
+   88: @pytest.mark.asyncio
+   89: async def test_accessors_return_deep_copies():
+   90:     runtime = runtime_with([tool()])
+   91:     await runtime.refresh_tools()
+   92: 
+   93:     listed = runtime.list_tools()
+   94:     listed[0]["inputSchema"]["properties"]["path"]["type"] = "integer"
+   95:     fetched = runtime.get_tool("inspect_project")
+   96:     fetched["annotations"]["readOnlyHint"] = False
+   97: 
+   98:     actual = runtime.get_tool("inspect_project")
+   99:     assert actual["inputSchema"] == SCHEMA
+  100:     assert actual["annotations"]["readOnlyHint"] is True
+  101: 
+  102: 
+  103: @pytest.mark.asyncio
+  104: async def test_call_tool_schema_guard_rejects_drift_without_call():
+  105:     runtime = runtime_with([tool()])
+  106:     await runtime.refresh_tools()
+  107: 
+  108:     changed = {
+  109:         "type": "object",
+  110:         "properties": {"path": {"type": "integer"}},
+  111:         "required": ["path"],
+  112:     }
+  113:     runtime.tools["inspect_project"]["inputSchema"] = changed
+  114: 
+  115:     with pytest.raises(MCPRuntimeError, match="schema 已变化"):
+  116:         await runtime.call_tool(
+  117:             "inspect_project",
+  118:             {"path": "a.psd"},
+  119:             expected_schema=SCHEMA,
+  120:         )
+  121: 
+  122:     assert runtime.session.calls == []
+  123: 
+  124: 
+  125: @pytest.mark.asyncio
+  126: async def test_call_tool_accepts_matching_schema_guard():
+  127:     runtime = runtime_with([tool()])
+  128:     await runtime.refresh_tools()
+  129: 
+  130:     result = await runtime.call_tool(
+  131:         "inspect_project",
+  132:         {"path": "a.psd"},
+  133:         expected_schema=SCHEMA,
+  134:     )
+  135: 
+  136:     assert result["isError"] is False
+  137:     assert len(runtime.session.calls) == 1
+  138: 
+  139: 
+  140: @pytest.mark.asyncio
+  141: async def test_refresh_tools_preserves_dictionary_return_contract():
+  142:     runtime = runtime_with([tool()])
+  143:     result = await runtime.refresh_tools()
+  144: 
+  145:     assert isinstance(result, dict)
+  146:     assert list(result) == ["inspect_project"]
+  147:     assert result["inspect_project"]["inputSchema"] == SCHEMA
+  148: 
+  149: 
+  150: @pytest.mark.asyncio
+  151: async def test_close_waits_for_inflight_runtime_lock():
+  152:     runtime = runtime_with([tool()])
+  153:     await runtime.refresh_tools()
+  154: 
+  155:     await runtime._tools_lock.acquire()
+  156:     close_task = asyncio.create_task(runtime.close())
+  157: 
+  158:     try:
+  159:         await asyncio.sleep(0)
+  160:         assert not close_task.done()
+  161:     finally:
+  162:         runtime._tools_lock.release()
+  163: 
+  164:     await close_task
+  165:     assert runtime.session is None
+  166:     assert runtime.tools == {}
