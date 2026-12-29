@@ -1,0 +1,87 @@
+RIGBY2D V4.3-A FAKE MCP INVENTORY
+PROJECT=D:\AIProjects\Rigby2D-Agent
+TESTS=D:\AIProjects\Rigby2D-Agent\tests
+TEST_FILE_COUNT=31
+
+CLASS=tests\test_execution_controller.py.FakeRuntime
+GET_TOOL_LINE=75
+RETURN_DICT_LINES=[76]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   75:     def get_tool(self, name):
+   76:         return {"name": name, "annotations": {
+   77:             "readOnlyHint": True, "destructiveHint": False
+   78:         }}
+CALL_TOOL_LINE=80
+
+CLASS=tests\test_local_tool_calling_integration.py.FakeMCP
+GET_TOOL_LINE=21
+RETURN_DICT_LINES=[22]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   21:     def get_tool(self, name):
+   22:         return {
+   23:             "name": name,
+   24:             "annotations": READ_ONLY,
+   25:         }
+CALL_TOOL_LINE=27
+
+CLASS=tests\test_model_escalation_integration.py.RecordingMCP
+GET_TOOL_LINE=29
+RETURN_DICT_LINES=[32]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   29:     def get_tool(self, name):
+   30:         if name != "inspect_project":
+   31:             raise AssertionError(f"Unexpected tool lookup: {name}")
+   32:         return {
+   33:             "name": name,
+   34:             "annotations": {
+   35:                 "readOnlyHint": True,
+   36:                 "destructiveHint": False,
+   37:             },
+   38:         }
+CALL_TOOL_LINE=40
+
+CLASS=tests\test_model_tier_integration.py.FakeMCP
+GET_TOOL_LINE=147
+RETURN_DICT_LINES=[149]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+  147:     def get_tool(self, name):
+  148:         assert name == "inspect_project"
+  149:         return {
+  150:             "name": name,
+  151:             "annotations": READ_ONLY,
+  152:         }
+CALL_TOOL_LINE=154
+
+CLASS=tests\test_task_verifier.py.FakeRuntime
+GET_TOOL_LINE=51
+RETURN_DICT_LINES=[]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   51:     def get_tool(self, name):
+   52:         return self.tools[name]
+CALL_TOOL_LINE=54
+
+CLASS=tests\test_tool_execution_escalation.py.FakeMCP
+GET_TOOL_LINE=97
+RETURN_DICT_LINES=[98]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   97:     def get_tool(self, name):
+   98:         return {"name": name, "annotations": READ_ONLY}
+CALL_TOOL_LINE=100
+
+CLASS=tests\test_tool_execution_loop.py.FakeMCP
+GET_TOOL_LINE=66
+RETURN_DICT_LINES=[67]
+INPUT_SCHEMA_LITERAL_LINES=[]
+GET_TOOL_SOURCE:
+   66:     def get_tool(self, name):
+   67:         return {"name": name, "annotations": self.annotations}
+CALL_TOOL_LINE=69
+
+GET_TOOL_CLASS_COUNT=7
+INVENTORY_COMPLETE=YES
