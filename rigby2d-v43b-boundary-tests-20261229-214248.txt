@@ -1,0 +1,156 @@
+RIGBY2D V4.3-B BOUNDARY REGRESSION TEST PATCH
+TIME=2026-12-29T21:42:48
+PROJECT=D:\AIProjects\Rigby2D-Agent
+SCOPE=2 TEST FILES ONLY; NO PRODUCTION SOURCE CHANGES
+BASELINE src/rigby2d_agent/tool_execution_loop.py 3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+BASELINE tests/test_tool_execution_loop.py 355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4
+BASELINE tests/test_task_verifier.py d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v43b-boundary-tests-20261229-214248-668411
+BACKUP_VERIFIED=YES
+PATCH_WRITE=SUCCESS
+AST=PASS
+
+===== TARGETED TESTS =====
+EXIT=1
+.......................F..........                                       [100%]
+================================== FAILURES ===================================
+__________ test_mcp_is_error_result_is_not_replayed_for_same_call_id __________
+
+    @pytest.mark.asyncio
+    async def test_mcp_is_error_result_is_not_replayed_for_same_call_id():
+        class IsErrorMCP(FakeMCP):
+            async def call_tool(self, name, arguments):
+                self.calls.append((name, arguments))
+                return {
+                    "tool": name,
+                    "isError": True,
+                    "content": [{"type": "text", "text": "simulated MCP tool error"}],
+                }
+    
+        repeated_call = call("call_is_error")
+        llm = FakeLLM([
+            assistant_tool(repeated_call),
+            assistant_tool(repeated_call),
+            assistant_final(),
+        ])
+        mcp = IsErrorMCP()
+        loop = ToolExecutionLoop(llm, mcp, retrieval())
+    
+>       result = await loop.run("Inspect.", "Expert.")
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_tool_execution_loop.py:605: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <rigby2d_agent.tool_execution_loop.ToolExecutionLoop object at 0x00000218C6C0F8F0>
+task = 'Inspect.', system_prompt = 'Expert.'
+
+    async def run(
+        self,
+        task: str,
+        system_prompt: str,
+    ) -> ToolExecutionResult:
+        if not isinstance(task, str) or not task.strip():
+            raise ValueError("task must be a non-empty string.")
+    
+        if not isinstance(system_prompt, str) or not system_prompt.strip():
+            raise ValueError("system_prompt must be a non-empty string.")
+    
+        messages = [
+            LLMMessage(role="system", content=system_prompt),
+            LLMMessage(role="user", content=task),
+        ]
+    
+        rounds = 0
+        calls = 0
+        succeeded = 0
+        failed = 0
+    
+        seen_ids = set()
+        failed_fingerprints = set()
+        escalation_attempted = False
+    
+        for _ in range(self.max_rounds):
+            request_tools = self.tools
+            if (self.escalation_session is not None
+                    and not escalation_attempted
+                    and not self.escalation_session.escalated):
+                request_tools = self.tools + (model_escalation_tool_spec(),)
+            request = LLMRequest(
+                messages=tuple(messages),
+                tools=request_tools,
+                temperature=self.temperature,
+                max_output_tokens=self.max_output_tokens,
+            )
+    
+            if self.escalation_session is None:
+                response = await self.llm_client.complete(request)
+            else:
+                response = await self.escalation_session.complete(request)
+            rounds += 1
+    
+            if not isinstance(response, LLMResponse):
+                raise ToolExecutionError(
+                    "LLM client must return an LLMResponse."
+                )
+    
+            assistant_message = response.message
+    
+            if assistant_message.role != "assistant":
+                raise ToolExecutionError(
+                    "LLM response must contain an assistant message."
+                )
+    
+            messages.append(assistant_message)
+    
+            tool_calls = assistant_message.tool_calls
+    
+            if not tool_calls:
+                if response.finish_reason == "length":
+                    return self._result(
+                        "incomplete",
+                        messages,
+                        rounds,
+                        calls,
+                        succeeded,
+                        failed,
+                        assistant_message.content,
+                        response.finish_reason,
+                    )
+    
+                return self._result(
+                    "model_completed",
+                    messages,
+                    rounds,
+                    calls,
+                    succeeded,
+                    failed,
+                    assistant_message.content,
+                    response.finish_reason,
+                )
+    
+            current_ids = set()
+    
+            for tool_call in tool_calls:
+                if tool_call.id in seen_ids or tool_call.id in current_ids:
+>                   raise ToolExecutionError(
+                        f"Duplicate tool call ID: {tool_call.id}"
+                    )
+E                   rigby2d_agent.tool_execution_loop.ToolExecutionError: Duplicate tool call ID: call_is_error
+
+src\rigby2d_agent\tool_execution_loop.py:314: ToolExecutionError
+=========================== short test summary info ===========================
+FAILED tests/test_tool_execution_loop.py::test_mcp_is_error_result_is_not_replayed_for_same_call_id
+1 failed, 33 passed in 1.90s
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+PATCH_RESULT=FAILED
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v43b-boundary-tests-20261229-214248.py", line 176, in <module>
+    raise RuntimeError("Targeted tests failed")
+RuntimeError: Targeted tests failed
+
+ROLLBACK=SUCCESS
