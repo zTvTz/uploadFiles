@@ -1,0 +1,362 @@
+﻿V4.3-C FOCUSED PATH AND RUNTIME REVIEW
+TIME: 2026-12-29T22:39:23.9007191+08:00
+MODE: READ ONLY
+
+===== src\rigby2d_agent\task_verifier.py : 1-100 =====
+SHA256: 555B1F7A831432A40E3D44A44CC471607D04BB07B6567F2D8414FAB4700B1B5E
+    1: """Read-only task acceptance verifier for Rigby2D projects."""
+    2: 
+    3: import json
+    4: from collections.abc import Mapping
+    5: from pathlib import Path
+    6: from typing import Any
+    7: 
+    8: from rigby2d_agent.mcp_runtime import MCPRuntime, WORKSPACE
+    9: from rigby2d_agent.tool_permissions import is_read_only_tool
+   10: 
+   11: 
+   12: class TaskVerifier:
+   13:     """Verify project results using explicitly read-only MCP tools."""
+   14: 
+   15:     BASE_TOOLS = ("inspect_project", "validate_project")
+   16: 
+   17:     RIG_TOOLS = ("describe_rig",)
+   18:     ANIMATION_TOOLS = ("describe_animation", "sample_pose")
+   19: 
+   20:     def __init__(self, mcp_runtime):
+   21:         if not callable(getattr(mcp_runtime, "list_tools", None)):
+   22:             raise TypeError("mcp_runtime must implement list_tools().")
+   23: 
+   24:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   25:             raise TypeError("mcp_runtime must implement get_tool().")
+   26: 
+   27:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   28:             raise TypeError("mcp_runtime must implement call_tool().")
+   29: 
+   30:         self.runtime = mcp_runtime
+   31: 
+   32:     @staticmethod
+   33:     def _resolve_path(project_path: str) -> Path:
+   34:         if not isinstance(project_path, str) or not project_path.strip():
+   35:             raise ValueError("project_path must be a non-empty string.")
+   36: 
+   37:         path = Path(project_path)
+   38: 
+   39:         if not path.is_absolute():
+   40:             path = Path(WORKSPACE) / path
+   41: 
+   42:         return path.resolve()
+   43: 
+   44:     @staticmethod
+   45:     def _task_kind(task: str) -> str:
+   46:         text = task.lower()
+   47: 
+   48:         if any(word in text for word in (
+   49:             "动画", "关键帧", "animation", "keyframe",
+   50:             "animate", "motion",
+   51:         )):
+   52:             return "animation"
+   53: 
+   54:         if any(word in text for word in (
+   55:             "绑骨", "骨骼绑定", "自动绑定", "autorig",
+   56:             "rigging", "skeleton", "骨骼",
+   57:             "网格", "蒙皮", "mesh", "skinning",
+   58:             "物理", "physics",
+   59:         )):
+   60:             return "rig"
+   61: 
+   62:         return "project"
+   63: 
+   64:     @staticmethod
+   65:     def _read_only(tool: Mapping[str, Any]) -> bool:
+   66:         """Trust only the local read-only tool inventory."""
+   67:         return is_read_only_tool(tool.get("name"))
+   68: 
+   69:     @staticmethod
+   70:     def _extract_payload(result: Any) -> Any:
+   71:         if not isinstance(result, Mapping):
+   72:             return None
+   73: 
+   74:         if result.get("isError") is True:
+   75:             return None
+   76: 
+   77:         structured = result.get("structuredContent")
+   78: 
+   79:         if structured is not None:
+   80:             return structured
+   81: 
+   82:         content = result.get("content")
+   83: 
+   84:         if not isinstance(content, list):
+   85:             return None
+   86: 
+   87:         for item in content:
+   88:             if not isinstance(item, Mapping):
+   89:                 continue
+   90: 
+   91:             text = item.get("text")
+   92: 
+   93:             if not isinstance(text, str):
+   94:                 continue
+   95: 
+   96:             try:
+   97:                 return json.loads(text)
+   98:             except (json.JSONDecodeError, TypeError):
+   99:                 continue
+  100: 
+
+===== MCPRuntime TEST FILE DISCOVERY =====
+
+FILE: tests\test_mcp_annotations.py
+HIT_LINES: 1, 5, 25
+SHA256: 1C9BF9A9E120C7D605010CB58BC5826F40B80253429EA365142C0836CC3E4546
+--- CONTEXT 1-10 ---
+    1: from rigby2d_agent.mcp_runtime import MCPRuntime
+    2: 
+    3: 
+    4: def test_list_tools_preserves_annotations():
+    5:     runtime = MCPRuntime()
+    6:     runtime.tools = {
+    7:         "inspect_project": {
+    8:             "name": "inspect_project",
+    9:             "description": "Inspect",
+   10:             "inputSchema": {"type": "object"},
+--- CONTEXT 1-14 ---
+    1: from rigby2d_agent.mcp_runtime import MCPRuntime
+    2: 
+    3: 
+    4: def test_list_tools_preserves_annotations():
+    5:     runtime = MCPRuntime()
+    6:     runtime.tools = {
+    7:         "inspect_project": {
+    8:             "name": "inspect_project",
+    9:             "description": "Inspect",
+   10:             "inputSchema": {"type": "object"},
+   11:             "annotations": {
+   12:                 "readOnlyHint": True,
+   13:                 "destructiveHint": False,
+   14:             },
+--- CONTEXT 20-34 ---
+   20:     assert listed[0]["annotations"]["readOnlyHint"] is True
+   21:     assert listed[0]["annotations"]["destructiveHint"] is False
+   22: 
+   23: 
+   24: def test_get_tool_preserves_annotations():
+   25:     runtime = MCPRuntime()
+   26:     runtime.tools = {
+   27:         "inspect_project": {
+   28:             "name": "inspect_project",
+   29:             "description": "Inspect",
+   30:             "inputSchema": {"type": "object"},
+   31:             "annotations": {"readOnlyHint": True},
+   32:         }
+   33:     }
+   34: 
+
+FILE: tests\test_task_verifier.py
+HIT_LINES: 204, 206
+SHA256: 6F2F321A01478BD794FB33BEAC31FC51A3A4AD3D2B11F77D7AF00005B2BDBFCA
+--- CONTEXT 199-213 ---
+  199: 
+  200:     assert result["status"] == "needs_review"
+  201: 
+  202: @pytest.mark.asyncio
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  205: 
+  206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  207:         def __init__(self):
+  208:             FakeRuntime.__init__(self)
+  209:             self.expected_schemas = []
+  210: 
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+--- CONTEXT 201-215 ---
+  201: 
+  202: @pytest.mark.asyncio
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  205: 
+  206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  207:         def __init__(self):
+  208:             FakeRuntime.__init__(self)
+  209:             self.expected_schemas = []
+  210: 
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+  214: 
+  215:     project = tmp_path / "Character.rigby"
+
+FILE: tests\test_tool_execution_loop.py
+HIT_LINES: 555, 557
+SHA256: E9856681D57A4F656C681917CF002C3127C50B3848BC9E2550CC7BF8BF6A61E5
+--- CONTEXT 550-564 ---
+  550:     assert mcp.calls == []
+  551: 
+  552: 
+  553: @pytest.mark.asyncio
+  554: async def test_tool_execution_loop_passes_expected_schema_to_mcp_runtime():
+  555:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  556: 
+  557:     class GuardedMCP(FakeMCP, MCPRuntime):
+  558:         def __init__(self):
+  559:             FakeMCP.__init__(self)
+  560:             self.expected_schemas = []
+  561: 
+  562:         def get_tool(self, name):
+  563:             return {
+  564:                 "name": name,
+--- CONTEXT 552-566 ---
+  552: 
+  553: @pytest.mark.asyncio
+  554: async def test_tool_execution_loop_passes_expected_schema_to_mcp_runtime():
+  555:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  556: 
+  557:     class GuardedMCP(FakeMCP, MCPRuntime):
+  558:         def __init__(self):
+  559:             FakeMCP.__init__(self)
+  560:             self.expected_schemas = []
+  561: 
+  562:         def get_tool(self, name):
+  563:             return {
+  564:                 "name": name,
+  565:                 "inputSchema": retrieval()["selected"][0]["inputSchema"],
+  566:                 "annotations": READ_ONLY,
+
+FILE: tests\test_tool_retrieval.py
+HIT_LINES: 4, 122
+SHA256: C0B9B379D60598B96707A4514B9778AAA8FBC1C6E4C7F944CBD97A7FCA850718
+--- CONTEXT 1-13 ---
+    1: import asyncio
+    2: import sys
+    3: 
+    4: from rigby2d_agent.mcp_runtime import MCPRuntime
+    5: from rigby2d_agent.tool_retriever import ToolRetriever
+    6: 
+    7: 
+    8: TASKS = [
+    9:     {
+   10:         "name": "中文 PSD 自动绑骨",
+   11:         "task": "为角色 PSD 自动绑定骨骼",
+   12:         "profiles": ["autorig"],
+   13:         "expected": ["autorig", "detect_parts"],
+--- CONTEXT 117-131 ---
+  117: async def main():
+  118:     retriever = ToolRetriever(default_top_k=8, min_score=20)
+  119:     passed = 0
+  120:     failed = 0
+  121: 
+  122:     async with MCPRuntime() as runtime:
+  123:         tools = runtime.list_tools()
+  124:         available = {tool["name"] for tool in tools}
+  125: 
+  126:         print(f"\nMCP 工具总数：{len(tools)}")
+  127:         print(f"测试任务数：{len(TASKS)}")
+  128: 
+  129:         for case in TASKS:
+  130:             result = retriever.retrieve(
+  131:                 case["task"],
+
+FILE: tests\test_v41_runtime_contract.py
+HIT_LINES: 6, 44, 56, 69, 82, 115
+SHA256: D96C4B929E443287266DB16DEAC85C591EFDBCAFBD1A350B7032CD611B9A0A82
+--- CONTEXT 1-15 ---
+    1: import asyncio
+    2: from types import SimpleNamespace
+    3: 
+    4: import pytest
+    5: 
+    6: from rigby2d_agent.mcp_runtime import MCPRuntime, MCPRuntimeError
+    7: 
+    8: 
+    9: SCHEMA = {
+   10:     "type": "object",
+   11:     "properties": {"path": {"type": "string"}},
+   12:     "required": ["path"],
+   13:     "additionalProperties": False,
+   14: }
+   15: 
+--- CONTEXT 39-53 ---
+   39:         "annotations": {"readOnlyHint": True, "destructiveHint": False},
+   40:     }
+   41: 
+   42: 
+   43: def runtime_with(tools):
+   44:     runtime = MCPRuntime()
+   45:     runtime.session = FakeSession(tools)
+   46:     return runtime
+   47: 
+   48: 
+   49: @pytest.mark.asyncio
+   50: async def test_refresh_rejects_duplicate_names_and_preserves_snapshot():
+   51:     runtime = runtime_with([tool()])
+   52:     await runtime.refresh_tools()
+   53:     before = runtime.list_tools()
+--- CONTEXT 51-65 ---
+   51:     runtime = runtime_with([tool()])
+   52:     await runtime.refresh_tools()
+   53:     before = runtime.list_tools()
+   54: 
+   55:     runtime.session.tools = [tool(), tool()]
+   56:     with pytest.raises(MCPRuntimeError, match="重复"):
+   57:         await runtime.refresh_tools()
+   58: 
+   59:     assert runtime.list_tools() == before
+   60: 
+   61: 
+   62: @pytest.mark.asyncio
+   63: async def test_refresh_rejects_invalid_schema_and_preserves_snapshot():
+   64:     runtime = runtime_with([tool()])
+   65:     await runtime.refresh_tools()
+--- CONTEXT 64-78 ---
+   64:     runtime = runtime_with([tool()])
+   65:     await runtime.refresh_tools()
+   66:     before = runtime.list_tools()
+   67: 
+   68:     runtime.session.tools = [tool(schema={"type": "object", "properties": {"x": {"type": "not-a-type"}}})]
+   69:     with pytest.raises(MCPRuntimeError):
+   70:         await runtime.refresh_tools()
+   71: 
+   72:     assert runtime.list_tools() == before
+   73: 
+   74: 
+   75: @pytest.mark.asyncio
+   76: async def test_refresh_failure_preserves_snapshot():
+   77:     runtime = runtime_with([tool()])
+   78:     await runtime.refresh_tools()
+--- CONTEXT 77-91 ---
+   77:     runtime = runtime_with([tool()])
+   78:     await runtime.refresh_tools()
+   79:     before = runtime.list_tools()
+   80: 
+   81:     runtime.session.tools = RuntimeError("discovery failed")
+   82:     with pytest.raises(MCPRuntimeError):
+   83:         await runtime.refresh_tools()
+   84: 
+   85:     assert runtime.list_tools() == before
+   86: 
+   87: 
+   88: @pytest.mark.asyncio
+   89: async def test_accessors_return_deep_copies():
+   90:     runtime = runtime_with([tool()])
+   91:     await runtime.refresh_tools()
+--- CONTEXT 110-124 ---
+  110:         "properties": {"path": {"type": "integer"}},
+  111:         "required": ["path"],
+  112:     }
+  113:     runtime.tools["inspect_project"]["inputSchema"] = changed
+  114: 
+  115:     with pytest.raises(MCPRuntimeError, match="schema 已变化"):
+  116:         await runtime.call_tool(
+  117:             "inspect_project",
+  118:             {"path": "a.psd"},
+  119:             expected_schema=SCHEMA,
+  120:         )
+  121: 
+  122:     assert runtime.session.calls == []
+  123: 
+  124: 
+
+FOCUSED REVIEW COMPLETE
