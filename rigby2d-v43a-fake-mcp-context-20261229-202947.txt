@@ -1,0 +1,2500 @@
+RIGBY2D V4.3-A FAKE MCP CONTEXT
+PROJECT=D:\AIProjects\Rigby2D-Agent
+
+========================================================================================
+FILE=tests\test_execution_controller.py
+SHA256=a061c8b037134bcc92e51b89af4dc96719ef30cb579f26b668f9879ed1105604
+
+--- GET_TOOL_CLASS FakeRuntime lines 60-81 ---
+   60: class FakeRuntime:
+   61:     def __init__(self):
+   62:         self.tools = [{
+   63:             "name": "inspect_project",
+   64:             "description": "Inspect a project.",
+   65:             "annotations": {
+   66:                 "readOnlyHint": True,
+   67:                 "destructiveHint": False,
+   68:             },
+   69:             "inputSchema": {"type": "object", "properties": {}},
+   70:         }]
+   71: 
+   72:     def list_tools(self):
+   73:         return list(self.tools)
+   74: 
+   75:     def get_tool(self, name):
+   76:         return {"name": name, "annotations": {
+   77:             "readOnlyHint": True, "destructiveHint": False
+   78:         }}
+   79: 
+   80:     async def call_tool(self, name, arguments):
+   81:         raise AssertionError("Controller must not call MCP directly.")
+
+--- TOP_LEVEL_HELPER test_clarification_stops_before_planning_or_tools lines 208-219 ---
+  208: def test_clarification_stops_before_planning_or_tools():
+  209:     task = make_task(
+  210:         clarification_required=True,
+  211:         clarification_questions=("Which project file?",),
+  212:     )
+  213:     instance, loops = controller()
+  214:     report = run(instance.run(task))
+  215: 
+  216:     assert report.status == "clarification_required"
+  217:     assert report.execution_status == "not_started"
+  218:     assert report.clarification_questions == ("Which project file?",)
+  219:     assert loops == []
+
+--- TOP_LEVEL_HELPER test_each_step_gets_fresh_tool_retrieval_and_loop lines 235-244 ---
+  235: def test_each_step_gets_fresh_tool_retrieval_and_loop():
+  236:     plan = make_plan([make_step("one"), make_step("two", ("one",))])
+  237:     retriever = FakeRetriever()
+  238:     instance, loops = controller(plan=plan, retriever=retriever)
+  239: 
+  240:     run(instance.run(make_task()))
+  241: 
+  242:     assert len(retriever.calls) == 2
+  243:     assert len(loops) == 2
+  244:     assert loops[0] is not loops[1]
+
+--- TOP_LEVEL_HELPER test_no_tool_retrieval_blocks_execution lines 247-253 ---
+  247: def test_no_tool_retrieval_blocks_execution():
+  248:     instance, loops = controller(retriever=FakeRetriever(empty=True))
+  249:     report = run(instance.run(make_task()))
+  250: 
+  251:     assert report.status == "blocked"
+  252:     assert report.execution_status == "step_failed"
+  253:     assert loops == []
+
+--- TOP_LEVEL_HELPER test_model_text_without_successful_tool_call_is_not_completion lines 256-261 ---
+  256: def test_model_text_without_successful_tool_call_is_not_completion():
+  257:     instance, _ = controller(result=FakeResult(tool_calls=0, succeeded=0))
+  258:     report = run(instance.run(make_task()))
+  259: 
+  260:     assert report.status == "blocked"
+  261:     assert report.steps[0]["status"] == "failed"
+
+--- TOP_LEVEL_HELPER test_tool_failure_is_not_counted_as_completed lines 264-271 ---
+  264: def test_tool_failure_is_not_counted_as_completed():
+  265:     instance, _ = controller(
+  266:         result=FakeResult(tool_calls=1, succeeded=0, failed=1)
+  267:     )
+  268:     report = run(instance.run(make_task()))
+  269: 
+  270:     assert report.status == "blocked"
+  271:     assert report.steps[0]["status"] == "failed"
+
+--- TEST_FUNCTION test_executes_plan_step_and_returns_needs_review lines 187-198 ---
+  187: def test_executes_plan_step_and_returns_needs_review():
+  188:     instance, loops = controller()
+  189:     report = run(instance.run(make_task()))
+  190: 
+  191:     assert report.status == "needs_review", report.errors
+  192:     assert report.execution_status == "execution_completed"
+  193:     assert report.steps[0]["status"] == "completed"
+  194:     assert report.tool_calls == 1
+  195:     assert len(loops) == 1
+  196:     assert loops[0].options["allow_project_edits"] is False
+  197:     assert loops[0].options["allow_destructive_actions"] is False
+  198:     assert "acceptance_criteria" in report.to_dict()["task_definition"]
+
+--- TEST_FUNCTION test_string_task_uses_task_understanding lines 201-205 ---
+  201: def test_string_task_uses_task_understanding():
+  202:     instance, _ = controller()
+  203:     report = run(instance.run("Inspect the project."))
+  204: 
+  205:     assert report.task_definition["original_request"] == "Inspect the project."
+
+--- TEST_FUNCTION test_dependency_order_is_respected lines 222-232 ---
+  222: def test_dependency_order_is_respected():
+  223:     plan = make_plan([
+  224:         make_step("second", ("first",)),
+  225:         make_step("first"),
+  226:     ])
+  227:     instance, loops = controller(plan=plan)
+  228:     report = run(instance.run(make_task()))
+  229: 
+  230:     assert report.execution_status == "execution_completed"
+  231:     assert [item["step_id"] for item in report.steps] == ["first", "second"]
+  232:     assert len(loops) == 2
+
+--- TEST_FUNCTION test_failed_step_replans_with_bounded_feedback lines 274-305 ---
+  274: def test_failed_step_replans_with_bounded_feedback():
+  275:     replanned = make_plan(
+  276:         [make_step("inspect", objective="Inspect with an alternate approach.")],
+  277:         revision=2,
+  278:     )
+  279:     planner = FakePlanner(
+  280:         plan=make_plan(),
+  281:         replanned=replanned,
+  282:     )
+  283:     results = iter([
+  284:         FakeResult(status="incomplete", final_message="Blocked."),
+  285:         FakeResult(),
+  286:     ])
+  287:     loops = []
+  288: 
+  289:     def factory(**options):
+  290:         loop = FakeLoop(next(results))
+  291:         loops.append(loop)
+  292:         return loop
+  293: 
+  294:     instance, _ = controller(
+  295:         planner=planner,
+  296:         factory=factory,
+  297:         max_replans=1,
+  298:     )
+  299:     report = run(instance.run(make_task()))
+  300: 
+  301:     assert report.replans == 1
+  302:     assert report.execution_status == "execution_completed"
+  303:     assert len(planner.replan_calls) == 1
+  304:     assert "failed" in planner.replan_calls[0][0].lower()
+  305:     assert len(loops) == 2
+
+--- TEST_FUNCTION test_replan_cannot_remove_completed_step lines 308-332 ---
+  308: def test_replan_cannot_remove_completed_step():
+  309:     plan = make_plan([
+  310:         make_step("first"),
+  311:         make_step("second", ("first",)),
+  312:     ])
+  313:     changed = make_plan([make_step("second")], revision=2)
+  314:     planner = FakePlanner(plan=plan, replanned=changed)
+  315:     results = iter([
+  316:         FakeResult(),
+  317:         FakeResult(status="incomplete", final_message="Cannot continue."),
+  318:     ])
+  319: 
+  320:     def factory(**options):
+  321:         return FakeLoop(next(results))
+  322: 
+  323:     instance, _ = controller(
+  324:         planner=planner,
+  325:         factory=factory,
+  326:         max_replans=1,
+  327:     )
+  328:     report = run(instance.run(make_task()))
+  329: 
+  330:     assert report.status == "blocked"
+  331:     assert report.execution_status == "replanning_rejected"
+  332:     assert any("completed step" in item.lower() for item in report.errors)
+
+--- TEST_FUNCTION test_replan_cannot_repeat_identical_failed_step lines 335-349 ---
+  335: def test_replan_cannot_repeat_identical_failed_step():
+  336:     planner = FakePlanner(
+  337:         plan=make_plan(),
+  338:         replanned=make_plan(revision=2),
+  339:     )
+  340:     instance, _ = controller(
+  341:         planner=planner,
+  342:         result=FakeResult(status="incomplete"),
+  343:         max_replans=1,
+  344:     )
+  345:     report = run(instance.run(make_task()))
+  346: 
+  347:     assert report.status == "blocked"
+  348:     assert report.execution_status == "blocked"
+  349:     assert any("repeat" in item.lower() for item in report.errors)
+
+--- TEST_FUNCTION test_max_step_limit_is_enforced lines 352-361 ---
+  352: def test_max_step_limit_is_enforced():
+  353:     plan = make_plan([
+  354:         make_step("one"),
+  355:         make_step("two", ("one",)),
+  356:     ])
+  357:     instance, _ = controller(plan=plan, max_steps=1)
+  358:     report = run(instance.run(make_task()))
+  359: 
+  360:     assert report.status == "blocked"
+  361:     assert report.execution_status == "limit_reached"
+
+--- TEST_FUNCTION test_verifier_result_is_reported_but_acceptance_is_not_claimed lines 364-374 ---
+  364: def test_verifier_result_is_reported_but_acceptance_is_not_claimed():
+  365:     class Verifier:
+  366:         async def verify(self, task, project_path, animation_name=None):
+  367:             return {"status": "passed", "passed": ["structure"]}
+  368: 
+  369:     instance, _ = controller(verifier=Verifier())
+  370:     report = run(instance.run(make_task(), project_path="TestCharacter"))
+  371: 
+  372:     assert report.verification["status"] == "passed"
+  373:     assert report.status == "needs_review", report.errors
+  374:     assert any("acceptance" in item.lower() for item in report.warnings)
+
+--- TEST_FUNCTION test_invalid_constructor_limits_are_rejected lines 377-379 ---
+  377: def test_invalid_constructor_limits_are_rejected():
+  378:     with pytest.raises(ExecutionControllerError):
+  379:         controller(max_steps=0)
+
+--- TEST_FUNCTION test_report_to_dict_returns_json_compatible_data lines 382-390 ---
+  382: def test_report_to_dict_returns_json_compatible_data():
+  383:     instance, _ = controller()
+  384:     report = run(instance.run(make_task()))
+  385:     exported = report.to_dict()
+  386: 
+  387:     import json
+  388:     encoded = json.dumps(exported, ensure_ascii=False)
+  389:     assert '"needs_review"' in encoded
+  390:     assert isinstance(exported["steps"], list)
+
+--- TEST_FUNCTION test_resume_preserves_completed_steps_and_cumulative_unknown_calls lines 517-543 ---
+  517: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  518:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  519:     state = _authorize_resume(store, task_id, state)
+  520: 
+  521:     instance, loops = _resume_controller(store, FakeResult())
+  522:     report = run(instance.resume(task_id))
+  523: 
+  524:     persisted = store.load(task_id)
+  525:     first = next(item for item in persisted.steps if item["step_id"] == "first")
+  526:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+  527: 
+  528:     assert report.status == "needs_review", report.errors
+  529:     assert report.execution_status == "execution_completed"
+  530:     assert persisted.status == "needs_review"
+  531:     assert first["status"] == "completed"
+  532:     assert first["tool_calls"] == 1
+  533:     assert second["status"] == "completed"
+  534: 
+  535:     # One old call is still unknown; one new call succeeded.
+  536:     assert second["tool_calls"] == 2
+  537:     assert second["tool_calls_succeeded"] == 1
+  538:     assert second["tool_calls_failed"] == 0
+  539:     assert persisted.tool_calls == 3
+  540:     assert len(loops) == 1
+  541:     assert len(report.steps) == 2
+  542:     assert report.steps[0]["step_id"] == "first"
+  543:     assert report.steps[0]["status"] == "completed"
+
+--- TEST_FUNCTION test_resume_rejects_missing_task_level_authorization lines 546-557 ---
+  546: def test_resume_rejects_missing_task_level_authorization(tmp_path):
+  547:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  548: 
+  549:     instance, loops = _resume_controller(store, FakeResult())
+  550: 
+  551:     with pytest.raises(ExecutionControllerError):
+  552:         run(instance.resume(task_id))
+  553: 
+  554:     assert loops == []
+  555:     persisted = store.load(task_id)
+  556:     assert persisted.status == "blocked"
+  557:     assert persisted.execution_status == "interrupted_recovery_required"
+
+--- TEST_FUNCTION test_resume_failure_blocks_task_without_replanning lines 560-589 ---
+  560: def test_resume_failure_blocks_task_without_replanning(tmp_path):
+  561:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  562:     state = _authorize_resume(store, task_id, state)
+  563: 
+  564:     failed_result = FakeResult(
+  565:         status="incomplete",
+  566:         final_message="The resumed operation did not complete.",
+  567:         tool_calls=1,
+  568:         succeeded=0,
+  569:         failed=1,
+  570:     )
+  571:     instance, loops = _resume_controller(store, failed_result)
+  572: 
+  573:     report = run(instance.resume(task_id))
+  574:     persisted = store.load(task_id)
+  575: 
+  576:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+  577: 
+  578:     assert report.status == "blocked"
+  579:     assert report.execution_status == "resume_step_failed"
+  580:     assert persisted.status == "blocked"
+  581:     assert persisted.execution_status == "resume_step_failed"
+  582:     assert second["status"] == "failed"
+  583: 
+  584:     # The interrupted call remains unresolved; only the retry is failed.
+  585:     assert second["tool_calls"] == 2
+  586:     assert second["tool_calls_succeeded"] == 0
+  587:     assert second["tool_calls_failed"] == 1
+  588:     assert len(loops) == 1
+  589:     assert instance.dynamic_planner.replan_calls == []
+
+--- TEST_FUNCTION test_concurrent_resume_is_rejected_without_corrupting_active_resume lines 591-666 ---
+  591: def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+  592:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  593:     state = _authorize_resume(store, task_id, state)
+  594: 
+  595:     entered = asyncio.Event()
+  596:     release = asyncio.Event()
+  597:     loops = []
+  598: 
+  599:     class BlockingResumeLoop:
+  600:         def __init__(self, options):
+  601:             self.options = options
+  602: 
+  603:         async def run(self, task, system_prompt):
+  604:             callback = self.options["event_callback"]
+  605:             marker = object()
+  606: 
+  607:             await callback("started", marker)
+  608:             entered.set()
+  609: 
+  610:             await release.wait()
+  611: 
+  612:             await callback("succeeded", marker)
+  613:             return FakeResult()
+  614: 
+  615:     def factory(**options):
+  616:         loop = BlockingResumeLoop(options)
+  617:         loops.append(loop)
+  618:         return loop
+  619: 
+  620:     instance, _ = controller(
+  621:         factory=factory,
+  622:         task_state_store=store,
+  623:     )
+  624: 
+  625:     async def exercise():
+  626:         first_resume = asyncio.create_task(instance.resume(task_id))
+  627: 
+  628:         try:
+  629:             await asyncio.wait_for(entered.wait(), timeout=5)
+  630: 
+  631:             with pytest.raises(
+  632:                 ExecutionControllerError,
+  633:                 match="already active",
+  634:             ):
+  635:                 await instance.resume(task_id)
+  636: 
+  637:             persisted = store.load(task_id)
+  638: 
+  639:             assert persisted.status == "executing"
+  640:             assert persisted.execution_status == "manual_resume_authorized"
+  641: 
+  642:             second = next(
+  643:                 item for item in persisted.steps
+  644:                 if item["step_id"] == "second"
+  645:             )
+  646: 
+  647:             assert second["status"] == "running"
+  648:             assert len(loops) == 1
+  649: 
+  650:         finally:
+  651:             release.set()
+  652: 
+  653:         return await asyncio.wait_for(first_resume, timeout=10)
+  654: 
+  655:     report = run(exercise())
+  656: 
+  657:     persisted = store.load(task_id)
+  658:     second = next(
+  659:         item for item in persisted.steps
+  660:         if item["step_id"] == "second"
+  661:     )
+  662: 
+  663:     assert report.status == "needs_review", report.errors
+  664:     assert persisted.status == "needs_review"
+  665:     assert second["status"] == "completed"
+  666:     assert len(loops) == 1
+
+--- TEST_FUNCTION test_resume_rejects_invalid_task_authorization_audit lines 678-697 ---
+  678: def test_resume_rejects_invalid_task_authorization_audit(tmp_path):
+  679:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  680:     state = _authorize_resume(store, task_id, state)
+  681: 
+  682:     def corrupt(warnings):
+  683:         result = list(warnings)
+  684:         for index, warning in enumerate(result):
+  685:             prefix = "manual_resume_authorization:v1:"
+  686:             if warning.startswith(prefix):
+  687:                 payload = json.loads(warning[len(prefix):])
+  688:                 payload["reviewer_rationale"] = ""
+  689:                 result[index] = prefix + json.dumps(payload)
+  690:                 return result
+  691:         raise AssertionError("Task-resume audit record not found.")
+  692: 
+  693:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  694:     controller, _ = _resume_controller(store, FakeResult())
+  695: 
+  696:     with pytest.raises(Exception, match="audit record is invalid"):
+  697:         run(controller.resume(task_id))
+
+--- TEST_FUNCTION test_resume_rejects_future_task_authorization_revision lines 700-719 ---
+  700: def test_resume_rejects_future_task_authorization_revision(tmp_path):
+  701:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  702:     state = _authorize_resume(store, task_id, state)
+  703: 
+  704:     def corrupt(warnings):
+  705:         result = list(warnings)
+  706:         for index, warning in enumerate(result):
+  707:             prefix = "manual_resume_authorization:v1:"
+  708:             if warning.startswith(prefix):
+  709:                 payload = json.loads(warning[len(prefix):])
+  710:                 payload["source_revision"] = state.revision + 100
+  711:                 result[index] = prefix + json.dumps(payload)
+  712:                 return result
+  713:         raise AssertionError("Task-resume audit record not found.")
+  714: 
+  715:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  716:     controller, _ = _resume_controller(store, FakeResult())
+  717: 
+  718:     with pytest.raises(Exception, match="source revision"):
+  719:         run(controller.resume(task_id))
+
+--- TEST_FUNCTION test_resume_rejects_unhashable_authorized_step_id lines 722-741 ---
+  722: def test_resume_rejects_unhashable_authorized_step_id(tmp_path):
+  723:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  724:     state = _authorize_resume(store, task_id, state)
+  725: 
+  726:     def corrupt(warnings):
+  727:         result = list(warnings)
+  728:         for index, warning in enumerate(result):
+  729:             prefix = "manual_resume_authorization:v1:"
+  730:             if warning.startswith(prefix):
+  731:                 payload = json.loads(warning[len(prefix):])
+  732:                 payload["authorized_step_ids"] = [{}]
+  733:                 result[index] = prefix + json.dumps(payload)
+  734:                 return result
+  735:         raise AssertionError("Task-resume audit record not found.")
+  736: 
+  737:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  738:     controller, _ = _resume_controller(store, FakeResult())
+  739: 
+  740:     with pytest.raises(Exception, match="audit record is invalid"):
+  741:         run(controller.resume(task_id))
+
+--- TEST_FUNCTION test_resume_rejects_invalid_interrupted_step_retry_audit lines 744-763 ---
+  744: def test_resume_rejects_invalid_interrupted_step_retry_audit(tmp_path):
+  745:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  746:     state = _authorize_resume(store, task_id, state)
+  747: 
+  748:     def corrupt(warnings):
+  749:         result = list(warnings)
+  750:         for index, warning in enumerate(result):
+  751:             prefix = "manual_retry_authorization:v1:"
+  752:             if warning.startswith(prefix):
+  753:                 payload = json.loads(warning[len(prefix):])
+  754:                 payload["reviewer_rationale"] = ""
+  755:                 result[index] = prefix + json.dumps(payload)
+  756:                 return result
+  757:         raise AssertionError("Step-retry audit record not found.")
+  758: 
+  759:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  760:     controller, _ = _resume_controller(store, FakeResult())
+  761: 
+  762:     with pytest.raises(Exception, match="audit record is invalid"):
+  763:         run(controller.resume(task_id))
+
+--- TEST_FUNCTION test_resume_success_event_persistence_failure_preserves_unknown_outcome lines 768-901 ---
+  768: def test_resume_success_event_persistence_failure_preserves_unknown_outcome(
+  769:     tmp_path,
+  770:     monkeypatch,
+  771: ):
+  772:     from rigby2d_agent.llm_client import (
+  773:         LLMMessage,
+  774:         LLMResponse,
+  775:         ToolCall,
+  776:     )
+  777:     from rigby2d_agent.tool_execution_loop import ToolExecutionLoop
+  778: 
+  779:     task, plan, store, task_id, state = _make_interrupted_resume_task(
+  780:         tmp_path
+  781:     )
+  782:     _authorize_resume(store, task_id, state)
+  783: 
+  784:     original_record = store.record_step_progress
+  785: 
+  786:     def fail_succeeded_event(
+  787:         task_id_arg,
+  788:         step_id,
+  789:         event,
+  790:         *,
+  791:         expected_revision,
+  792:     ):
+  793:         if event == "succeeded":
+  794:             raise OSError("injected succeeded-event persistence failure")
+  795: 
+  796:         return original_record(
+  797:             task_id_arg,
+  798:             step_id,
+  799:             event,
+  800:             expected_revision=expected_revision,
+  801:         )
+  802: 
+  803:     monkeypatch.setattr(
+  804:         store,
+  805:         "record_step_progress",
+  806:         fail_succeeded_event,
+  807:     )
+  808: 
+  809:     class SequenceLLM:
+  810:         def __init__(self):
+  811:             self.responses = [
+  812:                 LLMResponse(
+  813:                     message=LLMMessage(
+  814:                         role="assistant",
+  815:                         content=None,
+  816:                         tool_calls=(
+  817:                             ToolCall(
+  818:                                 id="d2-call-1",
+  819:                                 name="inspect_project",
+  820:                                 arguments={},
+  821:                             ),
+  822:                         ),
+  823:                     ),
+  824:                     finish_reason="tool_calls",
+  825:                 ),
+  826:                 LLMResponse(
+  827:                     message=LLMMessage(
+  828:                         role="assistant",
+  829:                         content="Inspection finished.",
+  830:                     ),
+  831:                     finish_reason="stop",
+  832:                 ),
+  833:             ]
+  834:             self.index = 0
+  835: 
+  836:         async def complete(self, request):
+  837:             if self.index >= len(self.responses):
+  838:                 raise AssertionError("Unexpected additional LLM request.")
+  839: 
+  840:             response = self.responses[self.index]
+  841:             self.index += 1
+  842:             return response
+  843: 
+  844:     mcp_calls = []
+  845:     loops = []
+  846: 
+  847:     def factory(**options):
+  848:         options["llm_client"] = SequenceLLM()
+  849:         runtime = options["mcp_runtime"]
+  850: 
+  851:         async def successful_mcp_call(name, arguments):
+  852:             mcp_calls.append((name, arguments))
+  853:             return {
+  854:                 "tool": name,
+  855:                 "isError": False,
+  856:                 "content": [
+  857:                     {"type": "text", "text": "Inspection complete"}
+  858:                 ],
+  859:                 "structuredContent": {"valid": True},
+  860:             }
+  861: 
+  862:         runtime.call_tool = successful_mcp_call
+  863:         loop = ToolExecutionLoop(**options)
+  864:         loops.append(loop)
+  865:         return loop
+  866: 
+  867:     instance, _ = controller(
+  868:         factory=factory,
+  869:         task_state_store=store,
+  870:     )
+  871: 
+  872:     report = run(instance.resume(task_id))
+  873: 
+  874:     persisted = store.load(task_id)
+  875:     resumed_step_id = plan.steps[1].step_id
+  876: 
+  877:     # TaskState.steps contains dictionaries, not Step objects.
+  878:     resumed_step = next(
+  879:         item for item in persisted.steps
+  880:         if item["step_id"] == resumed_step_id
+  881:     )
+  882: 
+  883:     assert len(mcp_calls) == 1
+  884:     assert mcp_calls[0] == ("inspect_project", {})
+  885: 
+  886:     assert len(loops) == 1
+  887:     assert instance.dynamic_planner.replan_calls == []
+  888: 
+  889:     assert report.status == "blocked"
+  890:     assert report.execution_status == "resume_step_failed"
+  891:     assert persisted.status == "blocked"
+  892:     assert persisted.execution_status == "resume_step_failed"
+  893: 
+  894:     # The old interrupted call and the new call remain unresolved.
+  895:     assert resumed_step["status"] == "failed"
+  896:     assert resumed_step["tool_calls"] == 2
+  897:     assert resumed_step["tool_calls_succeeded"] == 0
+  898:     assert resumed_step["tool_calls_failed"] == 0
+  899: 
+  900:     assert persisted.tool_calls == 3
+  901:     assert persisted.replans == 0
+
+--- TEST_FUNCTION test_resume_claims_pending_handoff_and_injects_context_after_authorization lines 904-993 ---
+  904: def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+  905:     tmp_path,
+  906: ):
+  907:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+  908:     from rigby2d_agent.model_escalation_handoff import (
+  909:         ModelEscalationHandoffStore,
+  910:     )
+  911: 
+  912:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  913:     state = _authorize_resume(store, task_id, state)
+  914: 
+  915:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+  916:     request = ModelEscalationRequest(
+  917:         reason="Local model cannot resolve the remaining dependency.",
+  918:         unresolved_problem="The resumed step needs a cloud continuation.",
+  919:         attempted_approaches=("Inspected the local dependency graph.",),
+  920:         remaining_objective="Complete the second step.",
+  921:         context_summary="The first step is already complete; do not replay it.",
+  922:     )
+  923:     handoff_store.create(
+  924:         task_id=task_id,
+  925:         step_id="second",
+  926:         plan_revision=plan.revision,
+  927:         source_task_revision=state.revision,
+  928:         request=request,
+  929:         phase="execution",
+  930:     )
+  931: 
+  932:     class RestorableSession:
+  933:         def __init__(self):
+  934:             self.escalated = False
+  935:             self.request = None
+  936: 
+  937:         def validate_escalation_restore(self):
+  938:             return True
+  939: 
+  940:         def restore_escalation(
+  941:             self, request, *, phase, task_id=None, request_id=None
+  942:         ):
+  943:             self.escalated = True
+  944:             self.request = request
+  945:             self.phase = phase
+  946:             self.task_id = task_id
+  947:             self.request_id = request_id
+  948:             return True
+  949: 
+  950:     session = RestorableSession()
+  951:     prompts = []
+  952: 
+  953:     class CapturingLoop:
+  954:         def __init__(self, options):
+  955:             self.options = options
+  956: 
+  957:         async def run(self, task, system_prompt):
+  958:             prompts.append(system_prompt)
+  959:             callback = self.options["event_callback"]
+  960:             marker = object()
+  961:             await callback("started", marker)
+  962:             await callback("succeeded", marker)
+  963:             return FakeResult()
+  964: 
+  965:     def factory(**options):
+  966:         return CapturingLoop(options)
+  967: 
+  968:     instance, _ = controller(
+  969:         factory=factory,
+  970:         task_state_store=store,
+  971:         handoff_store=handoff_store,
+  972:     )
+  973:     instance._create_escalation_session = lambda: session
+  974: 
+  975:     report = run(instance.resume(task_id))
+  976: 
+  977:     claimed = handoff_store.load(
+  978:         task_id=task_id,
+  979:         step_id="second",
+  980:         plan_revision=plan.revision,
+  981:     )
+  982: 
+  983:     assert report.status == "needs_review", report.errors
+  984:     assert claimed.status == "completed"
+  985:     assert claimed.claim_id
+  986:     assert claimed.fencing_token == 1
+  987:     assert session.escalated is True
+  988:     assert session.request == request
+  989:     assert session.phase == "execution"
+  990:     assert len(prompts) == 1
+  991:     assert "Persisted model-escalation handoff context" in prompts[0]
+  992:     assert "The resumed step needs a cloud continuation." in prompts[0]
+  993:     assert "do not replay it" in prompts[0]
+
+--- TEST_FUNCTION test_resume_authorization_failure_does_not_load_or_claim_handoff lines 996-1033 ---
+  996: def test_resume_authorization_failure_does_not_load_or_claim_handoff(tmp_path):
+  997:     from rigby2d_agent.model_escalation_handoff import (
+  998:         ModelEscalationHandoffStore,
+  999:     )
+ 1000: 
+ 1001:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1002: 
+ 1003:     class SpyStore:
+ 1004:         def __init__(self):
+ 1005:             self.inner = ModelEscalationHandoffStore(tmp_path / "handoffs")
+ 1006:             self.loads = 0
+ 1007:             self.claims = 0
+ 1008: 
+ 1009:         def create(self, **kwargs):
+ 1010:             return self.inner.create(**kwargs)
+ 1011: 
+ 1012:         def load_if_exists(self, **kwargs):
+ 1013:             self.loads += 1
+ 1014:             return self.inner.load_if_exists(**kwargs)
+ 1015: 
+ 1016:         def claim(self, **kwargs):
+ 1017:             self.claims += 1
+ 1018:             return self.inner.claim(**kwargs)
+ 1019: 
+ 1020:         def reclaim_expired(self, **kwargs):
+ 1021:             return self.inner.reclaim_expired(**kwargs)
+ 1022: 
+ 1023:     spy = SpyStore()
+ 1024:     instance, _ = controller(
+ 1025:         task_state_store=store,
+ 1026:         handoff_store=spy,
+ 1027:     )
+ 1028: 
+ 1029:     with pytest.raises(ExecutionControllerError):
+ 1030:         run(instance.resume(task_id))
+ 1031: 
+ 1032:     assert spy.loads == 0
+ 1033:     assert spy.claims == 0
+
+--- TEST_FUNCTION test_resume_rejects_multiple_active_handoffs_without_claiming lines 1036-1088 ---
+ 1036: def test_resume_rejects_multiple_active_handoffs_without_claiming(tmp_path):
+ 1037:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1038:     from rigby2d_agent.model_escalation_handoff import (
+ 1039:         ModelEscalationHandoffStore,
+ 1040:     )
+ 1041: 
+ 1042:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1043:     state = _authorize_resume(store, task_id, state)
+ 1044: 
+ 1045:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+ 1046:     request = ModelEscalationRequest(
+ 1047:         reason="Local model cannot proceed.",
+ 1048:         unresolved_problem="Recovery ambiguity.",
+ 1049:         attempted_approaches=("Reviewed prior context.",),
+ 1050:         remaining_objective="Continue safely.",
+ 1051:         context_summary="No tools should be replayed automatically.",
+ 1052:     )
+ 1053:     for step_id in ("first", "second"):
+ 1054:         handoff_store.create(
+ 1055:             task_id=task_id,
+ 1056:             step_id=step_id,
+ 1057:             plan_revision=plan.revision,
+ 1058:             source_task_revision=state.revision,
+ 1059:             request=request,
+ 1060:             phase="execution",
+ 1061:         )
+ 1062: 
+ 1063:     class RestorableSession:
+ 1064:         def validate_escalation_restore(self):
+ 1065:             return True
+ 1066: 
+ 1067:         def restore_escalation(self, *args, **kwargs):
+ 1068:             raise AssertionError("Must not restore ambiguous handoffs.")
+ 1069: 
+ 1070:     instance, _ = controller(
+ 1071:         task_state_store=store,
+ 1072:         handoff_store=handoff_store,
+ 1073:     )
+ 1074:     instance._create_escalation_session = lambda: RestorableSession()
+ 1075: 
+ 1076:     with pytest.raises(
+ 1077:         ExecutionControllerError,
+ 1078:         match="Multiple active",
+ 1079:     ):
+ 1080:         run(instance.resume(task_id))
+ 1081: 
+ 1082:     for step_id in ("first", "second"):
+ 1083:         record = handoff_store.load(
+ 1084:             task_id=task_id,
+ 1085:             step_id=step_id,
+ 1086:             plan_revision=plan.revision,
+ 1087:         )
+ 1088:         assert record.status == "pending"
+
+--- TEST_FUNCTION test_c3_resume_renews_long_running_handoff_and_completes_it lines 1114-1168 ---
+ 1114: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+ 1115:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1116:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1117: 
+ 1118:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1119:     state = _authorize_resume(store, task_id, state)
+ 1120: 
+ 1121:     handoffs = ModelEscalationHandoffStore(
+ 1122:         tmp_path / "handoffs", lease_seconds=5
+ 1123:     )
+ 1124:     request = ModelEscalationRequest(
+ 1125:         reason="Local execution requires cloud continuation.",
+ 1126:         unresolved_problem="The resumed operation is still running.",
+ 1127:         attempted_approaches=("Local inspection was attempted.",),
+ 1128:         remaining_objective="Complete the second step.",
+ 1129:         context_summary="The first step is already complete.",
+ 1130:     )
+ 1131:     handoffs.create(
+ 1132:         task_id=task_id,
+ 1133:         step_id="second",
+ 1134:         plan_revision=plan.revision,
+ 1135:         source_task_revision=state.revision,
+ 1136:         request=request,
+ 1137:         phase="execution",
+ 1138:     )
+ 1139: 
+ 1140:     class BlockingLoop:
+ 1141:         def __init__(self, options):
+ 1142:             self.options = options
+ 1143: 
+ 1144:         async def run(self, task, system_prompt):
+ 1145:             callback = self.options["event_callback"]
+ 1146:             marker = object()
+ 1147:             await callback("started", marker)
+ 1148:             await asyncio.sleep(2.0)
+ 1149:             await callback("succeeded", marker)
+ 1150:             return FakeResult()
+ 1151: 
+ 1152:     instance, _ = controller(
+ 1153:         factory=lambda **options: BlockingLoop(options),
+ 1154:         task_state_store=store,
+ 1155:         handoff_store=handoffs,
+ 1156:     )
+ 1157:     session = _install_c3_restorable_session(instance)
+ 1158: 
+ 1159:     report = run(instance.resume(task_id))
+ 1160:     persisted = handoffs.load(
+ 1161:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1162:     )
+ 1163: 
+ 1164:     assert report.status == "needs_review"
+ 1165:     assert session.escalated is True
+ 1166:     assert persisted.status == "completed"
+ 1167:     assert persisted.revision >= 3
+ 1168:     assert persisted.fencing_token == 1
+
+--- TEST_FUNCTION test_c3_lease_renewal_failure_cancels_and_preserves_claim lines 1171-1231 ---
+ 1171: def test_c3_lease_renewal_failure_cancels_and_preserves_claim(
+ 1172:     tmp_path, monkeypatch
+ 1173: ):
+ 1174:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1175:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1176: 
+ 1177:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1178:     state = _authorize_resume(store, task_id, state)
+ 1179: 
+ 1180:     handoffs = ModelEscalationHandoffStore(
+ 1181:         tmp_path / "handoffs", lease_seconds=5
+ 1182:     )
+ 1183:     request = ModelEscalationRequest(
+ 1184:         reason="Local execution requires cloud continuation.",
+ 1185:         unresolved_problem="Lease renewal must remain active.",
+ 1186:         attempted_approaches=("Local execution was attempted.",),
+ 1187:         remaining_objective="Complete the second step.",
+ 1188:         context_summary="The first step is already complete.",
+ 1189:     )
+ 1190:     handoffs.create(
+ 1191:         task_id=task_id,
+ 1192:         step_id="second",
+ 1193:         plan_revision=plan.revision,
+ 1194:         source_task_revision=state.revision,
+ 1195:         request=request,
+ 1196:         phase="execution",
+ 1197:     )
+ 1198: 
+ 1199:     cancelled = []
+ 1200: 
+ 1201:     def fail_renewal(**kwargs):
+ 1202:         raise OSError("injected lease renewal failure")
+ 1203: 
+ 1204:     monkeypatch.setattr(handoffs, "renew_claim", fail_renewal)
+ 1205: 
+ 1206:     class BlockingLoop:
+ 1207:         def __init__(self, options):
+ 1208:             self.options = options
+ 1209: 
+ 1210:         async def run(self, task, system_prompt):
+ 1211:             await self.options["event_callback"]("started", object())
+ 1212:             try:
+ 1213:                 await asyncio.Event().wait()
+ 1214:             finally:
+ 1215:                 cancelled.append(True)
+ 1216: 
+ 1217:     instance, _ = controller(
+ 1218:         factory=lambda **options: BlockingLoop(options),
+ 1219:         task_state_store=store,
+ 1220:         handoff_store=handoffs,
+ 1221:     )
+ 1222:     _install_c3_restorable_session(instance)
+ 1223: 
+ 1224:     report = run(instance.resume(task_id))
+ 1225:     persisted = handoffs.load(
+ 1226:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1227:     )
+ 1228: 
+ 1229:     assert report.status == "blocked"
+ 1230:     assert persisted.status == "claimed"
+ 1231:     assert cancelled
+
+--- TEST_FUNCTION test_v33d_handoff_completion_failure_requires_manual_reauthorization lines 1234-1306 ---
+ 1234: def test_v33d_handoff_completion_failure_requires_manual_reauthorization(
+ 1235:     tmp_path, monkeypatch
+ 1236: ):
+ 1237:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1238:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1239: 
+ 1240:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1241:     state = _authorize_resume(store, task_id, state)
+ 1242: 
+ 1243:     handoffs = ModelEscalationHandoffStore(
+ 1244:         tmp_path / "handoffs", lease_seconds=5
+ 1245:     )
+ 1246:     request = ModelEscalationRequest(
+ 1247:         reason="Local execution requires continuation.",
+ 1248:         unresolved_problem="The handoff terminal write may fail.",
+ 1249:         attempted_approaches=("Local execution was attempted.",),
+ 1250:         remaining_objective="Complete the second step.",
+ 1251:         context_summary="The first step is already complete.",
+ 1252:     )
+ 1253:     handoffs.create(
+ 1254:         task_id=task_id,
+ 1255:         step_id="second",
+ 1256:         plan_revision=plan.revision,
+ 1257:         source_task_revision=state.revision,
+ 1258:         request=request,
+ 1259:         phase="execution",
+ 1260:     )
+ 1261: 
+ 1262:     def fail_complete(**kwargs):
+ 1263:         raise OSError("injected handoff completion failure")
+ 1264: 
+ 1265:     monkeypatch.setattr(handoffs, "complete", fail_complete)
+ 1266: 
+ 1267:     class ImmediateLoop:
+ 1268:         def __init__(self, options):
+ 1269:             self.options = options
+ 1270: 
+ 1271:         async def run(self, task, system_prompt):
+ 1272:             marker = object()
+ 1273:             await self.options["event_callback"]("started", marker)
+ 1274:             await self.options["event_callback"]("succeeded", marker)
+ 1275:             return FakeResult()
+ 1276: 
+ 1277:     instance, _ = controller(
+ 1278:         factory=lambda **options: ImmediateLoop(options),
+ 1279:         task_state_store=store,
+ 1280:         handoff_store=handoffs,
+ 1281:     )
+ 1282:     _install_c3_restorable_session(instance)
+ 1283: 
+ 1284:     report = run(instance.resume(task_id))
+ 1285:     persisted = store.load(task_id)
+ 1286:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+ 1287:     handoff = handoffs.load(
+ 1288:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1289:     )
+ 1290: 
+ 1291:     assert report.status == "blocked"
+ 1292:     assert second["status"] == "completed"
+ 1293:     assert persisted.status == "blocked"
+ 1294:     assert persisted.execution_status == "interrupted_recovery_required"
+ 1295:     assert handoff.status == "claimed"
+ 1296: 
+ 1297:     # A fresh human authorization is possible, but it authorizes no
+ 1298:     # already-completed step.
+ 1299:     reauthorized = store.authorize_interrupted_task_resume(
+ 1300:         task_id,
+ 1301:         expected_revision=persisted.revision,
+ 1302:         reviewer_rationale="Verified the completed step and reviewed recovery.",
+ 1303:         acknowledge_possible_duplicate_side_effects=True,
+ 1304:     )
+ 1305:     assert reauthorized.status == "executing"
+ 1306:     assert reauthorized.execution_status == "manual_resume_authorized"
+
+--- TEST_FUNCTION test_v33d_completed_step_handoff_is_reconciled_without_replay lines 1309-1370 ---
+ 1309: def test_v33d_completed_step_handoff_is_reconciled_without_replay(tmp_path):
+ 1310:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1311:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1312: 
+ 1313:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1314:     state = _authorize_resume(store, task_id, state)
+ 1315: 
+ 1316:     handoffs = ModelEscalationHandoffStore(
+ 1317:         tmp_path / "handoffs", lease_seconds=5
+ 1318:     )
+ 1319:     request = ModelEscalationRequest(
+ 1320:         reason="A completed step has an unfinished handoff record.",
+ 1321:         unresolved_problem="The prior process stopped after TaskState persistence.",
+ 1322:         attempted_approaches=("The step completion was durably recorded.",),
+ 1323:         remaining_objective="Continue with the next incomplete step.",
+ 1324:         context_summary="The first step must not be replayed.",
+ 1325:     )
+ 1326:     handoffs.create(
+ 1327:         task_id=task_id,
+ 1328:         step_id="first",
+ 1329:         plan_revision=plan.revision,
+ 1330:         source_task_revision=state.revision,
+ 1331:         request=request,
+ 1332:         phase="execution",
+ 1333:     )
+ 1334: 
+ 1335:     loop_calls = []
+ 1336: 
+ 1337:     class CountingLoop:
+ 1338:         def __init__(self, options):
+ 1339:             self.options = options
+ 1340: 
+ 1341:         async def run(self, task, system_prompt):
+ 1342:             loop_calls.append(system_prompt)
+ 1343:             marker = object()
+ 1344:             await self.options["event_callback"]("started", marker)
+ 1345:             await self.options["event_callback"]("succeeded", marker)
+ 1346:             return FakeResult()
+ 1347: 
+ 1348:     instance, _ = controller(
+ 1349:         factory=lambda **options: CountingLoop(options),
+ 1350:         task_state_store=store,
+ 1351:         handoff_store=handoffs,
+ 1352:     )
+ 1353:     session = _install_c3_restorable_session(instance)
+ 1354: 
+ 1355:     report = run(instance.resume(task_id))
+ 1356:     persisted_handoff = handoffs.load(
+ 1357:         task_id=task_id, step_id="first", plan_revision=plan.revision
+ 1358:     )
+ 1359: 
+ 1360:     assert report.status == "needs_review"
+ 1361:     assert persisted_handoff.status == "completed"
+ 1362:     assert persisted_handoff.fencing_token == 1
+ 1363:     assert session.escalated is False
+ 1364: 
+ 1365:     # Exactly one loop invocation is expected: the second, incomplete step.
+ 1366:     # The completed first step is reconciled without a loop invocation.
+ 1367:     assert len(loop_calls) == 1
+ 1368:     final_state = store.load(task_id)
+ 1369:     first = next(item for item in final_state.steps if item["step_id"] == "first")
+ 1370:     assert first["status"] == "completed"
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   69:             "inputSchema": {"type": "object", "properties": {}},
+   75:     def get_tool(self, name):
+   80:     async def call_tool(self, name, arguments):
+   98:             "inputSchema": {"type": "object", "properties": {}},
+  862:         runtime.call_tool = successful_mcp_call
+REFERENCE_LINE_COUNT=5
+
+========================================================================================
+FILE=tests\test_local_tool_calling_integration.py
+SHA256=584a986d2c41c2b24cdb7768b730545dfdc0e885e579417e20483454cf0f8a02
+
+--- GET_TOOL_CLASS FakeMCP lines 17-35 ---
+   17: class FakeMCP:
+   18:     def __init__(self):
+   19:         self.calls = []
+   20: 
+   21:     def get_tool(self, name):
+   22:         return {
+   23:             "name": name,
+   24:             "annotations": READ_ONLY,
+   25:         }
+   26: 
+   27:     async def call_tool(self, name, arguments):
+   28:         self.calls.append((name, arguments))
+   29:         return {
+   30:             "isError": False,
+   31:             "structuredContent": {
+   32:                 "bones": 36,
+   33:                 "slots": 51,
+   34:             },
+   35:         }
+
+--- TOP_LEVEL_HELPER make_retrieval lines 38-55 ---
+   38: def make_retrieval():
+   39:     return {
+   40:         "selected": [
+   41:             {
+   42:                 "name": "inspect_project",
+   43:                 "description": "Inspect a Rigby2D project.",
+   44:                 "annotations": READ_ONLY,
+   45:                 "inputSchema": {
+   46:                     "type": "object",
+   47:                     "properties": {
+   48:                         "path": {"type": "string"},
+   49:                     },
+   50:                     "required": ["path"],
+   51:                     "additionalProperties": False,
+   52:                 },
+   53:             }
+   54:         ]
+   55:     }
+
+--- TOP_LEVEL_HELPER test_local_model_tool_call_full_round_trip lines 69-193 ---
+   69: async def test_local_model_tool_call_full_round_trip(monkeypatch):
+   70:     provider = make_provider()
+   71:     mcp = FakeMCP()
+   72: 
+   73:     model_responses = [
+   74:         {
+   75:             "choices": [
+   76:                 {
+   77:                     "message": {
+   78:                         "role": "assistant",
+   79:                         "content": None,
+   80:                         "tool_calls": [
+   81:                             {
+   82:                                 "id": "call_inspect_001",
+   83:                                 "type": "function",
+   84:                                 "function": {
+   85:                                     "name": "inspect_project",
+   86:                                     "arguments": json.dumps(
+   87:                                         {"path": "TestCharacter"},
+   88:                                     ),
+   89:                                 },
+   90:                             }
+   91:                         ],
+   92:                     },
+   93:                     "finish_reason": "tool_calls",
+   94:                 }
+   95:             ],
+   96:             "usage": {"total_tokens": 30},
+   97:         },
+   98:         {
+   99:             "choices": [
+  100:                 {
+  101:                     "message": {
+  102:                         "role": "assistant",
+  103:                         "content": "The project contains 36 bones and 51 slots.",
+  104:                     },
+  105:                     "finish_reason": "stop",
+  106:                 }
+  107:             ],
+  108:             "usage": {"total_tokens": 50},
+  109:         },
+  110:     ]
+  111: 
+  112:     captured_payloads = []
+  113: 
+  114:     def fake_post(payload):
+  115:         captured_payloads.append(payload)
+  116: 
+  117:         if not model_responses:
+  118:             raise AssertionError("Unexpected additional model request.")
+  119: 
+  120:         return model_responses.pop(0)
+  121: 
+  122:     monkeypatch.setattr(
+  123:         provider._client,
+  124:         "_post_sync",
+  125:         fake_post,
+  126:     )
+  127: 
+  128:     loop = ToolExecutionLoop(
+  129:         llm_client=provider,
+  130:         mcp_runtime=mcp,
+  131:         retrieval=make_retrieval(),
+  132:     )
+  133: 
+  134:     result = await loop.run(
+  135:         task="Inspect the TestCharacter project.",
+  136:         system_prompt="You are a Rigby2D project analysis agent.",
+  137:     )
+  138: 
+  139:     # Final task-loop result.
+  140:     assert result.status == "model_completed"
+  141:     assert result.final_message == (
+  142:         "The project contains 36 bones and 51 slots."
+  143:     )
+  144:     assert result.rounds == 2
+  145:     assert result.tool_calls == 1
+  146:     assert result.tool_calls_succeeded == 1
+  147:     assert result.tool_calls_failed == 0
+  148: 
+  149:     # Exactly one MCP call with the model-generated arguments.
+  150:     assert mcp.calls == [
+  151:         ("inspect_project", {"path": "TestCharacter"})
+  152:     ]
+  153: 
+  154:     # The first model request contains the tool definition.
+  155:     assert len(captured_payloads) == 2
+  156: 
+  157:     first_payload = captured_payloads[0]
+  158:     assert first_payload["model"] == "Qwen3-8B-Q4_K_M"
+  159:     assert first_payload["tools"][0]["function"]["name"] == (
+  160:         "inspect_project"
+  161:     )
+  162: 
+  163:     # The second request must contain the assistant tool call
+  164:     # followed by the corresponding tool result.
+  165:     second_payload = captured_payloads[1]
+  166:     messages = second_payload["messages"]
+  167: 
+  168:     assert len(messages) == 4
+  169: 
+  170:     assistant_tool_message = messages[2]
+  171:     tool_result_message = messages[3]
+  172: 
+  173:     assert assistant_tool_message["role"] == "assistant"
+  174:     assert assistant_tool_message["tool_calls"][0]["id"] == (
+  175:         "call_inspect_001"
+  176:     )
+  177: 
+  178:     assert tool_result_message["role"] == "tool"
+  179:     assert tool_result_message["tool_call_id"] == (
+  180:         "call_inspect_001"
+  181:     )
+  182:     assert tool_result_message["name"] == "inspect_project"
+  183: 
+  184:     tool_result = json.loads(tool_result_message["content"])
+  185: 
+  186:     assert tool_result["ok"] is True
+  187:     assert tool_result["result"]["structuredContent"] == {
+  188:         "bones": 36,
+  189:         "slots": 51,
+  190:     }
+  191: 
+  192:     # No unused mock response should remain.
+  193:     assert model_responses == []
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   21:     def get_tool(self, name):
+   27:     async def call_tool(self, name, arguments):
+   45:                 "inputSchema": {
+REFERENCE_LINE_COUNT=3
+
+========================================================================================
+FILE=tests\test_model_escalation_integration.py
+SHA256=d25f23cf458b65598a34f45306680d9210419baeef7fc84b108b6ea69dee9a59
+
+--- GET_TOOL_CLASS RecordingMCP lines 25-47 ---
+   25: class RecordingMCP:
+   26:     def __init__(self):
+   27:         self.calls = []
+   28: 
+   29:     def get_tool(self, name):
+   30:         if name != "inspect_project":
+   31:             raise AssertionError(f"Unexpected tool lookup: {name}")
+   32:         return {
+   33:             "name": name,
+   34:             "annotations": {
+   35:                 "readOnlyHint": True,
+   36:                 "destructiveHint": False,
+   37:             },
+   38:         }
+   39: 
+   40:     async def call_tool(self, name, arguments):
+   41:         self.calls.append((name, arguments))
+   42:         return {
+   43:             "tool": name,
+   44:             "isError": False,
+   45:             "content": [],
+   46:             "structuredContent": {"inspected": arguments["path"]},
+   47:         }
+
+--- TOP_LEVEL_HELPER tool_response lines 50-54 ---
+   50: def tool_response(call):
+   51:     return LLMResponse(
+   52:         message=LLMMessage(role="assistant", tool_calls=(call,)),
+   53:         finish_reason="tool_calls",
+   54:     )
+
+--- TEST_FUNCTION test_real_coordinator_session_escalates_with_context_without_replaying_mcp lines 87-206 ---
+   87: async def test_real_coordinator_session_escalates_with_context_without_replaying_mcp():
+   88:     local = ScriptedClient([
+   89:         tool_response(make_inspection_call()),
+   90:         tool_response(make_escalation_call()),
+   91:     ])
+   92:     cloud = ScriptedClient([
+   93:         final_response("Cloud continuation completed."),
+   94:     ])
+   95: 
+   96:     local_endpoint = ModelTierEndpoint(
+   97:         tier=ModelTier.LOCAL,
+   98:         model_id="local-qwen-test",
+   99:         provider="llama.cpp",
+  100:         client=local,
+  101:     )
+  102:     cloud_router = ModelRouter(
+  103:         primary=ModelEndpoint(
+  104:             provider="cloud-test",
+  105:             model_id="cloud-qwen-test",
+  106:             client=cloud,
+  107:         )
+  108:     )
+  109:     cloud_endpoint = ModelTierEndpoint(
+  110:         tier=ModelTier.CLOUD,
+  111:         model_id="cloud-qwen-test",
+  112:         client=cloud_router,
+  113:     )
+  114: 
+  115:     coordinator = ModelTierCoordinator(
+  116:         local=local_endpoint,
+  117:         cloud=cloud_endpoint,
+  118:         usage_policy=ModelUsagePolicy.AUTO,
+  119:     )
+  120:     session = coordinator.create_escalation_session()
+  121:     mcp = RecordingMCP()
+  122: 
+  123:     retrieval = {
+  124:         "selected": [{
+  125:             "name": "inspect_project",
+  126:             "description": "Inspect a project artifact.",
+  127:             "annotations": {
+  128:                 "readOnlyHint": True,
+  129:                 "destructiveHint": False,
+  130:             },
+  131:             "inputSchema": {
+  132:                 "type": "object",
+  133:                 "properties": {"path": {"type": "string"}},
+  134:                 "required": ["path"],
+  135:                 "additionalProperties": False,
+  136:             },
+  137:         }]
+  138:     }
+  139: 
+  140:     loop = ToolExecutionLoop(
+  141:         local,
+  142:         mcp,
+  143:         retrieval,
+  144:         escalation_session=session,
+  145:         task_id="v32d-integration-task",
+  146:     )
+  147: 
+  148:     result = await loop.run(
+  149:         "Inspect Character.psd and complete the remaining analysis.",
+  150:         "You are a project analysis agent.",
+  151:     )
+  152: 
+  153:     assert result.status == "model_completed"
+  154:     assert result.final_message == "Cloud continuation completed."
+  155: 
+  156:     # Local model was called twice: first MCP selection, then escalation.
+  157:     assert len(local.requests) == 2
+  158:     assert len(cloud.requests) == 1
+  159:     assert session.escalated is True
+  160: 
+  161:     # The MCP side effect occurred exactly once and was not replayed.
+  162:     assert mcp.calls == [
+  163:         ("inspect_project", {"path": "Character.psd"})
+  164:     ]
+  165:     assert result.tool_calls == 1
+  166:     assert result.tool_calls_succeeded == 1
+  167:     assert result.tool_calls_failed == 0
+  168: 
+  169:     # Cloud receives the original task, the earlier MCP call/result,
+  170:     # and the escalation control call/result in one continuous history.
+  171:     cloud_messages = cloud.requests[0].messages
+  172:     assert cloud_messages[0].role == "system"
+  173:     assert cloud_messages[1].role == "user"
+  174:     assert cloud_messages[1].content.startswith("Inspect Character.psd")
+  175: 
+  176:     inspection_assistant = next(
+  177:         item for item in cloud_messages
+  178:         if any(call.id == "inspect-integration-1" for call in item.tool_calls)
+  179:     )
+  180:     inspection_result = next(
+  181:         item for item in cloud_messages
+  182:         if item.role == "tool" and item.tool_call_id == "inspect-integration-1"
+  183:     )
+  184:     escalation_assistant = next(
+  185:         item for item in cloud_messages
+  186:         if any(call.id == "escalate-integration-1" for call in item.tool_calls)
+  187:     )
+  188:     escalation_result = next(
+  189:         item for item in cloud_messages
+  190:         if item.role == "tool"
+  191:         and item.tool_call_id == "escalate-integration-1"
+  192:     )
+  193: 
+  194:     assert inspection_assistant is not None
+  195:     assert "Character.psd" in inspection_result.content
+  196:     assert escalation_assistant is not None
+  197:     assert "accepted" in escalation_result.content
+  198: 
+  199:     # The internal escalation control is not offered again to cloud.
+  200:     assert MODEL_ESCALATION_TOOL_NAME not in [
+  201:         item.name for item in cloud.requests[0].tools
+  202:     ]
+  203: 
+  204:     # Cloud completion does not cause another local request.
+  205:     assert len(local.requests) == 2
+  206:     assert len(mcp.calls) == 1
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   29:     def get_tool(self, name):
+   40:     async def call_tool(self, name, arguments):
+  131:             "inputSchema": {
+REFERENCE_LINE_COUNT=3
+
+========================================================================================
+FILE=tests\test_model_tier_integration.py
+SHA256=2691a2f02968052e452cc63c16fec1062b6586099ea6d2a0a8fda2f1b356d0eb
+
+--- GET_TOOL_CLASS FakeMCP lines 126-169 ---
+  126: class FakeMCP:
+  127:     def __init__(self):
+  128:         self.calls = []
+  129: 
+  130:     def list_tools(self):
+  131:         return [
+  132:             {
+  133:                 "name": "inspect_project",
+  134:                 "description": "Inspect project structure.",
+  135:                 "annotations": READ_ONLY,
+  136:                 "inputSchema": {
+  137:                     "type": "object",
+  138:                     "properties": {
+  139:                         "path": {"type": "string"},
+  140:                     },
+  141:                     "required": ["path"],
+  142:                     "additionalProperties": False,
+  143:                 },
+  144:             }
+  145:         ]
+  146: 
+  147:     def get_tool(self, name):
+  148:         assert name == "inspect_project"
+  149:         return {
+  150:             "name": name,
+  151:             "annotations": READ_ONLY,
+  152:         }
+  153: 
+  154:     async def call_tool(self, name, arguments):
+  155:         self.calls.append((name, arguments))
+  156: 
+  157:         return {
+  158:             "tool": name,
+  159:             "isError": False,
+  160:             "content": [
+  161:                 {
+  162:                     "type": "text",
+  163:                     "text": "Inspection complete",
+  164:                 }
+  165:             ],
+  166:             "structuredContent": {
+  167:                 "valid": True,
+  168:             },
+  169:         }
+
+--- TOP_LEVEL_HELPER tool_response lines 43-57 ---
+   43: def tool_response():
+   44:     return LLMResponse(
+   45:         message=LLMMessage(
+   46:             role="assistant",
+   47:             content=None,
+   48:             tool_calls=(
+   49:                 ToolCall(
+   50:                     id="call_inspect_1",
+   51:                     name="inspect_project",
+   52:                     arguments={"path": "Character.psd"},
+   53:                 ),
+   54:             ),
+   55:         ),
+   56:         finish_reason="tool_calls",
+   57:     )
+
+--- TEST_FUNCTION test_integrated_local_success_uses_one_shared_coordinator lines 265-315 ---
+  265: async def test_integrated_local_success_uses_one_shared_coordinator():
+  266:     local = SequenceClient([
+  267:         assistant_response(__import__("json").dumps(task_payload())),
+  268:         assistant_response(__import__("json").dumps(plan_payload())),
+  269:         tool_response(),
+  270:         final_response(),
+  271:     ])
+  272:     cloud = SequenceClient([
+  273:         assistant_response("Cloud must not be called."),
+  274:     ])
+  275: 
+  276:     events = []
+  277:     coordinator = make_coordinator(local, cloud, events)
+  278: 
+  279:     (
+  280:         controller,
+  281:         understanding,
+  282:         planner,
+  283:         runtime,
+  284:         retriever,
+  285:         loops,
+  286:     ) = make_controller(coordinator)
+  287: 
+  288:     report = await controller.run(
+  289:         "Inspect the project and report its structure."
+  290:     )
+  291: 
+  292:     assert report.status == "needs_review"
+  293:     assert not report.errors
+  294: 
+  295:     assert len(local.requests) == 4
+  296:     assert len(cloud.requests) == 0
+  297: 
+  298:     assert len(runtime.calls) == 1
+  299:     assert runtime.calls[0] == (
+  300:         "inspect_project",
+  301:         {"path": "Character.psd"},
+  302:     )
+  303: 
+  304:     assert len(retriever.calls) == 1
+  305:     assert len(loops) == 1
+  306:     assert loops[0].llm_client is coordinator
+  307: 
+  308:     assert understanding.llm_client is coordinator
+  309:     assert planner.llm_client is coordinator
+  310: 
+  311:     assert len(events) == 4
+  312:     assert all(event.tier is ModelTier.LOCAL for event in events)
+  313:     assert all(event.outcome == "success" for event in events)
+  314: 
+  315:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+
+--- TEST_FUNCTION test_integrated_retryable_local_failure_falls_back_per_request lines 319-393 ---
+  319: async def test_integrated_retryable_local_failure_falls_back_per_request():
+  320:     local_error = ModelProviderError(
+  321:         "Local inference endpoint temporarily unavailable.",
+  322:         provider="llama.cpp",
+  323:         model_id=LOCAL_MODEL,
+  324:         status_code=503,
+  325:     )
+  326: 
+  327:     local = SequenceClient([
+  328:         local_error,
+  329:         assistant_response(__import__("json").dumps(plan_payload())),
+  330:         tool_response(),
+  331:         final_response(),
+  332:     ])
+  333: 
+  334:     cloud = SequenceClient([
+  335:         assistant_response(__import__("json").dumps(task_payload())),
+  336:     ])
+  337: 
+  338:     events = []
+  339:     coordinator = make_coordinator(local, cloud, events)
+  340: 
+  341:     (
+  342:         controller,
+  343:         understanding,
+  344:         planner,
+  345:         runtime,
+  346:         retriever,
+  347:         loops,
+  348:     ) = make_controller(coordinator)
+  349: 
+  350:     report = await controller.run(
+  351:         "Inspect the project and report its structure."
+  352:     )
+  353: 
+  354:     assert report.status == "needs_review"
+  355:     assert not report.errors
+  356: 
+  357:     # First request: Local fails, Cloud handles task understanding.
+  358:     # Subsequent requests: Local handles planning and both execution rounds.
+  359:     assert len(local.requests) == 4
+  360:     assert len(cloud.requests) == 1
+  361: 
+  362:     assert len(runtime.calls) == 1
+  363:     assert len(retriever.calls) == 1
+  364:     assert len(loops) == 1
+  365:     assert loops[0].llm_client is coordinator
+  366: 
+  367:     assert understanding.llm_client is coordinator
+  368:     assert planner.llm_client is coordinator
+  369: 
+  370:     assert len(events) == 5
+  371: 
+  372:     assert events[0].tier is ModelTier.LOCAL
+  373:     assert events[0].outcome == "failure"
+  374:     assert events[0].fallback_reason == (
+  375:         "local_retryable_provider_error:503"
+  376:     )
+  377: 
+  378:     assert events[1].tier is ModelTier.CLOUD
+  379:     assert events[1].outcome == "success"
+  380:     assert events[1].fallback_reason == (
+  381:         "local_retryable_provider_error:503"
+  382:     )
+  383: 
+  384:     assert all(
+  385:         event.tier is ModelTier.LOCAL
+  386:         for event in events[2:]
+  387:     )
+  388:     assert all(
+  389:         event.outcome == "success"
+  390:         for event in events[2:]
+  391:     )
+  392: 
+  393:     assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+  136:                 "inputSchema": {
+  147:     def get_tool(self, name):
+  154:     async def call_tool(self, name, arguments):
+  185:                     "inputSchema": {
+REFERENCE_LINE_COUNT=4
+
+========================================================================================
+FILE=tests\test_tool_execution_escalation.py
+SHA256=839687db25d8db3d0e43a49085386ec99ab117ab297885b722c029577de64c47
+
+--- GET_TOOL_CLASS FakeMCP lines 93-107 ---
+   93: class FakeMCP:
+   94:     def __init__(self):
+   95:         self.calls = []
+   96: 
+   97:     def get_tool(self, name):
+   98:         return {"name": name, "annotations": READ_ONLY}
+   99: 
+  100:     async def call_tool(self, name, arguments):
+  101:         self.calls.append((name, arguments))
+  102:         return {
+  103:             "tool": name,
+  104:             "isError": False,
+  105:             "content": [],
+  106:             "structuredContent": {"ok": True},
+  107:         }
+
+--- TOP_LEVEL_HELPER retrieval lines 11-24 ---
+   11: def retrieval():
+   12:     return {
+   13:         "selected": [{
+   14:             "name": "inspect_project",
+   15:             "description": "Inspect project.",
+   16:             "annotations": READ_ONLY,
+   17:             "inputSchema": {
+   18:                 "type": "object",
+   19:                 "properties": {"path": {"type": "string"}},
+   20:                 "required": ["path"],
+   21:                 "additionalProperties": False,
+   22:             },
+   23:         }]
+   24:     }
+
+--- TOP_LEVEL_HELPER tool_call lines 27-32 ---
+   27: def tool_call(call_id="call-1"):
+   28:     return ToolCall(
+   29:         id=call_id,
+   30:         name="inspect_project",
+   31:         arguments={"path": "Character.psd"},
+   32:     )
+
+--- TOP_LEVEL_HELPER assistant_tool lines 49-53 ---
+   49: def assistant_tool(*calls):
+   50:     return LLMResponse(
+   51:         message=LLMMessage(role="assistant", tool_calls=tuple(calls)),
+   52:         finish_reason="tool_calls",
+   53:     )
+
+--- TEST_FUNCTION test_accepted_escalation_continues_without_counting_as_mcp lines 111-140 ---
+  111: async def test_accepted_escalation_continues_without_counting_as_mcp():
+  112:     session = FakeSession([
+  113:         assistant_tool(escalation_call()),
+  114:         assistant_final("Cloud continuation completed."),
+  115:     ])
+  116:     mcp = FakeMCP()
+  117:     loop = ToolExecutionLoop(
+  118:         FakeLLM(), mcp, retrieval(),
+  119:         escalation_session=session, task_id="task-42",
+  120:     )
+  121: 
+  122:     result = await loop.run("Inspect project.", "Expert.")
+  123: 
+  124:     assert result.status == "model_completed"
+  125:     assert result.rounds == 2
+  126:     assert result.tool_calls == 0
+  127:     assert result.tool_calls_succeeded == 0
+  128:     assert result.tool_calls_failed == 0
+  129:     assert mcp.calls == []
+  130:     assert session.escalated is True
+  131:     assert session.escalation_events[0][1:] == ("execution", "task-42")
+  132:     assert MODEL_ESCALATION_TOOL_NAME in [
+  133:         item.name for item in session.requests[0].tools
+  134:     ]
+  135:     assert MODEL_ESCALATION_TOOL_NAME not in [
+  136:         item.name for item in session.requests[1].tools
+  137:     ]
+  138:     assert session.requests[1].messages[0].content == "Expert."
+  139:     assert session.requests[1].messages[2].tool_calls[0].id == "escalate-1"
+  140:     assert session.requests[1].messages[3].role == "tool"
+
+--- TEST_FUNCTION test_rejected_escalation_does_not_offer_control_again lines 144-163 ---
+  144: async def test_rejected_escalation_does_not_offer_control_again():
+  145:     session = FakeSession([
+  146:         assistant_tool(escalation_call()),
+  147:         assistant_final("Local continuation completed."),
+  148:     ], accepted=False)
+  149:     loop = ToolExecutionLoop(
+  150:         FakeLLM(), FakeMCP(), retrieval(),
+  151:         escalation_session=session,
+  152:     )
+  153: 
+  154:     result = await loop.run("Inspect.", "Expert.")
+  155: 
+  156:     assert result.status == "model_completed"
+  157:     assert session.escalated is False
+  158:     assert MODEL_ESCALATION_TOOL_NAME in [
+  159:         item.name for item in session.requests[0].tools
+  160:     ]
+  161:     assert MODEL_ESCALATION_TOOL_NAME not in [
+  162:         item.name for item in session.requests[1].tools
+  163:     ]
+
+--- TEST_FUNCTION test_mixed_escalation_and_mcp_batch_is_rejected_before_side_effects lines 167-181 ---
+  167: async def test_mixed_escalation_and_mcp_batch_is_rejected_before_side_effects():
+  168:     session = FakeSession([
+  169:         assistant_tool(escalation_call(), tool_call()),
+  170:     ])
+  171:     mcp = FakeMCP()
+  172:     loop = ToolExecutionLoop(
+  173:         FakeLLM(), mcp, retrieval(),
+  174:         escalation_session=session,
+  175:     )
+  176: 
+  177:     with pytest.raises(ToolExecutionError, match="only call"):
+  178:         await loop.run("Inspect.", "Expert.")
+  179: 
+  180:     assert mcp.calls == []
+  181:     assert session.escalation_events == []
+
+--- TEST_FUNCTION test_normal_mcp_execution_still_works_with_session lines 185-204 ---
+  185: async def test_normal_mcp_execution_still_works_with_session():
+  186:     session = FakeSession([
+  187:         assistant_tool(tool_call()),
+  188:         assistant_final("Inspection completed."),
+  189:     ])
+  190:     mcp = FakeMCP()
+  191:     loop = ToolExecutionLoop(
+  192:         FakeLLM(), mcp, retrieval(),
+  193:         escalation_session=session,
+  194:     )
+  195: 
+  196:     result = await loop.run("Inspect.", "Expert.")
+  197: 
+  198:     assert result.status == "model_completed"
+  199:     assert result.tool_calls == 1
+  200:     assert result.tool_calls_succeeded == 1
+  201:     assert len(mcp.calls) == 1
+  202:     assert session.escalation_events == []
+  203:     assert len(session.requests[1].messages) == 4
+  204:     assert session.requests[1].messages[-1].role == "tool"
+
+--- TEST_FUNCTION test_escalation_persistence_callback_runs_before_acceptance lines 208-234 ---
+  208: async def test_escalation_persistence_callback_runs_before_acceptance():
+  209:     session = FakeSession([
+  210:         assistant_tool(escalation_call()),
+  211:         assistant_final("Cloud continuation completed."),
+  212:     ])
+  213:     callback_observations = []
+  214: 
+  215:     def persist_before_accept(request, phase):
+  216:         callback_observations.append(
+  217:             (phase, session.escalated, request.reason)
+  218:         )
+  219: 
+  220:     loop = ToolExecutionLoop(
+  221:         FakeLLM(), FakeMCP(), retrieval(),
+  222:         escalation_session=session,
+  223:         task_id="task-persist-order",
+  224:         escalation_before_accept=persist_before_accept,
+  225:     )
+  226: 
+  227:     result = await loop.run("Inspect project.", "Expert.")
+  228: 
+  229:     assert result.status == "model_completed"
+  230:     assert callback_observations == [
+  231:         ("execution", False, "reasoning_limit")
+  232:     ]
+  233:     assert session.escalated is True
+  234:     assert len(session.requests) == 2
+
+--- TEST_FUNCTION test_escalation_persistence_failure_prevents_acceptance lines 238-259 ---
+  238: async def test_escalation_persistence_failure_prevents_acceptance():
+  239:     session = FakeSession([
+  240:         assistant_tool(escalation_call()),
+  241:         assistant_final("This response must not be requested."),
+  242:     ])
+  243: 
+  244:     def fail_persistence(request, phase):
+  245:         raise OSError("persistence unavailable")
+  246: 
+  247:     loop = ToolExecutionLoop(
+  248:         FakeLLM(), FakeMCP(), retrieval(),
+  249:         escalation_session=session,
+  250:         task_id="task-persist-failure",
+  251:         escalation_before_accept=fail_persistence,
+  252:     )
+  253: 
+  254:     with pytest.raises(ToolExecutionError, match="persistence unavailable"):
+  255:         await loop.run("Inspect project.", "Expert.")
+  256: 
+  257:     assert session.escalated is False
+  258:     assert len(session.requests) == 1
+  259:     assert len(session.escalation_events) == 1
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   17:             "inputSchema": {
+   97:     def get_tool(self, name):
+  100:     async def call_tool(self, name, arguments):
+REFERENCE_LINE_COUNT=3
+
+========================================================================================
+FILE=tests\test_tool_execution_loop.py
+SHA256=d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+
+--- GET_TOOL_CLASS FakeMCP lines 60-78 ---
+   60: class FakeMCP:
+   61:     def __init__(self, error=None, annotations=READ_ONLY):
+   62:         self.calls = []
+   63:         self.error = error
+   64:         self.annotations = annotations
+   65: 
+   66:     def get_tool(self, name):
+   67:         return {"name": name, "annotations": self.annotations}
+   68: 
+   69:     async def call_tool(self, name, arguments):
+   70:         self.calls.append((name, arguments))
+   71:         if self.error:
+   72:             raise self.error
+   73:         return {
+   74:             "tool": name,
+   75:             "isError": False,
+   76:             "content": [{"type": "text", "text": "Inspection complete"}],
+   77:             "structuredContent": {"valid": True},
+   78:         }
+
+--- TOP_LEVEL_HELPER retrieval lines 20-37 ---
+   20: def retrieval(name="inspect_project", annotations=READ_ONLY):
+   21:     return {
+   22:         "selected": [
+   23:             {
+   24:                 "name": name,
+   25:                 "description": "Inspect project.",
+   26:                 "annotations": annotations,
+   27:                 "inputSchema": {
+   28:                     "type": "object",
+   29:                     "properties": {
+   30:                         "path": {"type": "string"},
+   31:                     },
+   32:                     "required": ["path"],
+   33:                     "additionalProperties": False,
+   34:                 },
+   35:             }
+   36:         ]
+   37:     }
+
+--- TOP_LEVEL_HELPER assistant_tool lines 81-89 ---
+   81: def assistant_tool(*tool_calls):
+   82:     return LLMResponse(
+   83:         message=LLMMessage(
+   84:             role="assistant",
+   85:             content=None,
+   86:             tool_calls=tuple(tool_calls),
+   87:         ),
+   88:         finish_reason="tool_calls",
+   89:     )
+
+--- TOP_LEVEL_HELPER test_multi_round_tool_execution_and_final_answer lines 100-129 ---
+  100: async def test_multi_round_tool_execution_and_final_answer():
+  101:     llm = FakeLLM([
+  102:         assistant_tool(call()),
+  103:         assistant_final("Project inspected."),
+  104:     ])
+  105:     mcp = FakeMCP()
+  106: 
+  107:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  108:     result = await loop.run("Inspect the PSD.", "You are an expert.")
+  109: 
+  110:     assert result.status == "model_completed"
+  111:     assert result.final_message == "Project inspected."
+  112:     assert result.rounds == 2
+  113:     assert result.tool_calls == 1
+  114:     assert result.tool_calls_succeeded == 1
+  115:     assert result.tool_calls_failed == 0
+  116:     assert result.acceptance_required is True
+  117: 
+  118:     assert len(mcp.calls) == 1
+  119:     assert mcp.calls[0][0] == "inspect_project"
+  120: 
+  121:     tool_messages = [
+  122:         item for item in result.messages if item.role == "tool"
+  123:     ]
+  124:     assert len(tool_messages) == 1
+  125:     assert tool_messages[0].tool_call_id == "call_1"
+  126:     assert '"ok":true' in tool_messages[0].content
+  127: 
+  128:     assert len(llm.requests[1].messages) == 4
+  129:     assert llm.requests[1].messages[-1].tool_call_id == "call_1"
+
+--- TOP_LEVEL_HELPER test_max_tool_calls_stops_remaining_calls lines 227-255 ---
+  227: async def test_max_tool_calls_stops_remaining_calls():
+  228:     llm = FakeLLM([
+  229:         assistant_tool(
+  230:             call("call_1"),
+  231:             call("call_2"),
+  232:         )
+  233:     ])
+  234:     mcp = FakeMCP()
+  235: 
+  236:     loop = ToolExecutionLoop(
+  237:         llm,
+  238:         mcp,
+  239:         retrieval(),
+  240:         max_tool_calls=1,
+  241:     )
+  242: 
+  243:     result = await loop.run("Inspect.", "Expert.")
+  244: 
+  245:     assert result.status == "max_tool_calls"
+  246:     assert len(mcp.calls) == 1
+  247:     assert result.tool_calls == 1
+  248: 
+  249:     tool_messages = [
+  250:         item for item in result.messages if item.role == "tool"
+  251:     ]
+  252: 
+  253:     assert len(tool_messages) == 2
+  254:     assert tool_messages[1].tool_call_id == "call_2"
+  255:     assert "tool_call_limit" in tool_messages[1].content
+
+--- TOP_LEVEL_HELPER test_duplicate_tool_call_ids_are_rejected lines 259-273 ---
+  259: async def test_duplicate_tool_call_ids_are_rejected():
+  260:     llm = FakeLLM([
+  261:         assistant_tool(
+  262:             call("duplicate"),
+  263:             call("duplicate"),
+  264:         )
+  265:     ])
+  266:     mcp = FakeMCP()
+  267: 
+  268:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  269: 
+  270:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+  271:         await loop.run("Inspect.", "Expert.")
+  272: 
+  273:     assert mcp.calls == []
+
+--- TOP_LEVEL_HELPER test_unlisted_tool_is_never_executed lines 277-294 ---
+  277: async def test_unlisted_tool_is_never_executed():
+  278:     unauthorized = ToolCall(
+  279:         id="call_unauthorized",
+  280:         name="autorig",
+  281:         arguments={},
+  282:     )
+  283: 
+  284:     llm = FakeLLM([
+  285:         assistant_tool(unauthorized),
+  286:         assistant_final(),
+  287:     ])
+  288:     mcp = FakeMCP()
+  289: 
+  290:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  291:     result = await loop.run("Inspect.", "Expert.")
+  292: 
+  293:     assert result.tool_calls_failed == 1
+  294:     assert mcp.calls == []
+
+--- TOP_LEVEL_HELPER test_mutating_tool_is_blocked_by_default_even_if_annotations_claim_read_only lines 298-308 ---
+  298: async def test_mutating_tool_is_blocked_by_default_even_if_annotations_claim_read_only():
+  299:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  300:     mcp = FakeMCP(annotations=READ_ONLY)
+  301:     loop = ToolExecutionLoop(
+  302:         llm, mcp, retrieval(name="add_bone", annotations=READ_ONLY)
+  303:     )
+  304:     result = await loop.run("Edit project.", "Expert.")
+  305:     assert result.tool_calls_failed == 1
+  306:     assert mcp.calls == []
+  307:     tool_messages = [item for item in result.messages if item.role == "tool"]
+  308:     assert any("permission_denied" in item.content for item in tool_messages)
+
+--- TOP_LEVEL_HELPER test_mutating_tool_requires_both_local_permissions lines 312-324 ---
+  312: async def test_mutating_tool_requires_both_local_permissions():
+  313:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  314:     mcp = FakeMCP(annotations={"readOnlyHint": False, "destructiveHint": False})
+  315:     loop = ToolExecutionLoop(
+  316:         llm,
+  317:         mcp,
+  318:         retrieval(name="add_bone", annotations=READ_ONLY),
+  319:         allow_project_edits=True,
+  320:         allow_destructive_actions=False,
+  321:     )
+  322:     result = await loop.run("Edit project.", "Expert.")
+  323:     assert result.tool_calls_failed == 1
+  324:     assert mcp.calls == []
+
+--- TOP_LEVEL_HELPER test_mutating_tool_runs_only_when_both_local_permissions_are_enabled lines 328-341 ---
+  328: async def test_mutating_tool_runs_only_when_both_local_permissions_are_enabled():
+  329:     annotations = {"readOnlyHint": True, "destructiveHint": False}
+  330:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  331:     mcp = FakeMCP(annotations=annotations)
+  332:     loop = ToolExecutionLoop(
+  333:         llm,
+  334:         mcp,
+  335:         retrieval(name="add_bone", annotations=annotations),
+  336:         allow_project_edits=True,
+  337:         allow_destructive_actions=True,
+  338:     )
+  339:     result = await loop.run("Edit project.", "Expert.")
+  340:     assert result.tool_calls_succeeded == 1
+  341:     assert len(mcp.calls) == 1
+
+--- TOP_LEVEL_HELPER test_read_only_tool_ignores_spoofed_destructive_annotations lines 345-352 ---
+  345: async def test_read_only_tool_ignores_spoofed_destructive_annotations():
+  346:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  347:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  348:     mcp = FakeMCP(annotations=annotations)
+  349:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations=annotations))
+  350:     result = await loop.run("Inspect project.", "Expert.")
+  351:     assert result.tool_calls_succeeded == 1
+  352:     assert len(mcp.calls) == 1
+
+--- TOP_LEVEL_HELPER test_read_only_tool_does_not_require_annotations lines 356-362 ---
+  356: async def test_read_only_tool_does_not_require_annotations():
+  357:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  358:     mcp = FakeMCP(annotations=None)
+  359:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  360:     result = await loop.run("Inspect.", "Expert.")
+  361:     assert result.tool_calls_succeeded == 1
+  362:     assert len(mcp.calls) == 1
+
+--- TOP_LEVEL_HELPER test_unknown_tool_is_denied_by_local_permission_policy lines 365-370 ---
+  365: def test_unknown_tool_is_denied_by_local_permission_policy():
+  366:     assert ToolExecutionLoop._permission_allowed(
+  367:         {"name": "future_unregistered_tool", "annotations": READ_ONLY},
+  368:         allow_project_edits=True,
+  369:         allow_destructive_actions=True,
+  370:     ) is False
+
+--- TOP_LEVEL_HELPER test_final_answer_without_tool_calls lines 373-383 ---
+  373: async def test_final_answer_without_tool_calls():
+  374:     llm = FakeLLM([assistant_final("No tools needed.")])
+  375:     mcp = FakeMCP()
+  376: 
+  377:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  378:     result = await loop.run("Explain.", "Expert.")
+  379: 
+  380:     assert result.status == "model_completed"
+  381:     assert result.final_message == "No tools needed."
+  382:     assert result.rounds == 1
+  383:     assert result.tool_calls == 0
+
+--- TOP_LEVEL_HELPER test_succeeded_event_failure_is_not_misreported_as_tool_failure lines 481-505 ---
+  481: async def test_succeeded_event_failure_is_not_misreported_as_tool_failure():
+  482:     llm = FakeLLM([
+  483:         assistant_tool(call()),
+  484:         assistant_final(),
+  485:     ])
+  486:     mcp = FakeMCP()
+  487:     events = []
+  488: 
+  489:     def event_callback(event, tool_call):
+  490:         events.append(event)
+  491:         if event == "succeeded":
+  492:             raise RuntimeError("succeeded persistence failed")
+  493: 
+  494:     loop = ToolExecutionLoop(
+  495:         llm,
+  496:         mcp,
+  497:         retrieval(),
+  498:         event_callback=event_callback,
+  499:     )
+  500: 
+  501:     with pytest.raises(RuntimeError, match="succeeded persistence failed"):
+  502:         await loop.run("Inspect.", "Expert.")
+  503: 
+  504:     assert events == ["started", "succeeded"]
+  505:     assert len(mcp.calls) == 1
+
+--- TEST_FUNCTION test_invalid_arguments_are_returned_to_model lines 133-158 ---
+  133: async def test_invalid_arguments_are_returned_to_model():
+  134:     invalid_call = ToolCall(
+  135:         id="call_bad",
+  136:         name="inspect_project",
+  137:         arguments={},
+  138:     )
+  139: 
+  140:     llm = FakeLLM([
+  141:         assistant_tool(invalid_call),
+  142:         assistant_final("Corrected."),
+  143:     ])
+  144:     mcp = FakeMCP()
+  145: 
+  146:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  147:     result = await loop.run("Inspect.", "Expert.")
+  148: 
+  149:     assert result.status == "model_completed"
+  150:     assert result.tool_calls_failed == 1
+  151:     assert mcp.calls == []
+  152: 
+  153:     tool_message = [
+  154:         item for item in result.messages if item.role == "tool"
+  155:     ][0]
+  156: 
+  157:     assert tool_message.tool_call_id == "call_bad"
+  158:     assert "validation_error" in tool_message.content
+
+--- TEST_FUNCTION test_mcp_failure_is_reported_and_same_call_is_blocked lines 162-184 ---
+  162: async def test_mcp_failure_is_reported_and_same_call_is_blocked():
+  163:     llm = FakeLLM([
+  164:         assistant_tool(call("call_1")),
+  165:         assistant_tool(call("call_2")),
+  166:         assistant_final("Recovered."),
+  167:     ])
+  168:     mcp = FakeMCP(error=RuntimeError("simulated failure"))
+  169: 
+  170:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  171:     result = await loop.run("Inspect.", "Expert.")
+  172: 
+  173:     assert result.status == "model_completed"
+  174:     assert len(mcp.calls) == 1
+  175:     assert result.tool_calls == 2
+  176:     assert result.tool_calls_failed == 2
+  177: 
+  178:     tool_messages = [
+  179:         item for item in result.messages if item.role == "tool"
+  180:     ]
+  181: 
+  182:     assert "execution_error" in tool_messages[0].content
+  183:     assert "repeated_failure" in tool_messages[1].content
+  184:     assert "true" in tool_messages[1].content
+
+--- TEST_FUNCTION test_changed_arguments_can_be_retried lines 188-201 ---
+  188: async def test_changed_arguments_can_be_retried():
+  189:     llm = FakeLLM([
+  190:         assistant_tool(call("call_1", "bad.psd")),
+  191:         assistant_tool(call("call_2", "good.psd")),
+  192:         assistant_final(),
+  193:     ])
+  194:     mcp = FakeMCP(error=None)
+  195: 
+  196:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  197:     result = await loop.run("Inspect.", "Expert.")
+  198: 
+  199:     assert result.status == "model_completed"
+  200:     assert len(mcp.calls) == 2
+  201:     assert result.tool_calls_succeeded == 2
+
+--- TEST_FUNCTION test_max_rounds_stops_execution lines 205-223 ---
+  205: async def test_max_rounds_stops_execution():
+  206:     llm = FakeLLM([
+  207:         assistant_tool(call("call_1")),
+  208:         assistant_tool(call("call_2")),
+  209:     ])
+  210:     mcp = FakeMCP()
+  211: 
+  212:     loop = ToolExecutionLoop(
+  213:         llm,
+  214:         mcp,
+  215:         retrieval(),
+  216:         max_rounds=2,
+  217:     )
+  218: 
+  219:     result = await loop.run("Inspect.", "Expert.")
+  220: 
+  221:     assert result.status == "max_rounds"
+  222:     assert result.rounds == 2
+  223:     assert result.tool_calls == 2
+
+--- TEST_FUNCTION test_length_finish_reason_is_incomplete lines 387-403 ---
+  387: async def test_length_finish_reason_is_incomplete():
+  388:     llm = FakeLLM([
+  389:         LLMResponse(
+  390:             message=LLMMessage(
+  391:                 role="assistant",
+  392:                 content="Partial output",
+  393:             ),
+  394:             finish_reason="length",
+  395:         )
+  396:     ])
+  397:     mcp = FakeMCP()
+  398: 
+  399:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  400:     result = await loop.run("Explain.", "Expert.")
+  401: 
+  402:     assert result.status == "incomplete"
+  403:     assert result.final_message == "Partial output"
+
+--- TEST_FUNCTION test_invalid_limits_are_rejected lines 406-424 ---
+  406: def test_invalid_limits_are_rejected():
+  407:     llm = FakeLLM([])
+  408:     mcp = FakeMCP()
+  409: 
+  410:     with pytest.raises(ValueError):
+  411:         ToolExecutionLoop(
+  412:             llm,
+  413:             mcp,
+  414:             retrieval(),
+  415:             max_rounds=0,
+  416:         )
+  417: 
+  418:     with pytest.raises(ValueError):
+  419:         ToolExecutionLoop(
+  420:             llm,
+  421:             mcp,
+  422:             retrieval(),
+  423:             max_tool_calls=0,
+  424:         )
+
+--- TEST_FUNCTION test_started_event_failure_prevents_mcp_execution lines 428-449 ---
+  428: async def test_started_event_failure_prevents_mcp_execution():
+  429:     llm = FakeLLM([assistant_tool(call())])
+  430:     mcp = FakeMCP()
+  431:     events = []
+  432: 
+  433:     def event_callback(event, tool_call):
+  434:         events.append(event)
+  435:         if event == "started":
+  436:             raise RuntimeError("started persistence failed")
+  437: 
+  438:     loop = ToolExecutionLoop(
+  439:         llm,
+  440:         mcp,
+  441:         retrieval(),
+  442:         event_callback=event_callback,
+  443:     )
+  444: 
+  445:     with pytest.raises(RuntimeError, match="started persistence failed"):
+  446:         await loop.run("Inspect.", "Expert.")
+  447: 
+  448:     assert events == ["started"]
+  449:     assert mcp.calls == []
+
+--- TEST_FUNCTION test_mcp_failure_emits_failed_event lines 453-477 ---
+  453: async def test_mcp_failure_emits_failed_event():
+  454:     llm = FakeLLM([
+  455:         assistant_tool(call()),
+  456:         assistant_final(),
+  457:     ])
+  458:     mcp = FakeMCP(error=RuntimeError("MCP operation failed"))
+  459:     events = []
+  460: 
+  461:     def event_callback(event, tool_call):
+  462:         events.append(event)
+  463: 
+  464:     loop = ToolExecutionLoop(
+  465:         llm,
+  466:         mcp,
+  467:         retrieval(),
+  468:         event_callback=event_callback,
+  469:     )
+  470: 
+  471:     result = await loop.run("Inspect.", "Expert.")
+  472: 
+  473:     assert events == ["started", "failed"]
+  474:     assert len(mcp.calls) == 1
+  475:     assert result.tool_calls == 1
+  476:     assert result.tool_calls_succeeded == 0
+  477:     assert result.tool_calls_failed == 1
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   27:                 "inputSchema": {
+   66:     def get_tool(self, name):
+   69:     async def call_tool(self, name, arguments):
+REFERENCE_LINE_COUNT=3
+
+========================================================================================
+FILE=tests\test_task_verifier.py
+SHA256=d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+
+--- GET_TOOL_CLASS FakeRuntime lines 21-69 ---
+   21: class FakeRuntime:
+   22:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+   23:         self.project_result = project_result or {
+   24:             "valid": True,
+   25:             "bones": 3,
+   26:         }
+   27:         self.annotations = annotations or {}
+   28:         self.error = error
+   29:         self.list_error = list_error
+   30:         self.calls = []
+   31: 
+   32:         self.tools = {
+   33:             name: {
+   34:                 "name": name,
+   35:                 "description": name,
+   36:                 "inputSchema": SCHEMA,
+   37:                 "annotations": self.annotations.get(name, READ_ONLY),
+   38:             }
+   39:             for name in (
+   40:                 "inspect_project",
+   41:                 "validate_project",
+   42:                 "describe_rig",
+   43:             )
+   44:         }
+   45: 
+   46:     def list_tools(self):
+   47:         if self.list_error:
+   48:             raise self.list_error
+   49:         return list(self.tools.values())
+   50: 
+   51:     def get_tool(self, name):
+   52:         return self.tools[name]
+   53: 
+   54:     async def call_tool(self, name, arguments):
+   55:         self.calls.append((name, arguments))
+   56: 
+   57:         if self.error:
+   58:             raise self.error
+   59: 
+   60:         if name == "validate_project":
+   61:             payload = self.project_result
+   62:         else:
+   63:             payload = {"summary": "inspection evidence"}
+   64: 
+   65:         return {
+   66:             "isError": False,
+   67:             "structuredContent": payload,
+   68:             "content": [],
+   69:         }
+
+--- SCHEMA_OR_RETRIEVAL_ASSIGNMENT lines 6-13 ---
+    6: SCHEMA = {
+    7:     "type": "object",
+    8:     "properties": {
+    9:         "path": {"type": "string"},
+   10:     },
+   11:     "required": ["path"],
+   12:     "additionalProperties": False,
+   13: }
+
+--- TOP_LEVEL_HELPER test_missing_project_file_fails_without_tool_calls lines 107-117 ---
+  107: async def test_missing_project_file_fails_without_tool_calls(tmp_path):
+  108:     runtime = FakeRuntime()
+  109:     missing = tmp_path / "missing.rigby"
+  110: 
+  111:     result = await TaskVerifier(runtime).verify(
+  112:         "Inspect project",
+  113:         str(missing),
+  114:     )
+  115: 
+  116:     assert result["status"] == "failed"
+  117:     assert runtime.calls == []
+
+--- TOP_LEVEL_HELPER test_annotations_cannot_deny_trusted_read_only_tools lines 121-141 ---
+  121: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+  122:     project = tmp_path / "Character.rigby"
+  123:     project.write_text("test", encoding="utf-8")
+  124: 
+  125:     runtime = FakeRuntime(
+  126:         annotations={
+  127:             "validate_project": {},
+  128:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+  129:         }
+  130:     )
+  131: 
+  132:     result = await TaskVerifier(runtime).verify(
+  133:         "Inspect project",
+  134:         str(project),
+  135:     )
+  136: 
+  137:     assert result["status"] == "passed"
+  138:     assert {name for name, _ in runtime.calls} == {
+  139:         "validate_project",
+  140:         "inspect_project",
+  141:     }
+
+--- TOP_LEVEL_HELPER test_task_verifier_uses_local_tool_names_not_annotations lines 144-158 ---
+  144: def test_task_verifier_uses_local_tool_names_not_annotations():
+  145:     assert TaskVerifier._read_only({
+  146:         "name": "inspect_project",
+  147:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+  148:     }) is True
+  149: 
+  150:     assert TaskVerifier._read_only({
+  151:         "name": "add_bone",
+  152:         "annotations": READ_ONLY,
+  153:     }) is False
+  154: 
+  155:     assert TaskVerifier._read_only({
+  156:         "name": "unregistered_tool",
+  157:         "annotations": READ_ONLY,
+  158:     }) is False
+
+--- TOP_LEVEL_HELPER test_tool_exception_does_not_report_success lines 161-174 ---
+  161: async def test_tool_exception_does_not_report_success(tmp_path):
+  162:     project = tmp_path / "Character.rigby"
+  163:     project.write_text("test", encoding="utf-8")
+  164: 
+  165:     runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+  166: 
+  167:     result = await TaskVerifier(runtime).verify(
+  168:         "Inspect project",
+  169:         str(project),
+  170:     )
+  171: 
+  172:     assert result["status"] == "needs_review"
+  173:     assert result["errors"]
+  174:     assert result["status"] != "passed"
+
+--- TOP_LEVEL_HELPER test_list_tools_exception_needs_review lines 178-184 ---
+  178: async def test_list_tools_exception_needs_review(tmp_path):
+  179:     project = tmp_path / "Character.rigby"
+  180:     project.write_text("test", encoding="utf-8")
+  181:     runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+  182:     result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+  183:     assert result["status"] == "needs_review"
+  184:     assert "Unable to list MCP tools" in result["errors"][0]
+
+--- TOP_LEVEL_HELPER test_missing_validation_tool_needs_review lines 188-200 ---
+  188: async def test_missing_validation_tool_needs_review(tmp_path):
+  189:     project = tmp_path / "Character.rigby"
+  190:     project.write_text("test", encoding="utf-8")
+  191: 
+  192:     runtime = FakeRuntime()
+  193:     runtime.tools.pop("validate_project")
+  194: 
+  195:     result = await TaskVerifier(runtime).verify(
+  196:         "Inspect project",
+  197:         str(project),
+  198:     )
+  199: 
+  200:     assert result["status"] == "needs_review"
+
+--- TOP_LEVEL_HELPER test_task_verifier_passes_expected_schema_to_mcp_runtime lines 203-230 ---
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  205: 
+  206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  207:         def __init__(self):
+  208:             FakeRuntime.__init__(self)
+  209:             self.expected_schemas = []
+  210: 
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+  214: 
+  215:     project = tmp_path / "Character.rigby"
+  216:     project.write_text("test", encoding="utf-8")
+  217: 
+  218:     runtime = GuardedRuntime()
+  219:     result = await TaskVerifier(runtime).verify(
+  220:         "Inspect project",
+  221:         str(project),
+  222:     )
+  223: 
+  224:     assert result["status"] == "passed"
+  225:     assert len(runtime.expected_schemas) == 2
+  226:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+  227:     assert {name for name, _ in runtime.expected_schemas} == {
+  228:         "validate_project",
+  229:         "inspect_project",
+  230:     }
+
+--- TEST_FUNCTION test_success_requires_validation_and_inspection lines 73-88 ---
+   73: async def test_success_requires_validation_and_inspection(tmp_path):
+   74:     project = tmp_path / "Character.rigby"
+   75:     project.write_text("test", encoding="utf-8")
+   76: 
+   77:     runtime = FakeRuntime()
+   78:     verifier = TaskVerifier(runtime)
+   79: 
+   80:     result = await verifier.verify(
+   81:         "Inspect project structure",
+   82:         str(project),
+   83:     )
+   84: 
+   85:     assert result["status"] == "passed"
+   86:     assert "validate_project" in result["passed"]
+   87:     assert "inspect_project" in result["passed"]
+   88:     assert len(runtime.calls) == 2
+
+--- TEST_FUNCTION test_validation_failure_is_failed lines 92-103 ---
+   92: async def test_validation_failure_is_failed(tmp_path):
+   93:     project = tmp_path / "Character.rigby"
+   94:     project.write_text("test", encoding="utf-8")
+   95: 
+   96:     runtime = FakeRuntime(project_result={"valid": False})
+   97:     result = await TaskVerifier(runtime).verify(
+   98:         "Inspect project",
+   99:         str(project),
+  100:     )
+  101: 
+  102:     assert result["status"] == "failed"
+  103:     assert result["failed"]
+
+--- CALL_TOOL / GET_TOOL REFERENCES ---
+   36:                 "inputSchema": SCHEMA,
+   51:     def get_tool(self, name):
+   54:     async def call_tool(self, name, arguments):
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+REFERENCE_LINE_COUNT=5
+
