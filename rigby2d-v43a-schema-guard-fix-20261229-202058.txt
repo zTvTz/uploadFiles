@@ -1,0 +1,460 @@
+RIGBY2D V4.3-A SCHEMA GUARD CORRECTED PATCH
+TIME: 2026-12-29T20:20:58
+PROJECT: D:\AIProjects\Rigby2D-Agent
+BASELINE src/rigby2d_agent/tool_execution_loop.py 079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27
+BASELINE tests/test_tool_execution_loop.py d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v43a-schema-guard-fix-20261229-202058-330240
+PATCHED SOURCE SHA256: 3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+PATCHED TEST SHA256: ea70dc79f08c49561636316f7250528637a9eb571643fcdd34508a0c4a54cb4d
+AST_VALIDATION=SUCCESS
+
+COMMAND: Targeted tool execution loop tests
+EXIT: 0
+.......................                                                  [100%]
+23 passed in 1.55s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+COMMAND: Full test suite
+EXIT: 1
+..........................................................F............. [ 14%]
+............................................................F..... [ 27%]
+.......................................................F................ [ 41%]
+........................................................................ [ 55%]
+..........................................FF............................ [ 69%]
+........................................................................ [ 83%]
+.....................F.................................................. [ 97%]
+.............                                                            [100%]
+================================== FAILURES ===================================
+___ test_resume_success_event_persistence_failure_preserves_unknown_outcome ___
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-146/test_resume_success_event_pers0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001591A085280>
+
+    def test_resume_success_event_persistence_failure_preserves_unknown_outcome(
+        tmp_path,
+        monkeypatch,
+    ):
+        from rigby2d_agent.llm_client import (
+            LLMMessage,
+            LLMResponse,
+            ToolCall,
+        )
+        from rigby2d_agent.tool_execution_loop import ToolExecutionLoop
+    
+        task, plan, store, task_id, state = _make_interrupted_resume_task(
+            tmp_path
+        )
+        _authorize_resume(store, task_id, state)
+    
+        original_record = store.record_step_progress
+    
+        def fail_succeeded_event(
+            task_id_arg,
+            step_id,
+            event,
+            *,
+            expected_revision,
+        ):
+            if event == "succeeded":
+                raise OSError("injected succeeded-event persistence failure")
+    
+            return original_record(
+                task_id_arg,
+                step_id,
+                event,
+                expected_revision=expected_revision,
+            )
+    
+        monkeypatch.setattr(
+            store,
+            "record_step_progress",
+            fail_succeeded_event,
+        )
+    
+        class SequenceLLM:
+            def __init__(self):
+                self.responses = [
+                    LLMResponse(
+                        message=LLMMessage(
+                            role="assistant",
+                            content=None,
+                            tool_calls=(
+                                ToolCall(
+                                    id="d2-call-1",
+                                    name="inspect_project",
+                                    arguments={},
+                                ),
+                            ),
+                        ),
+                        finish_reason="tool_calls",
+                    ),
+                    LLMResponse(
+                        message=LLMMessage(
+                            role="assistant",
+                            content="Inspection finished.",
+                        ),
+                        finish_reason="stop",
+                    ),
+                ]
+                self.index = 0
+    
+            async def complete(self, request):
+                if self.index >= len(self.responses):
+                    raise AssertionError("Unexpected additional LLM request.")
+    
+                response = self.responses[self.index]
+                self.index += 1
+                return response
+    
+        mcp_calls = []
+        loops = []
+    
+        def factory(**options):
+            options["llm_client"] = SequenceLLM()
+            runtime = options["mcp_runtime"]
+    
+            async def successful_mcp_call(name, arguments):
+                mcp_calls.append((name, arguments))
+                return {
+                    "tool": name,
+                    "isError": False,
+                    "content": [
+                        {"type": "text", "text": "Inspection complete"}
+                    ],
+                    "structuredContent": {"valid": True},
+                }
+    
+            runtime.call_tool = successful_mcp_call
+            loop = ToolExecutionLoop(**options)
+            loops.append(loop)
+            return loop
+    
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+        )
+    
+        report = run(instance.resume(task_id))
+    
+        persisted = store.load(task_id)
+        resumed_step_id = plan.steps[1].step_id
+    
+        # TaskState.steps contains dictionaries, not Step objects.
+        resumed_step = next(
+            item for item in persisted.steps
+            if item["step_id"] == resumed_step_id
+        )
+    
+>       assert len(mcp_calls) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+
+tests\test_execution_controller.py:883: AssertionError
+_________________ test_local_model_tool_call_full_round_trip __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001591A02F560>
+
+    @pytest.mark.asyncio
+    async def test_local_model_tool_call_full_round_trip(monkeypatch):
+        provider = make_provider()
+        mcp = FakeMCP()
+    
+        model_responses = [
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_inspect_001",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "inspect_project",
+                                        "arguments": json.dumps(
+                                            {"path": "TestCharacter"},
+                                        ),
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {"total_tokens": 30},
+            },
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "The project contains 36 bones and 51 slots.",
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"total_tokens": 50},
+            },
+        ]
+    
+        captured_payloads = []
+    
+        def fake_post(payload):
+            captured_payloads.append(payload)
+    
+            if not model_responses:
+                raise AssertionError("Unexpected additional model request.")
+    
+            return model_responses.pop(0)
+    
+        monkeypatch.setattr(
+            provider._client,
+            "_post_sync",
+            fake_post,
+        )
+    
+        loop = ToolExecutionLoop(
+            llm_client=provider,
+            mcp_runtime=mcp,
+            retrieval=make_retrieval(),
+        )
+    
+        result = await loop.run(
+            task="Inspect the TestCharacter project.",
+            system_prompt="You are a Rigby2D project analysis agent.",
+        )
+    
+        # Final task-loop result.
+        assert result.status == "model_completed"
+        assert result.final_message == (
+            "The project contains 36 bones and 51 slots."
+        )
+        assert result.rounds == 2
+        assert result.tool_calls == 1
+>       assert result.tool_calls_succeeded == 1
+E       AssertionError: assert 0 == 1
+E        +  where 0 = ToolExecutionResult(status='model_completed', final_message='The project contains 36 bones and 51 slots.', messages=(L...l_call_id=None, name=None)), rounds=2, tool_calls=1, tool_calls_succeeded=0, tool_calls_failed=1, finish_reason='stop').tool_calls_succeeded
+
+tests\test_local_tool_calling_integration.py:146: AssertionError
+_ test_real_coordinator_session_escalates_with_context_without_replaying_mcp __
+
+    @__import__('pytest').mark.asyncio
+    async def test_real_coordinator_session_escalates_with_context_without_replaying_mcp():
+        local = ScriptedClient([
+            tool_response(make_inspection_call()),
+            tool_response(make_escalation_call()),
+        ])
+        cloud = ScriptedClient([
+            final_response("Cloud continuation completed."),
+        ])
+    
+        local_endpoint = ModelTierEndpoint(
+            tier=ModelTier.LOCAL,
+            model_id="local-qwen-test",
+            provider="llama.cpp",
+            client=local,
+        )
+        cloud_router = ModelRouter(
+            primary=ModelEndpoint(
+                provider="cloud-test",
+                model_id="cloud-qwen-test",
+                client=cloud,
+            )
+        )
+        cloud_endpoint = ModelTierEndpoint(
+            tier=ModelTier.CLOUD,
+            model_id="cloud-qwen-test",
+            client=cloud_router,
+        )
+    
+        coordinator = ModelTierCoordinator(
+            local=local_endpoint,
+            cloud=cloud_endpoint,
+            usage_policy=ModelUsagePolicy.AUTO,
+        )
+        session = coordinator.create_escalation_session()
+        mcp = RecordingMCP()
+    
+        retrieval = {
+            "selected": [{
+                "name": "inspect_project",
+                "description": "Inspect a project artifact.",
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            }]
+        }
+    
+        loop = ToolExecutionLoop(
+            local,
+            mcp,
+            retrieval,
+            escalation_session=session,
+            task_id="v32d-integration-task",
+        )
+    
+        result = await loop.run(
+            "Inspect Character.psd and complete the remaining analysis.",
+            "You are a project analysis agent.",
+        )
+    
+        assert result.status == "model_completed"
+        assert result.final_message == "Cloud continuation completed."
+    
+        # Local model was called twice: first MCP selection, then escalation.
+        assert len(local.requests) == 2
+        assert len(cloud.requests) == 1
+        assert session.escalated is True
+    
+        # The MCP side effect occurred exactly once and was not replayed.
+>       assert mcp.calls == [
+            ("inspect_project", {"path": "Character.psd"})
+        ]
+E       AssertionError: assert [] == [('inspect_pr...racter.psd'})]
+E         
+E         Right contains one more item: ('inspect_project', {'path': 'Character.psd'})
+E         Use -v to get more diff
+
+tests\test_model_escalation_integration.py:162: AssertionError
+__________ test_integrated_local_success_uses_one_shared_coordinator __________
+
+    @pytest.mark.asyncio
+    async def test_integrated_local_success_uses_one_shared_coordinator():
+        local = SequenceClient([
+            assistant_response(__import__("json").dumps(task_payload())),
+            assistant_response(__import__("json").dumps(plan_payload())),
+            tool_response(),
+            final_response(),
+        ])
+        cloud = SequenceClient([
+            assistant_response("Cloud must not be called."),
+        ])
+    
+        events = []
+        coordinator = make_coordinator(local, cloud, events)
+    
+        (
+            controller,
+            understanding,
+            planner,
+            runtime,
+            retriever,
+            loops,
+        ) = make_controller(coordinator)
+    
+        report = await controller.run(
+            "Inspect the project and report its structure."
+        )
+    
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E         
+E         - needs_review
+E         + blocked
+
+tests\test_model_tier_integration.py:292: AssertionError
+_______ test_integrated_retryable_local_failure_falls_back_per_request ________
+
+    @pytest.mark.asyncio
+    async def test_integrated_retryable_local_failure_falls_back_per_request():
+        local_error = ModelProviderError(
+            "Local inference endpoint temporarily unavailable.",
+            provider="llama.cpp",
+            model_id=LOCAL_MODEL,
+            status_code=503,
+        )
+    
+        local = SequenceClient([
+            local_error,
+            assistant_response(__import__("json").dumps(plan_payload())),
+            tool_response(),
+            final_response(),
+        ])
+    
+        cloud = SequenceClient([
+            assistant_response(__import__("json").dumps(task_payload())),
+        ])
+    
+        events = []
+        coordinator = make_coordinator(local, cloud, events)
+    
+        (
+            controller,
+            understanding,
+            planner,
+            runtime,
+            retriever,
+            loops,
+        ) = make_controller(coordinator)
+    
+        report = await controller.run(
+            "Inspect the project and report its structure."
+        )
+    
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E         
+E         - needs_review
+E         + blocked
+
+tests\test_model_tier_integration.py:354: AssertionError
+_____________ test_normal_mcp_execution_still_works_with_session ______________
+
+    @pytest.mark.asyncio
+    async def test_normal_mcp_execution_still_works_with_session():
+        session = FakeSession([
+            assistant_tool(tool_call()),
+            assistant_final("Inspection completed."),
+        ])
+        mcp = FakeMCP()
+        loop = ToolExecutionLoop(
+            FakeLLM(), mcp, retrieval(),
+            escalation_session=session,
+        )
+    
+        result = await loop.run("Inspect.", "Expert.")
+    
+        assert result.status == "model_completed"
+        assert result.tool_calls == 1
+>       assert result.tool_calls_succeeded == 1
+E       AssertionError: assert 0 == 1
+E        +  where 0 = ToolExecutionResult(status='model_completed', final_message='Inspection completed.', messages=(LLMMessage(role='system...l_call_id=None, name=None)), rounds=2, tool_calls=1, tool_calls_succeeded=0, tool_calls_failed=1, finish_reason='stop').tool_calls_succeeded
+
+tests\test_tool_execution_escalation.py:200: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_execution_controller.py::test_resume_success_event_persistence_failure_preserves_unknown_outcome
+FAILED tests/test_local_tool_calling_integration.py::test_local_model_tool_call_full_round_trip
+FAILED tests/test_model_escalation_integration.py::test_real_coordinator_session_escalates_with_context_without_replaying_mcp
+FAILED tests/test_model_tier_integration.py::test_integrated_local_success_uses_one_shared_coordinator
+FAILED tests/test_model_tier_integration.py::test_integrated_retryable_local_failure_falls_back_per_request
+FAILED tests/test_tool_execution_escalation.py::test_normal_mcp_execution_still_works_with_session
+6 failed, 505 passed, 6 subtests passed in 17.96s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+RESULT=FAILED
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v43a-schema-guard-fix-20261229-202058.py", line 281, in <module>
+    raise RuntimeError("Full test suite failed.")
+RuntimeError: Full test suite failed.
+
+
+ROLLBACK STARTED
+RESTORE src/rigby2d_agent/tool_execution_loop.py SHA256=079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27 EXPECTED=079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27
+RESTORE tests/test_tool_execution_loop.py SHA256=d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157 EXPECTED=d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+ROLLBACK=SUCCESS
