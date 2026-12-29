@@ -1,0 +1,9 @@
+=== V4.3-C test fixture correction ===
+STAMP=20261229-232750
+TEST_BASELINE=6f2f321a01478bd794fb33beac31fc51a3a4ad3d2b11f77d7af00005b2bdbfca
+BASELINE=VERIFIED
+BACKUP=VERIFIED
+BACKUP_PATH=D:\AIProjects\Rigby2D-Agent\backups\v43c-task-verifier-test-fixture-20261229-232750
+FAILURE=Fixture patcher failed: 1
+ROLLBACK=SUCCESS
+RESTORED_TEST_SHA256=6f2f321a01478bd794fb33beac31fc51a3a4ad3d2b11f77d7af00005b2bdbfca
