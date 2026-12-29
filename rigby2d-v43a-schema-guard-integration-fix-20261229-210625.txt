@@ -1,0 +1,59 @@
+RIGBY2D V4.3-A SCHEMA GUARD INTEGRATION PATCH
+TIME=2026-12-29T21:06:26
+PROJECT=D:\AIProjects\Rigby2D-Agent
+BASELINE src/rigby2d_agent/tool_execution_loop.py 079bf4b9373041c9f1b7a43c8a7309e89d362f7fef0b56e83408afa8849c5b27
+BASELINE tests/test_execution_controller.py a061c8b037134bcc92e51b89af4dc96719ef30cb579f26b668f9879ed1105604
+BASELINE tests/test_local_tool_calling_integration.py 584a986d2c41c2b24cdb7768b730545dfdc0e885e579417e20483454cf0f8a02
+BASELINE tests/test_model_escalation_integration.py d25f23cf458b65598a34f45306680d9210419baeef7fc84b108b6ea69dee9a59
+BASELINE tests/test_model_tier_integration.py 2691a2f02968052e452cc63c16fec1062b6586099ea6d2a0a8fda2f1b356d0eb
+BASELINE tests/test_tool_execution_escalation.py 839687db25d8db3d0e43a49085386ec99ab117ab297885b722c029577de64c47
+BASELINE tests/test_tool_execution_loop.py d43051a13f0eaead5a95062e9c7f6a01eafe4c402396a51d4bd6b8a2b150f157
+AST_VALIDATION=SUCCESS
+PATCH_TARGET_COUNT=7
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v43a-schema-guard-integration-20261229-210626-091114
+BACKUP_VERIFICATION=SUCCESS
+PATCHED src/rigby2d_agent/tool_execution_loop.py SHA256=3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21 EXPECTED=3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+PATCHED tests/test_execution_controller.py SHA256=43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645 EXPECTED=43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+PATCHED tests/test_local_tool_calling_integration.py SHA256=873dbc481039e758edf2a6e41cf2f4726e4676114ccdeeafbb8764e656bcd732 EXPECTED=873dbc481039e758edf2a6e41cf2f4726e4676114ccdeeafbb8764e656bcd732
+PATCHED tests/test_model_escalation_integration.py SHA256=60c40796fceb3ba405ab7da890685c713159471c47c2f206aa6d7340614a3ea1 EXPECTED=60c40796fceb3ba405ab7da890685c713159471c47c2f206aa6d7340614a3ea1
+PATCHED tests/test_model_tier_integration.py SHA256=3b5c846c08f0209420826dc1d9338d6669b4b615fea5e953683689f9343da1dc EXPECTED=3b5c846c08f0209420826dc1d9338d6669b4b615fea5e953683689f9343da1dc
+PATCHED tests/test_tool_execution_escalation.py SHA256=62d1d343ab53297e2265c753653c3493df1a158aeaab87d0cd90f68693254f43 EXPECTED=62d1d343ab53297e2265c753653c3493df1a158aeaab87d0cd90f68693254f43
+PATCHED tests/test_tool_execution_loop.py SHA256=355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4 EXPECTED=355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4
+
+COMMAND: Affected V4.3-A test files
+EXIT: 0
+................................................................         [100%]
+64 passed in 10.14s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+COMMAND: Full test suite
+EXIT: 0
+........................................................................ [ 14%]
+.................................................................. [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 55%]
+........................................................................ [ 69%]
+........................................................................ [ 83%]
+........................................................................ [ 97%]
+.............                                                            [100%]
+511 passed, 6 subtests passed in 16.21s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+COMMAND: Targeted git diff check
+EXIT: 0
+STDERR:
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_local_tool_calling_integration.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+RESULT=SUCCESS
+ROLLBACK=NOT_REQUIRED
