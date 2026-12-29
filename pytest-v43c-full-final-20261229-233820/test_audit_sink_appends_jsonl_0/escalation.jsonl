@@ -1,0 +1,2 @@
+{"outcome":"requested","phase":"planning","reason_code":"insufficient_progress","request_id":"request-001","schema_version":"1.0","task_id":null,"timestamp":"2026-12-29T15:38:34.990107Z"}
+{"outcome":"accepted","phase":"execution","reason_code":"local_capability_insufficient","request_id":"request-002","schema_version":"1.0","task_id":null,"timestamp":"2026-12-29T15:38:34.991106Z"}

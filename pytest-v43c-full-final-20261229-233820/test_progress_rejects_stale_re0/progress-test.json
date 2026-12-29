@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "task_id": "progress-test",
+  "revision": 5,
+  "status": "executing",
+  "execution_status": "executing",
+  "task_definition": {
+    "goal": "Inspect project."
+  },
+  "plan": {
+    "schema_version": "1.0",
+    "task_goal": "Inspect project.",
+    "rationale": "Initial plan.",
+    "steps": [
+      {
+        "step_id": "inspect",
+        "objective": "Inspect project files.",
+        "depends_on": [],
+        "expected_outputs": [
+          "Inspection result"
+        ],
+        "verification_criteria": [
+          "Evidence is recorded"
+        ],
+        "risk_notes": []
+      }
+    ],
+    "replan_rationale": "",
+    "revision": 1
+  },
+  "steps": [
+    {
+      "step_id": "inspect",
+      "objective": "Inspect project files.",
+      "depends_on": [],
+      "status": "running",
+      "tool_calls": 1,
+      "tool_calls_succeeded": 0,
+      "tool_calls_failed": 0,
+      "final_message": "",
+      "evidence": null,
+      "error": null
+    }
+  ],
+  "replans": 0,
+  "tool_calls": 1,
+  "errors": [],
+  "warnings": [],
+  "created_at": "2026-12-29T15:38:41.396724+00:00",
+  "updated_at": "2026-12-29T15:38:41.473061+00:00"
+}

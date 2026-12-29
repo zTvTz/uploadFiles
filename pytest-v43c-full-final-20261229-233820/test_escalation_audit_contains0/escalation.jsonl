@@ -1,0 +1,2 @@
+{"outcome":"requested","phase":"execution","reason_code":"model_requested_escalation","request_id":"f7ebaa4d421740f9b56a945c111b9a5a","schema_version":"1.0","task_id":null,"timestamp":"2026-12-29T15:38:35.877702Z"}
+{"outcome":"accepted","phase":"execution","reason_code":"local_capability_insufficient","request_id":"f7ebaa4d421740f9b56a945c111b9a5a","schema_version":"1.0","task_id":null,"timestamp":"2026-12-29T15:38:35.878698Z"}

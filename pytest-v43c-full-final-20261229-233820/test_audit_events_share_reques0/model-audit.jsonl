@@ -1,0 +1,2 @@
+{"fallback_reason":"local_network_failure:TimeoutError","model_id":"qwen/qwen3-8b","outcome":"failure","provider":"llama.cpp","request_id":"06912aa07c5a44b9bcdf8a26ac820c6c","schema_version":"1.0","tier":"local","timestamp":"2026-12-29T15:38:36.237Z"}
+{"fallback_reason":"local_network_failure:TimeoutError","model_id":"qwen/qwen3-27b","outcome":"success","provider":null,"request_id":"06912aa07c5a44b9bcdf8a26ac820c6c","schema_version":"1.0","tier":"cloud","timestamp":"2026-12-29T15:38:36.237Z"}

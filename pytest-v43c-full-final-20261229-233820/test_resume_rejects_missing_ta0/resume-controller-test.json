@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "task_id": "resume-controller-test",
+  "revision": 12,
+  "status": "blocked",
+  "execution_status": "interrupted_recovery_required",
+  "task_definition": {
+    "schema_version": "1.0",
+    "original_request": "Inspect the project.",
+    "goal": "Inspect the project.",
+    "scope": [
+      "Project structure"
+    ],
+    "constraints": [
+      "Do not modify project files."
+    ],
+    "expected_artifacts": [
+      "Inspection report"
+    ],
+    "acceptance_criteria": [
+      "Report structure."
+    ],
+    "risk_level": "low",
+    "allowed_operations": [
+      "inspect"
+    ],
+    "clarification_required": false,
+    "clarification_questions": []
+  },
+  "plan": {
+    "schema_version": "1.0",
+    "task_goal": "Inspect the project.",
+    "rationale": "Inspect the requested project.",
+    "steps": [
+      {
+        "step_id": "first",
+        "objective": "Inspect first.",
+        "depends_on": [],
+        "expected_outputs": [
+          "Inspection result"
+        ],
+        "verification_criteria": [
+          "Tool evidence is present."
+        ],
+        "risk_notes": []
+      },
+      {
+        "step_id": "second",
+        "objective": "Inspect second.",
+        "depends_on": [
+          "first"
+        ],
+        "expected_outputs": [
+          "Inspection result"
+        ],
+        "verification_criteria": [
+          "Tool evidence is present."
+        ],
+        "risk_notes": []
+      }
+    ],
+    "replan_rationale": "",
+    "revision": 1
+  },
+  "steps": [
+    {
+      "step_id": "first",
+      "objective": "Inspect first.",
+      "depends_on": [],
+      "status": "completed",
+      "tool_calls": 1,
+      "tool_calls_succeeded": 1,
+      "tool_calls_failed": 0,
+      "final_message": "First step completed.",
+      "evidence": {
+        "tool_calls": 1,
+        "tool_calls_succeeded": 1,
+        "tool_calls_failed": 0
+      },
+      "error": null
+    },
+    {
+      "step_id": "second",
+      "objective": "Inspect second.",
+      "depends_on": [
+        "first"
+      ],
+      "status": "ready",
+      "tool_calls": 1,
+      "tool_calls_succeeded": 0,
+      "tool_calls_failed": 0,
+      "final_message": "",
+      "evidence": null,
+      "error": "Interrupted by process shutdown; completion must be verified."
+    }
+  ],
+  "replans": 0,
+  "tool_calls": 2,
+  "errors": [],
+  "warnings": [
+    "Interrupted execution was not automatically resumed.",
+    "manual_retry_authorization:v1:{\"acknowledge_possible_duplicate_side_effects\":true,\"reviewer_rationale\":\"Reviewed the uncertain external side effect.\",\"source_revision\":11,\"step_id\":\"second\"}"
+  ],
+  "created_at": "2026-12-29T15:38:26.234103+00:00",
+  "updated_at": "2026-12-29T15:38:26.410469+00:00"
+}
