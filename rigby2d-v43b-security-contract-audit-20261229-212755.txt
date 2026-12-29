@@ -1,0 +1,1114 @@
+RIGBY2D V4.3-B SECURITY CONTRACT AUDIT
+TIME=2026-12-29T21:27:55
+PROJECT=D:\AIProjects\Rigby2D-Agent
+MODE=READ_ONLY
+
+===== FILE: src/rigby2d_agent/tool_permissions.py =====
+SHA256=7f1205a589fc4546755020739e0983db177033542b92536fab05954c49e7d058
+BYTES=2234
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   31:     "set_ik_target_key",
+   32:     "add_skin",
+   33:     "delete_skin",
+   34:     "duplicate_attachment",
+   35:     "make_mesh",
+   36:     "auto_weight",
+   37:     "set_weights",
+   38:     "smooth_weights",
+...
+   77: })
+   78: 
+   79: 
+   80: def is_read_only_tool(name: object) -> bool:
+   81:     """Return whether a name is explicitly trusted as read-only."""
+   82:     return isinstance(name, str) and name in READ_ONLY_TOOL_NAMES
+   83: 
+   84: 
+   85: def is_tool_permitted(
+   86:     name: object,
+   87:     *,
+   88:     allow_project_edits: bool,
+   89:     allow_destructive_actions: bool,
+   90: ) -> bool:
+   91:     """Authorize only names in the local inventory, never remote annotations."""
+   92:     if is_read_only_tool(name):
+   93:         return True
+   94: 
+   95:     if not isinstance(name, str) or name not in MUTATING_TOOL_NAMES:
+   96:         return False
+
+===== FILE: src/rigby2d_agent/tool_execution_loop.py =====
+SHA256=3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+BYTES=20239
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   12:     LLMResponse,
+   13:     ToolSpec,
+   14: )
+   15: from rigby2d_agent.tool_permissions import is_tool_permitted
+   16: from rigby2d_agent.mcp_runtime import MCPRuntime, MCPRuntimeError
+   17: from rigby2d_agent.tool_validator import (
+   18:     ToolValidationError,
+   19:     ToolValidator,
+...
+   72:         if not callable(getattr(llm_client, "complete", None)):
+   73:             raise TypeError("llm_client must implement complete().")
+   74: 
+   75:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   76:             raise TypeError("mcp_runtime must implement call_tool().")
+   77: 
+   78:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   79:             raise TypeError("mcp_runtime must implement get_tool().")
+   80: 
+...
+  123:             ToolSpec(
+  124:                 name=item["name"],
+  125:                 description=item.get("description", ""),
+  126:                 input_schema=item["inputSchema"],
+  127:             )
+  128:             for item in retrieval["selected"]
+  129:         )
+  130:         self._schemas_by_name = {
+...
+  132:         }
+  133: 
+  134:     @staticmethod
+  135:     def _permission_allowed(
+  136:         tool: Mapping[str, Any],
+  137:         *,
+  138:         allow_project_edits: bool,
+  139:         allow_destructive_actions: bool,
+  140:     ) -> bool:
+  141:         """Authorize from the trusted local tool inventory, not MCP annotations."""
+  142:         return is_tool_permitted(
+  143:             tool.get("name"),
+  144:             allow_project_edits=allow_project_edits,
+  145:             allow_destructive_actions=allow_destructive_actions,
+  146:         )
+...
+  312:             for tool_call in tool_calls:
+  313:                 if tool_call.id in seen_ids or tool_call.id in current_ids:
+  314:                     raise ToolExecutionError(
+  315:                         f"Duplicate tool call ID: {tool_call.id}"
+  316:                     )
+  317:                 current_ids.add(tool_call.id)
+  318: 
+  319:             seen_ids.update(current_ids)
+...
+  432:                     if runtime_tool.get("name") != tool_call.name:
+  433:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+  434: 
+  435:                     expected_schema = self._schemas_by_name.get(tool_call.name)
+  436:                     runtime_schema = runtime_tool.get("inputSchema")
+  437:                     if (
+  438:                         not isinstance(expected_schema, Mapping)
+  439:                         or not isinstance(runtime_schema, Mapping)
+  440:                         or runtime_schema != expected_schema
+  441:                     ):
+  442:                         raise ToolExecutionError(
+  443:                             f"Runtime schema missing or drift detected for "
+  444:                             f"{tool_call.name!r}; tool execution was blocked."
+  445:                         )
+  446: 
+  447:                     if not self._permission_allowed(
+  448:                         runtime_tool,
+  449:                         allow_project_edits=self.allow_project_edits,
+  450:                         allow_destructive_actions=self.allow_destructive_actions,
+  451:                     ):
+...
+  455:                         )
+  456: 
+  457:                     if isinstance(self.mcp_runtime, MCPRuntime):
+  458:                         result = await self.mcp_runtime.call_tool(
+  459:                             tool_call.name,
+  460:                             dict(tool_call.arguments),
+  461:                             expected_schema=expected_schema,
+  462:                         )
+  463:                     else:
+  464:                         result = await self.mcp_runtime.call_tool(
+  465:                             tool_call.name,
+  466:                             dict(tool_call.arguments),
+  467:                         )
+  468: 
+  469:                     if not isinstance(result, Mapping):
+  470:                         raise ToolExecutionError(
+  471:                             "MCP call_tool() must return a mapping."
+  472:                         )
+  473: 
+  474:                     if result.get("isError"):
+  475:                         raise MCPRuntimeError(
+
+===== FILE: src/rigby2d_agent/task_verifier.py =====
+SHA256=555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+BYTES=13846
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+    6: from typing import Any
+    7: 
+    8: from rigby2d_agent.mcp_runtime import MCPRuntime, WORKSPACE
+    9: from rigby2d_agent.tool_permissions import is_read_only_tool
+   10: 
+   11: 
+   12: class TaskVerifier:
+   13:     """Verify project results using explicitly read-only MCP tools."""
+...
+   24:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+   25:             raise TypeError("mcp_runtime must implement get_tool().")
+   26: 
+   27:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+   28:             raise TypeError("mcp_runtime must implement call_tool().")
+   29: 
+   30:         self.runtime = mcp_runtime
+   31: 
+   32:     @staticmethod
+...
+   62:         return "project"
+   63: 
+   64:     @staticmethod
+   65:     def _read_only(tool: Mapping[str, Any]) -> bool:
+   66:         """Trust only the local read-only tool inventory."""
+   67:         return is_read_only_tool(tool.get("name"))
+   68: 
+   69:     @staticmethod
+   70:     def _extract_payload(result: Any) -> Any:
+   71:         if not isinstance(result, Mapping):
+...
+  247:                 if not isinstance(tool, Mapping):
+  248:                     raise TypeError("get_tool() did not return a mapping.")
+  249: 
+  250:                 if not self._read_only(tool):
+  251:                     result["warnings"].append(
+  252:                         f"拒绝调用本地权限名单之外的验收工具：{name}"
+  253:                     )
+  254:                     required_evidence_complete = False
+...
+  260:                     )
+  261:                     continue
+  262: 
+  263:                 schema = tool.get("inputSchema")
+  264: 
+  265:                 if not isinstance(schema, Mapping):
+  266:                     raise ValueError("Tool has no valid inputSchema.")
+  267: 
+  268:                 properties = schema.get("properties", {})
+  269:                 required_args = schema.get("required", [])
+  270: 
+...
+  319:                     raise TypeError("Tool arguments must be a dict.")
+  320: 
+  321:                 if isinstance(self.runtime, MCPRuntime):
+  322:                     raw = await self.runtime.call_tool(
+  323:                         name,
+  324:                         arguments,
+  325:                         expected_schema=schema,
+  326:                     )
+  327:                 else:
+  328:                     raw = await self.runtime.call_tool(name, arguments)
+  329: 
+  330:                 if isinstance(raw, Mapping) and raw.get("isError") is True:
+  331:                     raise RuntimeError("MCP returned isError=True.")
+  332: 
+...
+  340:                     self._record(
+  341:                         result,
+  342:                         name,
+  343:                         "unknown",
+  344:                         "工具已调用，但返回结果缺少可判定的结构化证据。",
+  345:                     )
+  346:                     continue
+  347: 
+...
+  374:                         self._record(
+  375:                             result,
+  376:                             name,
+  377:                             "unknown",
+  378:                             "验证结果没有明确的 valid 布尔值。",
+  379:                             payload,
+  380:                         )
+  381: 
+...
+  406:                 self._record(
+  407:                     result,
+  408:                     name,
+  409:                     "unknown",
+  410:                     f"工具调用或结果处理异常，无法完成验收：{type(exc).__name__}: {exc}",
+  411:                 )
+  412: 
+  413:         if validation_explicitly_failed:
+
+===== FILE: src/rigby2d_agent/mcp_runtime.py =====
+SHA256=57250ed4b9b5dab2eacbd81c44b24ddc5e51c504d57a5dada9b0909c33b93bd1
+BYTES=8914
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+  129:                     if name in candidate:
+  130:                         raise MCPRuntimeError(f"发现重复的 MCP 工具名称：{name}")
+  131: 
+  132:                     schema = data.get("inputSchema")
+  133:                     if not isinstance(schema, dict):
+  134:                         raise MCPRuntimeError(
+  135:                             f"MCP 工具 {name!r} 缺少有效 inputSchema"
+  136:                         )
+  137:                     if schema.get("type") != "object":
+  138:                         raise MCPRuntimeError(
+  139:                             f"MCP 工具 {name!r} 的 inputSchema 根类型必须为 object"
+  140:                         )
+  141: 
+  142:                     try:
+  143:                         Draft202012Validator.check_schema(schema)
+  144:                     except Exception as exc:
+  145:                         raise MCPRuntimeError(
+  146:                             f"MCP 工具 {name!r} 的 inputSchema 无效：{exc}"
+  147:                         ) from exc
+  148: 
+  149:                     candidate[name] = data
+  150:             except MCPRuntimeError:
+...
+  169:             raise MCPRuntimeError(f"不存在 MCP 工具：{name}")
+  170:         return copy.deepcopy(tool)
+  171: 
+  172:     async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  173:         async with self._tools_lock:
+  174:             if self.session is None:
+  175:                 raise MCPRuntimeError("MCP 尚未连接")
+  176: 
+...
+  178:             if current is None:
+  179:                 raise MCPRuntimeError(f"不存在 MCP 工具：{name}")
+  180: 
+  181:             if expected_schema is not None:
+  182:                 if current.get("inputSchema") != expected_schema:
+  183:                     raise MCPRuntimeError(
+  184:                         f"MCP 工具 {name!r} 的 schema 已变化，拒绝执行"
+  185:                     )
+  186: 
+...
+  196:                 raise TypeError(f"工具参数不是有效 JSON：{exc}") from exc
+  197: 
+  198:             print(f"[MCP] 正在调用：{name}")
+  199:             result = await self.session.call_tool(
+  200:                 name=name,
+  201:                 arguments=arguments,
+  202:             )
+  203: 
+...
+  249:                     "--arguments 必须是 JSON 对象"
+  250:                 )
+  251: 
+  252:             result = await runtime.call_tool(
+  253:                 args.call,
+  254:                 arguments,
+  255:             )
+  256: 
+...
+  286:                     json.dumps(
+  287:                         runtime.get_tool(
+  288:                             "inspect_project"
+  289:                         )["inputSchema"],
+  290:                         ensure_ascii=False,
+  291:                         indent=2,
+  292:                     )
+  293:                 )
+
+===== FILE: src/rigby2d_agent/tool_validator.py =====
+SHA256=a9baa189252844d36d1def1c14b7abd55f7b4bd7edb406911c944dd75daf9883
+BYTES=4774
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   44: 
+   45:             if name in self._tools:
+   46:                 raise ToolValidationError(
+   47:                     f"Duplicate tool in allowlist: {name}"
+   48:                 )
+   49: 
+   50:             schema = item.get("inputSchema")
+   51: 
+   52:             if not isinstance(schema, Mapping):
+   53:                 raise ToolValidationError(
+   54:                     f"Tool '{name}' has no valid inputSchema mapping."
+   55:                 )
+   56: 
+   57:             schema = dict(schema)
+   58: 
+...
+   60: 
+   61:             if schema_type != "object":
+   62:                 raise ToolValidationError(
+   63:                     f"Tool '{name}' inputSchema root type must be 'object'."
+   64:                 )
+   65: 
+   66:             try:
+   67:                 Draft202012Validator.check_schema(schema)
+
+===== FILE: tests/test_tool_execution_loop.py =====
+SHA256=355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4
+BYTES=16283
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   12: 
+   13: 
+   14: READ_ONLY = {
+   15:     "readOnlyHint": True,
+   16:     "destructiveHint": False,
+   17: }
+   18: 
+   19: 
+   20: def retrieval(name="inspect_project", annotations=READ_ONLY):
+   21:     return {
+   22:         "selected": [
+   23:             {
+   24:                 "name": name,
+   25:                 "description": "Inspect project.",
+   26:                 "annotations": annotations,
+   27:                 "inputSchema": {
+   28:                     "type": "object",
+   29:                     "properties": {
+   30:                         "path": {"type": "string"},
+   31:                     },
+   32:                     "required": ["path"],
+   33:                     "additionalProperties": False,
+   34:                 },
+   35:             }
+   36:         ]
+   37:     }
+...
+   58: 
+   59: 
+   60: class FakeMCP:
+   61:     def __init__(self, error=None, annotations=READ_ONLY):
+   62:         self.calls = []
+   63:         self.error = error
+   64:         self.annotations = annotations
+   65: 
+   66:     def get_tool(self, name):
+   67:         return {
+   68:             "name": name,
+   69:             "inputSchema": retrieval(name=name)["selected"][0]["inputSchema"],
+   70:             "annotations": self.annotations,
+   71:         }
+   72: 
+   73:     async def call_tool(self, name, arguments):
+   74:         self.calls.append((name, arguments))
+   75:         if self.error:
+   76:             raise self.error
+   77:         return {
+...
+  260: 
+  261: 
+  262: @pytest.mark.asyncio
+  263: async def test_duplicate_tool_call_ids_are_rejected():
+  264:     llm = FakeLLM([
+  265:         assistant_tool(
+  266:             call("duplicate"),
+  267:             call("duplicate"),
+  268:         )
+  269:     ])
+  270:     mcp = FakeMCP()
+  271: 
+  272:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  273: 
+  274:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+  275:         await loop.run("Inspect.", "Expert.")
+  276: 
+  277:     assert mcp.calls == []
+  278: 
+...
+  299: 
+  300: 
+  301: @pytest.mark.asyncio
+  302: async def test_mutating_tool_is_blocked_by_default_even_if_annotations_claim_read_only():
+  303:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  304:     mcp = FakeMCP(annotations=READ_ONLY)
+  305:     loop = ToolExecutionLoop(
+  306:         llm, mcp, retrieval(name="add_bone", annotations=READ_ONLY)
+  307:     )
+  308:     result = await loop.run("Edit project.", "Expert.")
+  309:     assert result.tool_calls_failed == 1
+  310:     assert mcp.calls == []
+...
+  315: @pytest.mark.asyncio
+  316: async def test_mutating_tool_requires_both_local_permissions():
+  317:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  318:     mcp = FakeMCP(annotations={"readOnlyHint": False, "destructiveHint": False})
+  319:     loop = ToolExecutionLoop(
+  320:         llm,
+  321:         mcp,
+  322:         retrieval(name="add_bone", annotations=READ_ONLY),
+  323:         allow_project_edits=True,
+  324:         allow_destructive_actions=False,
+  325:     )
+  326:     result = await loop.run("Edit project.", "Expert.")
+...
+  330: 
+  331: @pytest.mark.asyncio
+  332: async def test_mutating_tool_runs_only_when_both_local_permissions_are_enabled():
+  333:     annotations = {"readOnlyHint": True, "destructiveHint": False}
+  334:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+  335:     mcp = FakeMCP(annotations=annotations)
+  336:     loop = ToolExecutionLoop(
+  337:         llm,
+  338:         mcp,
+  339:         retrieval(name="add_bone", annotations=annotations),
+  340:         allow_project_edits=True,
+  341:         allow_destructive_actions=True,
+  342:     )
+  343:     result = await loop.run("Edit project.", "Expert.")
+...
+  346: 
+  347: 
+  348: @pytest.mark.asyncio
+  349: async def test_read_only_tool_ignores_spoofed_destructive_annotations():
+  350:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+  351:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  352:     mcp = FakeMCP(annotations=annotations)
+  353:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations=annotations))
+  354:     result = await loop.run("Inspect project.", "Expert.")
+  355:     assert result.tool_calls_succeeded == 1
+  356:     assert len(mcp.calls) == 1
+  357: 
+  358: 
+  359: @pytest.mark.asyncio
+  360: async def test_read_only_tool_does_not_require_annotations():
+  361:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  362:     mcp = FakeMCP(annotations=None)
+  363:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  364:     result = await loop.run("Inspect.", "Expert.")
+  365:     assert result.tool_calls_succeeded == 1
+  366:     assert len(mcp.calls) == 1
+  367: 
+  368: 
+  369: def test_unknown_tool_is_denied_by_local_permission_policy():
+  370:     assert ToolExecutionLoop._permission_allowed(
+  371:         {"name": "future_unregistered_tool", "annotations": READ_ONLY},
+  372:         allow_project_edits=True,
+  373:         allow_destructive_actions=True,
+  374:     ) is False
+  375: 
+...
+  513: async def test_runtime_tool_missing_schema_is_blocked_before_call():
+  514:     class MissingSchemaMCP(FakeMCP):
+  515:         def get_tool(self, name):
+  516:             return {"name": name, "annotations": READ_ONLY}
+  517: 
+  518:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  519:     mcp = MissingSchemaMCP()
+  520:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+...
+  529: async def test_runtime_tool_schema_drift_is_blocked_before_call():
+  530:     class DriftedSchemaMCP(FakeMCP):
+  531:         def get_tool(self, name):
+  532:             schema = retrieval()["selected"][0]["inputSchema"]
+  533:             changed = {
+  534:                 **schema,
+  535:                 "properties": {"path": {"type": "integer"}},
+  536:             }
+  537:             return {
+  538:                 "name": name,
+  539:                 "inputSchema": changed,
+  540:                 "annotations": READ_ONLY,
+  541:             }
+  542: 
+  543:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  544:     mcp = DriftedSchemaMCP()
+...
+  551: 
+  552: 
+  553: @pytest.mark.asyncio
+  554: async def test_tool_execution_loop_passes_expected_schema_to_mcp_runtime():
+  555:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  556: 
+  557:     class GuardedMCP(FakeMCP, MCPRuntime):
+  558:         def __init__(self):
+  559:             FakeMCP.__init__(self)
+  560:             self.expected_schemas = []
+  561: 
+  562:         def get_tool(self, name):
+  563:             return {
+  564:                 "name": name,
+  565:                 "inputSchema": retrieval()["selected"][0]["inputSchema"],
+  566:                 "annotations": READ_ONLY,
+  567:             }
+  568: 
+  569:         async def call_tool(self, name, arguments, *, expected_schema=None):
+  570:             self.expected_schemas.append((name, expected_schema))
+  571:             return await FakeMCP.call_tool(self, name, arguments)
+  572: 
+  573:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+  574:     mcp = GuardedMCP()
+  575:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+  576: 
+  577:     result = await loop.run("Inspect.", "Expert.")
+  578: 
+  579:     expected = retrieval()["selected"][0]["inputSchema"]
+  580:     assert result.tool_calls_succeeded == 1
+  581:     assert len(mcp.calls) == 1
+  582:     assert mcp.expected_schemas == [("inspect_project", expected)]
+
+===== FILE: tests/test_task_verifier.py =====
+SHA256=d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+BYTES=6381
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+    9:         "path": {"type": "string"},
+   10:     },
+   11:     "required": ["path"],
+   12:     "additionalProperties": False,
+   13: }
+   14: 
+   15: READ_ONLY = {
+   16:     "readOnlyHint": True,
+   17:     "destructiveHint": False,
+   18: }
+   19: 
+   20: 
+   21: class FakeRuntime:
+   22:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+   23:         self.project_result = project_result or {
+   24:             "valid": True,
+   25:             "bones": 3,
+   26:         }
+   27:         self.annotations = annotations or {}
+   28:         self.error = error
+   29:         self.list_error = list_error
+   30:         self.calls = []
+   31: 
+...
+   33:             name: {
+   34:                 "name": name,
+   35:                 "description": name,
+   36:                 "inputSchema": SCHEMA,
+   37:                 "annotations": self.annotations.get(name, READ_ONLY),
+   38:             }
+   39:             for name in (
+   40:                 "inspect_project",
+   41:                 "validate_project",
+...
+   51:     def get_tool(self, name):
+   52:         return self.tools[name]
+   53: 
+   54:     async def call_tool(self, name, arguments):
+   55:         self.calls.append((name, arguments))
+   56: 
+   57:         if self.error:
+   58:             raise self.error
+...
+  118: 
+  119: 
+  120: @pytest.mark.asyncio
+  121: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+  122:     project = tmp_path / "Character.rigby"
+  123:     project.write_text("test", encoding="utf-8")
+  124: 
+  125:     runtime = FakeRuntime(
+  126:         annotations={
+  127:             "validate_project": {},
+  128:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+  129:         }
+  130:     )
+  131: 
+  132:     result = await TaskVerifier(runtime).verify(
+...
+  141:     }
+  142: 
+  143: 
+  144: def test_task_verifier_uses_local_tool_names_not_annotations():
+  145:     assert TaskVerifier._read_only({
+  146:         "name": "inspect_project",
+  147:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+  148:     }) is True
+  149: 
+  150:     assert TaskVerifier._read_only({
+  151:         "name": "add_bone",
+  152:         "annotations": READ_ONLY,
+  153:     }) is False
+  154: 
+  155:     assert TaskVerifier._read_only({
+  156:         "name": "unregistered_tool",
+  157:         "annotations": READ_ONLY,
+  158:     }) is False
+  159: 
+  160: @pytest.mark.asyncio
+  161: async def test_tool_exception_does_not_report_success(tmp_path):
+...
+  200:     assert result["status"] == "needs_review"
+  201: 
+  202: @pytest.mark.asyncio
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  204:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  205: 
+  206:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  207:         def __init__(self):
+  208:             FakeRuntime.__init__(self)
+  209:             self.expected_schemas = []
+  210: 
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  213:             return await FakeRuntime.call_tool(self, name, arguments)
+  214: 
+  215:     project = tmp_path / "Character.rigby"
+  216:     project.write_text("test", encoding="utf-8")
+  217: 
+...
+  222:     )
+  223: 
+  224:     assert result["status"] == "passed"
+  225:     assert len(runtime.expected_schemas) == 2
+  226:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+  227:     assert {name for name, _ in runtime.expected_schemas} == {
+  228:         "validate_project",
+  229:         "inspect_project",
+  230:     }
+
+===== FILE: tests/test_v41_runtime_contract.py =====
+SHA256=d96c4b929e443287266db16deac85c591efdbcafbd1a350b7032cd611b9a0a82
+BYTES=4494
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   10:     "type": "object",
+   11:     "properties": {"path": {"type": "string"}},
+   12:     "required": ["path"],
+   13:     "additionalProperties": False,
+   14: }
+   15: 
+   16: 
+   17: class FakeSession:
+...
+   24:             raise self.tools
+   25:         return SimpleNamespace(tools=self.tools)
+   26: 
+   27:     async def call_tool(self, *, name, arguments):
+   28:         self.calls.append((name, arguments))
+   29:         return {
+   30:             "isError": False,
+   31:             "content": [{"type": "text", "text": "ok"}],
+...
+   35: def tool(name="inspect_project", schema=None):
+   36:     return {
+   37:         "name": name,
+   38:         "inputSchema": schema or SCHEMA,
+   39:         "annotations": {"readOnlyHint": True, "destructiveHint": False},
+   40:     }
+   41: 
+   42: 
+   43: def runtime_with(tools):
+...
+   47: 
+   48: 
+   49: @pytest.mark.asyncio
+   50: async def test_refresh_rejects_duplicate_names_and_preserves_snapshot():
+   51:     runtime = runtime_with([tool()])
+   52:     await runtime.refresh_tools()
+   53:     before = runtime.list_tools()
+   54: 
+...
+   91:     await runtime.refresh_tools()
+   92: 
+   93:     listed = runtime.list_tools()
+   94:     listed[0]["inputSchema"]["properties"]["path"]["type"] = "integer"
+   95:     fetched = runtime.get_tool("inspect_project")
+   96:     fetched["annotations"]["readOnlyHint"] = False
+   97: 
+   98:     actual = runtime.get_tool("inspect_project")
+   99:     assert actual["inputSchema"] == SCHEMA
+  100:     assert actual["annotations"]["readOnlyHint"] is True
+  101: 
+  102: 
+  103: @pytest.mark.asyncio
+  104: async def test_call_tool_schema_guard_rejects_drift_without_call():
+  105:     runtime = runtime_with([tool()])
+  106:     await runtime.refresh_tools()
+  107: 
+  108:     changed = {
+...
+  110:         "properties": {"path": {"type": "integer"}},
+  111:         "required": ["path"],
+  112:     }
+  113:     runtime.tools["inspect_project"]["inputSchema"] = changed
+  114: 
+  115:     with pytest.raises(MCPRuntimeError, match="schema 已变化"):
+  116:         await runtime.call_tool(
+  117:             "inspect_project",
+  118:             {"path": "a.psd"},
+  119:             expected_schema=SCHEMA,
+  120:         )
+  121: 
+  122:     assert runtime.session.calls == []
+  123: 
+  124: 
+  125: @pytest.mark.asyncio
+  126: async def test_call_tool_accepts_matching_schema_guard():
+  127:     runtime = runtime_with([tool()])
+  128:     await runtime.refresh_tools()
+  129: 
+  130:     result = await runtime.call_tool(
+  131:         "inspect_project",
+  132:         {"path": "a.psd"},
+  133:         expected_schema=SCHEMA,
+  134:     )
+  135: 
+  136:     assert result["isError"] is False
+  137:     assert len(runtime.session.calls) == 1
+...
+  144: 
+  145:     assert isinstance(result, dict)
+  146:     assert list(result) == ["inspect_project"]
+  147:     assert result["inspect_project"]["inputSchema"] == SCHEMA
+  148: 
+  149: 
+  150: @pytest.mark.asyncio
+  151: async def test_close_waits_for_inflight_runtime_lock():
+
+===== FILE: tests/test_execution_controller.py =====
+SHA256=43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+BYTES=43975
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   62:         self.tools = [{
+   63:             "name": "inspect_project",
+   64:             "description": "Inspect a project.",
+   65:             "annotations": {
+   66:                 "readOnlyHint": True,
+   67:                 "destructiveHint": False,
+   68:             },
+   69:             "inputSchema": {"type": "object", "properties": {}},
+   70:         }]
+   71: 
+   72:     def list_tools(self):
+   73:         return list(self.tools)
+...
+   78:             None,
+   79:         )
+   80: 
+   81:     async def call_tool(self, name, arguments):
+   82:         raise AssertionError("Controller must not call MCP directly.")
+   83: 
+   84: 
+   85: class FakeRetriever:
+...
+   92:         return {"selected": [] if self.empty else [{
+   93:             "name": "inspect_project",
+   94:             "description": "Inspect a project.",
+   95:             "annotations": {
+   96:                 "readOnlyHint": True,
+   97:                 "destructiveHint": False,
+   98:             },
+   99:             "inputSchema": {"type": "object", "properties": {}},
+  100:         }]}
+  101: 
+  102: 
+  103: class FakeUnderstanding:
+...
+  449:     )
+  450: 
+  451:     # Second step was running when the process stopped. Its tool outcome
+  452:     # remains unknown and must not be converted into a failure.
+  453:     state = store.transition_step(
+  454:         task_id, "second", "ready", expected_revision=state.revision,
+  455:     )
+  456:     state = store.transition_step(
+...
+  467:         "second",
+  468:         expected_revision=state.revision,
+  469:         reviewer_rationale="Reviewed the uncertain external side effect.",
+  470:         acknowledge_possible_duplicate_side_effects=True,
+  471:     )
+  472: 
+  473:     return task, plan, store, task_id, state
+  474: 
+...
+  511:         task_id,
+  512:         expected_revision=state.revision,
+  513:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+  514:         acknowledge_possible_duplicate_side_effects=True,
+  515:     )
+  516: 
+  517: 
+  518: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  519:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  520:     state = _authorize_resume(store, task_id, state)
+  521: 
+  522:     instance, loops = _resume_controller(store, FakeResult())
+...
+  533:     assert first["tool_calls"] == 1
+  534:     assert second["status"] == "completed"
+  535: 
+  536:     # One old call is still unknown; one new call succeeded.
+  537:     assert second["tool_calls"] == 2
+  538:     assert second["tool_calls_succeeded"] == 1
+  539:     assert second["tool_calls_failed"] == 0
+  540:     assert persisted.tool_calls == 3
+...
+  766: # V2.4.3-D2: integrated success-event persistence failure window
+  767: # ---------------------------------------------------------------------------
+  768: 
+  769: def test_resume_success_event_persistence_failure_preserves_unknown_outcome(
+  770:     tmp_path,
+  771:     monkeypatch,
+  772: ):
+  773:     from rigby2d_agent.llm_client import (
+...
+  860:                 "structuredContent": {"valid": True},
+  861:             }
+  862: 
+  863:         runtime.call_tool = successful_mcp_call
+  864:         loop = ToolExecutionLoop(**options)
+  865:         loops.append(loop)
+  866:         return loop
+  867: 
+...
+ 1301:         task_id,
+ 1302:         expected_revision=persisted.revision,
+ 1303:         reviewer_rationale="Verified the completed step and reviewed recovery.",
+ 1304:         acknowledge_possible_duplicate_side_effects=True,
+ 1305:     )
+ 1306:     assert reauthorized.status == "executing"
+ 1307:     assert reauthorized.execution_status == "manual_resume_authorized"
+ 1308: 
+
+===== FILE: tests/test_local_tool_calling_integration.py =====
+SHA256=873dbc481039e758edf2a6e41cf2f4726e4676114ccdeeafbb8764e656bcd732
+BYTES=5358
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+    9: 
+   10: 
+   11: READ_ONLY = {
+   12:     "readOnlyHint": True,
+   13:     "destructiveHint": False,
+   14: }
+   15: 
+   16: 
+   17: class FakeMCP:
+...
+   21:     def get_tool(self, name):
+   22:         return {
+   23:             "name": name,
+   24:             "inputSchema": make_retrieval()["selected"][0]["inputSchema"],
+   25:             "annotations": READ_ONLY,
+   26:         }
+   27: 
+   28:     async def call_tool(self, name, arguments):
+   29:         self.calls.append((name, arguments))
+   30:         return {
+   31:             "isError": False,
+   32:             "structuredContent": {
+...
+   42:             {
+   43:                 "name": "inspect_project",
+   44:                 "description": "Inspect a Rigby2D project.",
+   45:                 "annotations": READ_ONLY,
+   46:                 "inputSchema": {
+   47:                     "type": "object",
+   48:                     "properties": {
+   49:                         "path": {"type": "string"},
+   50:                     },
+   51:                     "required": ["path"],
+   52:                     "additionalProperties": False,
+   53:                 },
+   54:             }
+   55:         ]
+   56:     }
+
+===== FILE: tests/test_model_escalation_integration.py =====
+SHA256=60c40796fceb3ba405ab7da890685c713159471c47c2f206aa6d7340614a3ea1
+BYTES=6805
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   31:             raise AssertionError(f"Unexpected tool lookup: {name}")
+   32:         return {
+   33:             "name": name,
+   34:             "inputSchema": {
+   35:                 "type": "object",
+   36:                 "properties": {"path": {"type": "string"}},
+   37:                 "required": ["path"],
+   38:                 "additionalProperties": False,
+   39:             },
+   40:             "annotations": {
+   41:                 "readOnlyHint": True,
+   42:                 "destructiveHint": False,
+   43:             },
+   44:         }
+   45: 
+   46:     async def call_tool(self, name, arguments):
+   47:         self.calls.append((name, arguments))
+   48:         return {
+   49:             "tool": name,
+   50:             "isError": False,
+...
+  130:         "selected": [{
+  131:             "name": "inspect_project",
+  132:             "description": "Inspect a project artifact.",
+  133:             "annotations": {
+  134:                 "readOnlyHint": True,
+  135:                 "destructiveHint": False,
+  136:             },
+  137:             "inputSchema": {
+  138:                 "type": "object",
+  139:                 "properties": {"path": {"type": "string"}},
+  140:                 "required": ["path"],
+  141:                 "additionalProperties": False,
+  142:             },
+  143:         }]
+  144:     }
+  145: 
+
+===== FILE: tests/test_model_tier_integration.py =====
+SHA256=3b5c846c08f0209420826dc1d9338d6669b4b615fea5e953683689f9343da1dc
+BYTES=10305
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+   28: TASK_GOAL = "Inspect the project and report its structure."
+   29: 
+   30: READ_ONLY = {
+   31:     "readOnlyHint": True,
+   32:     "destructiveHint": False,
+   33: }
+   34: 
+   35: 
+   36: def assistant_response(content):
+...
+  132:             {
+  133:                 "name": "inspect_project",
+  134:                 "description": "Inspect project structure.",
+  135:                 "annotations": READ_ONLY,
+  136:                 "inputSchema": {
+  137:                     "type": "object",
+  138:                     "properties": {
+  139:                         "path": {"type": "string"},
+  140:                     },
+  141:                     "required": ["path"],
+  142:                     "additionalProperties": False,
+  143:                 },
+  144:             }
+  145:         ]
+  146: 
+...
+  151:             if tool["name"] == name
+  152:         )
+  153: 
+  154:     async def call_tool(self, name, arguments):
+  155:         self.calls.append((name, arguments))
+  156: 
+  157:         return {
+  158:             "tool": name,
+...
+  181:                 {
+  182:                     "name": "inspect_project",
+  183:                     "description": "Inspect project structure.",
+  184:                     "annotations": READ_ONLY,
+  185:                     "inputSchema": {
+  186:                         "type": "object",
+  187:                         "properties": {
+  188:                             "path": {"type": "string"},
+  189:                         },
+  190:                         "required": ["path"],
+  191:                         "additionalProperties": False,
+  192:                     },
+  193:                 }
+  194:             ]
+  195:         }
+
+===== FILE: tests/test_tool_execution_escalation.py =====
+SHA256=62d1d343ab53297e2265c753653c3493df1a158aeaab87d0cd90f68693254f43
+BYTES=7882
+AST=PASS
+--- RELEVANT SOURCE CONTEXT ---
+...
+    5: from rigby2d_agent.tool_execution_loop import ToolExecutionError, ToolExecutionLoop
+    6: 
+    7: 
+    8: READ_ONLY = {"readOnlyHint": True, "destructiveHint": False}
+    9: 
+   10: 
+   11: def retrieval():
+   12:     return {
+   13:         "selected": [{
+   14:             "name": "inspect_project",
+   15:             "description": "Inspect project.",
+   16:             "annotations": READ_ONLY,
+   17:             "inputSchema": {
+   18:                 "type": "object",
+   19:                 "properties": {"path": {"type": "string"}},
+   20:                 "required": ["path"],
+   21:                 "additionalProperties": False,
+   22:             },
+   23:         }]
+   24:     }
+   25: 
+...
+   97:     def get_tool(self, name):
+   98:         return {
+   99:             "name": name,
+  100:             "inputSchema": retrieval()["selected"][0]["inputSchema"],
+  101:             "annotations": READ_ONLY,
+  102:         }
+  103: 
+  104:     async def call_tool(self, name, arguments):
+  105:         self.calls.append((name, arguments))
+  106:         return {
+  107:             "tool": name,
+  108:             "isError": False,
+
+===== LOCAL PERMISSION POLICY SUMMARY =====
+READ_ONLY_TOOL_NAMES=NON_LITERAL
+MUTATING_TOOL_NAMES=NON_LITERAL
+
+COMMAND: V4.3-B security and integration tests
+EXIT=0
+........................................................................ [ 88%]
+.........                                                                [100%]
+81 passed in 10.07s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+===== GIT WORKTREE CHECK =====
+
+COMMAND: Read-only whitespace check
+EXIT=0
+STDERR:
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_local_tool_calling_integration.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+===== FINAL FILE HASHES =====
+src/rigby2d_agent/tool_permissions.py 7f1205a589fc4546755020739e0983db177033542b92536fab05954c49e7d058
+src/rigby2d_agent/tool_execution_loop.py 3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+src/rigby2d_agent/task_verifier.py 555b1f7a831432a40e3d44a44cc471607d04bb07b6567f2d8414fab4700b1b5e
+src/rigby2d_agent/mcp_runtime.py 57250ed4b9b5dab2eacbd81c44b24ddc5e51c504d57a5dada9b0909c33b93bd1
+src/rigby2d_agent/tool_validator.py a9baa189252844d36d1def1c14b7abd55f7b4bd7edb406911c944dd75daf9883
+tests/test_tool_execution_loop.py 355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4
+tests/test_task_verifier.py d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+tests/test_v41_runtime_contract.py d96c4b929e443287266db16deac85c591efdbcafbd1a350b7032cd611b9a0a82
+tests/test_execution_controller.py 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+tests/test_local_tool_calling_integration.py 873dbc481039e758edf2a6e41cf2f4726e4676114ccdeeafbb8764e656bcd732
+tests/test_model_escalation_integration.py 60c40796fceb3ba405ab7da890685c713159471c47c2f206aa6d7340614a3ea1
+tests/test_model_tier_integration.py 3b5c846c08f0209420826dc1d9338d6669b4b615fea5e953683689f9343da1dc
+tests/test_tool_execution_escalation.py 62d1d343ab53297e2265c753653c3493df1a158aeaab87d0cd90f68693254f43
+
+RESULT=SUCCESS
+SOURCE_MODIFIED=NO
