@@ -1,0 +1,170 @@
+﻿V4.2 AGENT BOUNDARY REVIEW
+TIME: 2026-12-29T22:29:39.1197088+08:00
+MODE: READ ONLY
+PROJECT: D:\AIProjects\Rigby2D-Agent
+
+===== src\rigby2d_agent\tool_permissions.py =====
+SHA256: 7F1205A589FC4546755020739E0983DB177033542B92536FAB05954C49E7D058
+    1: """Trusted local permission policy for registered Rigby2D MCP tools."""
+   34:     "duplicate_attachment",
+   49:     "set_workspace",
+   88:     allow_project_edits: bool,
+   89:     allow_destructive_actions: bool,
+   98:     return allow_project_edits and allow_destructive_actions
+MATCH_COUNT: 6
+
+===== src\rigby2d_agent\tool_execution_loop.py =====
+SHA256: 3D9EB7C20F87E6DD819C64B9B7F087476B2700BFA1050758977CCFB5B199AE21
+   15: from rigby2d_agent.tool_permissions import is_tool_permitted
+   29: class ToolPermissionError(ToolExecutionError):
+   30:     """Raised when a tool is blocked by the execution permission policy."""
+   65:         allow_project_edits: bool = False,
+   66:         allow_destructive_actions: bool = False,
+   81:         if not isinstance(allow_project_edits, bool):
+   82:             raise TypeError("allow_project_edits must be a bool.")
+   84:         if not isinstance(allow_destructive_actions, bool):
+   85:             raise TypeError("allow_destructive_actions must be a bool.")
+  107:         self.allow_project_edits = allow_project_edits
+  108:         self.allow_destructive_actions = allow_destructive_actions
+  126:                 input_schema=item["inputSchema"],
+  135:     def _permission_allowed(
+  138:         allow_project_edits: bool,
+  139:         allow_destructive_actions: bool,
+  144:             allow_project_edits=allow_project_edits,
+  145:             allow_destructive_actions=allow_destructive_actions,
+  193:             "repeated_failure_blocked": repeated,
+  315:                         f"Duplicate tool call ID: {tool_call.id}"
+  425:                         raise ToolPermissionError(
+  426:                             f"Unable to verify permissions for {tool_call.name!r}: "
+  431:                         raise ToolPermissionError("Runtime tool definition is not a mapping.")
+  433:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+  435:                     expected_schema = self._schemas_by_name.get(tool_call.name)
+  436:                     runtime_schema = runtime_tool.get("inputSchema")
+  438:                         not isinstance(expected_schema, Mapping)
+  440:                         or runtime_schema != expected_schema
+  447:                     if not self._permission_allowed(
+  449:                         allow_project_edits=self.allow_project_edits,
+  450:                         allow_destructive_actions=self.allow_destructive_actions,
+  452:                         raise ToolPermissionError(
+  453:                             f"Permission denied for tool {tool_call.name!r}: "
+  454:                             "tool is not trusted by the local permission policy or required permissions are disabled."
+  461:                             expected_schema=expected_schema,
+  474:                     if result.get("isError"):
+  489:                 except ToolPermissionError as exc:
+  496:                             self._error_payload("permission_denied", str(exc)),
+MATCH_COUNT: 37
+
+===== src\rigby2d_agent\mcp_runtime.py =====
+SHA256: 57250ED4B9B5DAB2EACBD81C44B24DDC5E51C504D57A5DADA9B0909C33B93BD1
+   13: from jsonschema import Draft202012Validator
+   17: WORKSPACE = Path(r"D:\AIProjects\RigbyProjects")
+   46:         if not WORKSPACE.is_dir():
+   48:                 f"工作区不存在：{WORKSPACE}"
+   56:                 str(WORKSPACE),
+  132:                     schema = data.get("inputSchema")
+  135:                             f"MCP 工具 {name!r} 缺少有效 inputSchema"
+  139:                             f"MCP 工具 {name!r} 的 inputSchema 根类型必须为 object"
+  143:                         Draft202012Validator.check_schema(schema)
+  146:                             f"MCP 工具 {name!r} 的 inputSchema 无效：{exc}"
+  172:     async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  181:             if expected_schema is not None:
+  182:                 if current.get("inputSchema") != expected_schema:
+  207:                 "isError": bool(data.get("isError", False)),
+  215:             if output["isError"]:
+  289:                         )["inputSchema"],
+MATCH_COUNT: 16
+
+===== src\rigby2d_agent\tool_validator.py =====
+SHA256: A9BAA189252844D36D1DEF1C14B7ABD55F7B4BD7EDB406911C944DD75DAF9883
+    7: from jsonschema import Draft202012Validator, SchemaError, ValidationError
+   47:                     f"Duplicate tool in allowlist: {name}"
+   50:             schema = item.get("inputSchema")
+   54:                     f"Tool '{name}' has no valid inputSchema mapping."
+   63:                     f"Tool '{name}' inputSchema root type must be 'object'."
+   67:                 Draft202012Validator.check_schema(schema)
+   77:                 "validator": Draft202012Validator(schema),
+MATCH_COUNT: 7
+
+===== src\rigby2d_agent\task_verifier.py =====
+SHA256: 555B1F7A831432A40E3D44A44CC471607D04BB07B6567F2D8414FAB4700B1B5E
+    8: from rigby2d_agent.mcp_runtime import MCPRuntime, WORKSPACE
+    9: from rigby2d_agent.tool_permissions import is_read_only_tool
+   33:     def _resolve_path(project_path: str) -> Path:
+   40:             path = Path(WORKSPACE) / path
+   42:         return path.resolve()
+   74:         if result.get("isError") is True:
+  160:             path = self._resolve_path(project_path)
+  263:                 schema = tool.get("inputSchema")
+  266:                     raise ValueError("Tool has no valid inputSchema.")
+  325:                         expected_schema=schema,
+  330:                 if isinstance(raw, Mapping) and raw.get("isError") is True:
+  331:                     raise RuntimeError("MCP returned isError=True.")
+MATCH_COUNT: 12
+
+===== tests\test_tool_execution_loop.py =====
+SHA256: E9856681D57A4F656C681917CF002C3127C50B3848BC9E2550CC7BF8BF6A61E5
+   27:                 "inputSchema": {
+   33:                     "additionalProperties": False,
+   69:             "inputSchema": retrieval(name=name)["selected"][0]["inputSchema"],
+   79:             "isError": False,
+  263: async def test_duplicate_tool_call_ids_are_rejected():
+  266:             call("duplicate"),
+  267:             call("duplicate"),
+  274:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+  312:     assert any("permission_denied" in item.content for item in tool_messages)
+  316: async def test_mutating_tool_requires_both_local_permissions():
+  323:         allow_project_edits=True,
+  324:         allow_destructive_actions=False,
+  332: async def test_mutating_tool_runs_only_when_both_local_permissions_are_enabled():
+  340:         allow_project_edits=True,
+  341:         allow_destructive_actions=True,
+  369: def test_unknown_tool_is_denied_by_local_permission_policy():
+  370:     assert ToolExecutionLoop._permission_allowed(
+  372:         allow_project_edits=True,
+  373:         allow_destructive_actions=True,
+  529: async def test_runtime_tool_schema_drift_is_blocked_before_call():
+  532:             schema = retrieval()["selected"][0]["inputSchema"]
+  539:                 "inputSchema": changed,
+  554: async def test_tool_execution_loop_passes_expected_schema_to_mcp_runtime():
+  560:             self.expected_schemas = []
+  565:                 "inputSchema": retrieval()["selected"][0]["inputSchema"],
+  569:         async def call_tool(self, name, arguments, *, expected_schema=None):
+  570:             self.expected_schemas.append((name, expected_schema))
+  579:     expected = retrieval()["selected"][0]["inputSchema"]
+  582:     assert mcp.expected_schemas == [("inspect_project", expected)]
+  587:     class IsErrorMCP(FakeMCP):
+  592:                 "isError": True,
+  606:     mcp = IsErrorMCP()
+  621:     assert '"repeated_failure_blocked":false' in tool_messages[0].content
+  623:     # The second semantic duplicate is blocked before another MCP call.
+  624:     assert '"repeated_failure_blocked":true' in tool_messages[1].content
+MATCH_COUNT: 35
+
+===== tests\test_task_verifier.py =====
+SHA256: 6F2F321A01478BD794FB33BEAC31FC51A3A4AD3D2B11F77D7AF00005B2BDBFCA
+   12:     "additionalProperties": False,
+   36:                 "inputSchema": SCHEMA,
+   66:             "isError": False,
+  203: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  209:             self.expected_schemas = []
+  211:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  212:             self.expected_schemas.append((name, expected_schema))
+  225:     assert len(runtime.expected_schemas) == 2
+  226:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+  227:     assert {name for name, _ in runtime.expected_schemas} == {
+MATCH_COUNT: 10
+
+===== tests\test_mcp_runtime.py =====
+[MISSING]
+
+===== tests\test_tool_validator.py =====
+SHA256: C77691780A836F847B7A6294A850B383C01FFEDA253CF5B0C53D5FFF3A86AC75
+   16:                 "inputSchema": {
+   33:                     "additionalProperties": False,
+   39:                 "inputSchema": {
+   45:                     "additionalProperties": False,
+  172:                 "inputSchema": {
+  194:                 "inputSchema": {
+  205: def test_duplicate_allowlist_names_are_rejected():
+  209:     with pytest.raises(ToolValidationError, match="Duplicate"):
+MATCH_COUNT: 8
