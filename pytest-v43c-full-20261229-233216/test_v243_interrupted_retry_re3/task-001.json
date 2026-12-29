@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "task_id": "task-001",
+  "revision": 0,
+  "status": "created",
+  "execution_status": "not_started",
+  "task_definition": {
+    "goal": "Update project"
+  },
+  "plan": {
+    "revision": 1,
+    "steps": [
+      {
+        "step_id": "inspect",
+        "objective": "Inspect project",
+        "depends_on": []
+      },
+      {
+        "step_id": "edit",
+        "objective": "Edit project",
+        "depends_on": [
+          "inspect"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step_id": "inspect",
+      "objective": "Inspect project",
+      "depends_on": [],
+      "status": "pending",
+      "tool_calls": 0,
+      "tool_calls_succeeded": 0,
+      "tool_calls_failed": 0,
+      "final_message": "",
+      "evidence": null,
+      "error": null
+    },
+    {
+      "step_id": "edit",
+      "objective": "Edit project",
+      "depends_on": [
+        "inspect"
+      ],
+      "status": "pending",
+      "tool_calls": 0,
+      "tool_calls_succeeded": 0,
+      "tool_calls_failed": 0,
+      "final_message": "",
+      "evidence": null,
+      "error": null
+    }
+  ],
+  "replans": 0,
+  "tool_calls": 0,
+  "errors": [],
+  "warnings": [],
+  "created_at": "2026-12-29T15:32:35.161822+00:00",
+  "updated_at": "2026-12-29T15:32:35.161822+00:00"
+}
