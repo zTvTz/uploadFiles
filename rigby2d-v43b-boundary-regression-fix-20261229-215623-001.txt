@@ -1,0 +1,73 @@
+RIGBY2D V4.3-B BOUNDARY REGRESSION TEST FIX
+TIME=2026-12-29T21:56:23
+PROJECT=D:\AIProjects\Rigby2D-Agent
+SCOPE=2 TEST FILES ONLY; NO PRODUCTION SOURCE CHANGES
+BASELINE src/rigby2d_agent/tool_execution_loop.py 3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+BASELINE tests/test_tool_execution_loop.py 355d10d401107a6d880578c2d0f01fc0cb95919bbf40761da0353451358c45f4
+BASELINE tests/test_task_verifier.py d092342d75e659ee3a1d9127e33b2a605dfe874903299e258236e5be2807e24d
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\v43b-boundary-regression-fix-20261229-215623-173517
+BACKUP_VERIFIED=YES
+PATCH_WRITE=SUCCESS
+AST=PASS
+
+===== TARGETED TESTS =====
+EXIT=1
+.......................F..........                                       [100%]
+================================== FAILURES ===================================
+_____ test_mcp_is_error_result_blocks_repeated_operation_with_new_call_id _____
+
+    @pytest.mark.asyncio
+    async def test_mcp_is_error_result_blocks_repeated_operation_with_new_call_id():
+        class IsErrorMCP(FakeMCP):
+            async def call_tool(self, name, arguments):
+                self.calls.append((name, arguments))
+                return {
+                    "tool": name,
+                    "isError": True,
+                    "content": [
+                        {"type": "text", "text": "simulated MCP tool error"}
+                    ],
+                }
+    
+        # Different IDs, but the same tool operation and arguments.
+        first_call = call("call_is_error_1")
+        second_call = call("call_is_error_2")
+    
+        llm = FakeLLM([
+            assistant_tool(first_call),
+            assistant_tool(second_call),
+            assistant_final(),
+        ])
+        mcp = IsErrorMCP()
+        loop = ToolExecutionLoop(llm, mcp, retrieval())
+    
+        result = await loop.run("Inspect.", "Expert.")
+    
+        assert len(mcp.calls) == 1
+        assert result.tool_calls_succeeded == 0
+        assert result.tool_calls_failed == 2
+        assert result.tool_calls == 2
+    
+        tool_messages = [item for item in result.messages if item.role == "tool"]
+        assert len(tool_messages) == 2
+>       assert "execution_error" in tool_messages[0].content
+E       assert 'execution_error' in '{"ok":false,"error_type":"mcp_error","message":"MCPRuntimeError: {\\"tool\\":\\"inspect_project\\",\\"isError\\":true,\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"simulated MCP tool error\\"}]}","repeated_failure_blocked":false}'
+E        +  where '{"ok":false,"error_type":"mcp_error","message":"MCPRuntimeError: {\\"tool\\":\\"inspect_project\\",\\"isError\\":true,\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"simulated MCP tool error\\"}]}","repeated_failure_blocked":false}' = LLMMessage(role='tool', content='{"ok":false,"error_type":"mcp_error","message":"MCPRuntimeError: {\\"tool\\":\\"inspe...error\\"}]}","repeated_failure_blocked":false}', tool_calls=(), tool_call_id='call_is_error_1', name='inspect_project').content
+
+tests\test_tool_execution_loop.py:619: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_tool_execution_loop.py::test_mcp_is_error_result_blocks_repeated_operation_with_new_call_id
+1 failed, 33 passed in 1.79s
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+RESULT=FAILED
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v43b-boundary-regression-fix-20261229-215623-001.py", line 190, in <module>
+    raise RuntimeError("Targeted tests failed")
+RuntimeError: Targeted tests failed
+
+ROLLBACK=SUCCESS
