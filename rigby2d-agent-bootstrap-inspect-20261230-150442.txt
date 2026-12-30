@@ -1,0 +1,690 @@
+﻿Rigby2D Agent Bootstrap Inspection
+Generated: 2026-12-30 15:04:42
+Project: D:\AIProjects\Rigby2D-Agent
+Read-only inspection. No source modifications.
+
+========== MCP RUNTIME CONFIGURATION ==========
+FILE: .\src\rigby2d_agent\mcp_runtime.py
+   1: import argparse
+   2: import asyncio
+   3: import copy
+   4: import json
+   5: import shutil
+   6: import sys
+   7: import traceback
+   8: from contextlib import AsyncExitStack
+   9: from pathlib import Path
+  10: 
+  11: from mcp import ClientSession, StdioServerParameters
+  12: from mcp.client.stdio import stdio_client
+  13: from jsonschema import Draft202012Validator
+  14: 
+  15: 
+  16: MCP_SERVER = Path(r"D:\AIProjects\Rigby2D-MCP\src\mcp\server.js")
+  17: WORKSPACE = Path(r"D:\AIProjects\RigbyProjects")
+  18: 
+  19: 
+  20: class MCPRuntimeError(Exception):
+  21:     pass
+  22: 
+  23: 
+  24: class MCPRuntime:
+  25: 
+  26:     def __init__(self):
+  27:         self.session = None
+  28:         self.tools = {}
+  29:         self._stack = None
+  30:         self._tools_lock = asyncio.Lock()
+  31: 
+  32:     async def connect(self):
+  33:         if self.session is not None:
+  34:             return self
+  35: 
+  36:         node = shutil.which("node")
+  37: 
+  38:         if not node:
+  39:             raise MCPRuntimeError("鎵句笉鍒?Node.js锛岃妫€鏌?PATH")
+  40: 
+  41:         if not MCP_SERVER.is_file():
+  42:             raise FileNotFoundError(
+  43:                 f"MCP Server 涓嶅瓨鍦細{MCP_SERVER}"
+  44:             )
+  45: 
+  46:         if not WORKSPACE.is_dir():
+  47:             raise FileNotFoundError(
+  48:                 f"宸ヤ綔鍖轰笉瀛樺湪锛歿WORKSPACE}"
+  49:             )
+  50: 
+  51:         params = StdioServerParameters(
+  52:             command=node,
+  53:             args=[
+  54:                 str(MCP_SERVER),
+  55:                 "--root",
+  56:                 str(WORKSPACE),
+  57:             ],
+  58:         )
+  59: 
+  60:         self._stack = AsyncExitStack()
+  61: 
+  62:         try:
+  63:             read, write = await self._stack.enter_async_context(
+  64:                 stdio_client(params)
+  65:             )
+  66: 
+  67:             self.session = await self._stack.enter_async_context(
+  68:                 ClientSession(read, write)
+  69:             )
+  70: 
+  71:             init = await self.session.initialize()
+  72: 
+  73:             print(
+  74:                 f"[MCP] 鍗忚鍒濆鍖栨垚鍔燂細{init.protocol_version}"
+  75:             )
+  76: 
+  77:             await self.refresh_tools()
+  78: 
+  79:             return self
+  80: 
+  81:         except Exception:
+  82:             await self.close()
+  83:             raise
+  84: 
+  85:     async def close(self):
+  86:         async with self._tools_lock:
+  87:             if self._stack is not None:
+  88:                 await self._stack.aclose()
+  89: 
+  90:             self._stack = None
+  91:             self.session = None
+  92:             self.tools.clear()
+  93: 
+  94:     async def __aenter__(self):
+  95:         return await self.connect()
+  96: 
+  97:     async def __aexit__(self, exc_type, exc_value, tb):
+  98:         await self.close()
+  99: 
+ 100:     @staticmethod
+ 101:     def _to_dict(value):
+ 102:         if hasattr(value, "model_dump"):
+ 103:             return value.model_dump(
+ 104:                 by_alias=True,
+ 105:                 exclude_none=True,
+ 106:             )
+ 107: 
+ 108:         if isinstance(value, dict):
+ 109:             return value
+ 110: 
+ 111:         return {"value": str(value)}
+ 112: 
+ 113:     async def refresh_tools(self):
+ 114:         if self.session is None:
+ 115:             raise MCPRuntimeError("MCP 灏氭湭杩炴帴")
+
+========== MODEL RUNTIME CONFIGURATION ==========
+FILE: .\src\rigby2d_agent\model_runtime_config.py
+   1: """Unified runtime configuration and composition for model tiers."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import inspect
+   6: import math
+   7: import os
+   8: from collections.abc import Mapping
+   9: from dataclasses import dataclass, field
+  10: 
+  11: from rigby2d_agent.model_audit import JsonlModelAuditSink
+  12: 
+  13: from rigby2d_agent.llama_cpp_provider import LlamaCppProvider
+  14: from rigby2d_agent.local_model_provider import LocalModelConfig
+  15: from rigby2d_agent.model_tier_coordinator import (
+  16:     ModelTier,
+  17:     ModelTierCoordinator,
+  18:     ModelTierEndpoint,
+  19:     ModelUsagePolicy,
+  20: )
+  21: from rigby2d_agent.provider_factory import (
+  22:     PROVIDER_DEFAULTS,
+  23:     build_model_router_from_env,
+  24: )
+  25: 
+  26: 
+  27: class ModelRuntimeConfigurationError(ValueError):
+  28:     """Raised when unified runtime configuration is invalid."""
+  29: 
+  30: 
+  31: @dataclass(frozen=True, slots=True, repr=False)
+  32: class ModelRuntimeConfig:
+  33:     """Validated configuration for local and cloud model tiers.
+  34: 
+  35:     The nested LocalModelConfig may contain an API key. The representation
+  36:     intentionally excludes it.
+  37:     """
+  38: 
+  39:     local_config: LocalModelConfig = field(default_factory=LocalModelConfig)
+  40:     local_enabled: bool = True
+  41:     cloud_enabled: bool = True
+  42:     cloud_request_timeout: float = 120.0
+  43:     usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO
+  44:     audit_path: str | None = None
+  45: 
+  46:     def __post_init__(self) -> None:
+  47:         if not isinstance(self.local_config, LocalModelConfig):
+  48:             raise TypeError("local_config must be a LocalModelConfig.")
+  49: 
+  50:         if not isinstance(self.local_enabled, bool):
+  51:             raise TypeError("local_enabled must be bool.")
+  52: 
+  53:         if not isinstance(self.cloud_enabled, bool):
+  54:             raise TypeError("cloud_enabled must be bool.")
+  55: 
+  56:         timeout = self.cloud_request_timeout
+  57:         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+  58:             raise TypeError("cloud_request_timeout must be a number.")
+  59: 
+  60:         if not math.isfinite(timeout) or timeout <= 0:
+  61:             raise ValueError(
+  62:                 "cloud_request_timeout must be a finite positive number."
+  63:             )
+  64: 
+  65:         object.__setattr__(self, "cloud_request_timeout", float(timeout))
+  66: 
+  67:         if not isinstance(self.usage_policy, ModelUsagePolicy):
+  68:             raise TypeError("usage_policy must be a ModelUsagePolicy.")
+  69: 
+  70:         if self.audit_path is not None:
+  71:             if not isinstance(self.audit_path, str):
+  72:                 raise TypeError("audit_path must be a string or None.")
+  73:             normalized_path = self.audit_path.strip()
+  74:             if not normalized_path:
+  75:                 raise ValueError("audit_path must not be empty.")
+  76:             object.__setattr__(self, "audit_path", normalized_path)
+  77: 
+  78:     def __repr__(self) -> str:
+  79:         return (
+  80:             "ModelRuntimeConfig("
+  81:             f"local_enabled={self.local_enabled!r}, "
+  82:             f"cloud_enabled={self.cloud_enabled!r}, "
+  83:             f"cloud_request_timeout={self.cloud_request_timeout!r}, "
+  84:             f"usage_policy={self.usage_policy!r}, "
+  85:             f"audit_path={self.audit_path!r}, "
+  86:             "local_config=<redacted>)"
+  87:         )
+  88: 
+  89: 
+  90: def _parse_bool(value: str, name: str) -> bool:
+  91:     normalized = value.strip().lower()
+  92:     if normalized in {"1", "true", "yes", "on"}:
+  93:         return True
+  94:     if normalized in {"0", "false", "no", "off"}:
+  95:         return False
+  96:     raise ModelRuntimeConfigurationError(
+  97:         f"{name} must be one of true/false, 1/0, yes/no, or on/off."
+  98:     )
+  99: 
+ 100: 
+ 101: def _parse_timeout(value: str, name: str) -> float:
+ 102:     try:
+ 103:         timeout = float(value)
+ 104:     except (TypeError, ValueError) as exc:
+ 105:         raise ModelRuntimeConfigurationError(
+ 106:             f"{name} must be a number."
+ 107:         ) from exc
+ 108: 
+ 109:     if not math.isfinite(timeout) or timeout <= 0:
+ 110:         raise ModelRuntimeConfigurationError(
+ 111:             f"{name} must be a finite positive number."
+ 112:         )
+ 113:     return timeout
+ 114: 
+ 115: 
+ 116: def load_model_runtime_config(
+ 117:     environ: Mapping[str, str] | None = None,
+ 118: ) -> ModelRuntimeConfig:
+ 119:     """Load and validate unified configuration from environment variables."""
+ 120: 
+ 121:     environment = os.environ if environ is None else environ
+ 122: 
+ 123:     local_base_url = environment.get(
+ 124:         "RIGBY_LOCAL_BASE_URL",
+ 125:         "http://127.0.0.1:8080/v1",
+ 126:     )
+ 127:     local_model_id = environment.get(
+ 128:         "RIGBY_LOCAL_MODEL_ID",
+ 129:         "local-model",
+ 130:     )
+ 131:     local_timeout = _parse_timeout(
+ 132:         environment.get("RIGBY_LOCAL_TIMEOUT", "120"),
+ 133:         "RIGBY_LOCAL_TIMEOUT",
+ 134:     )
+ 135:     local_api_key = environment.get("RIGBY_LOCAL_API_KEY") or None
+ 136: 
+ 137:     try:
+ 138:         local_config = LocalModelConfig(
+ 139:             base_url=local_base_url,
+ 140:             model_id=local_model_id,
+ 141:             timeout=local_timeout,
+ 142:             api_key=local_api_key,
+ 143:         )
+ 144:     except (TypeError, ValueError) as exc:
+ 145:         raise ModelRuntimeConfigurationError(
+ 146:             f"Invalid local model configuration: {exc}"
+ 147:         ) from exc
+ 148: 
+ 149:     local_enabled = _parse_bool(
+ 150:         environment.get("RIGBY_LOCAL_ENABLED", "true"),
+ 151:         "RIGBY_LOCAL_ENABLED",
+ 152:     )
+ 153:     cloud_enabled = _parse_bool(
+ 154:         environment.get("RIGBY_CLOUD_ENABLED", "true"),
+ 155:         "RIGBY_CLOUD_ENABLED",
+ 156:     )
+ 157:     cloud_timeout = _parse_timeout(
+ 158:         environment.get("RIGBY_CLOUD_REQUEST_TIMEOUT", "120"),
+ 159:         "RIGBY_CLOUD_REQUEST_TIMEOUT",
+ 160:     )
+ 161: 
+ 162:     policy_value = environment.get(
+ 163:         "RIGBY_MODEL_USAGE_POLICY",
+ 164:         ModelUsagePolicy.AUTO.value,
+ 165:     ).strip().lower()
+ 166: 
+ 167:     try:
+ 168:         policy = ModelUsagePolicy(policy_value)
+ 169:     except ValueError as exc:
+ 170:         allowed = ", ".join(item.value for item in ModelUsagePolicy)
+ 171:         raise ModelRuntimeConfigurationError(
+ 172:             f"RIGBY_MODEL_USAGE_POLICY must be one of: {allowed}."
+ 173:         ) from exc
+ 174: 
+ 175:     audit_path = environment.get("RIGBY_MODEL_AUDIT_PATH")
+ 176:     if audit_path is not None:
+ 177:         if not isinstance(audit_path, str) or not audit_path.strip():
+ 178:             raise ModelRuntimeConfigurationError(
+ 179:                 "RIGBY_MODEL_AUDIT_PATH must be a non-empty path."
+ 180:             )
+ 181:         audit_path = audit_path.strip()
+ 182: 
+ 183:     return ModelRuntimeConfig(
+ 184:         local_config=local_config,
+ 185:         local_enabled=local_enabled,
+ 186:         cloud_enabled=cloud_enabled,
+ 187:         cloud_request_timeout=cloud_timeout,
+ 188:         usage_policy=policy,
+ 189:         audit_path=audit_path,
+ 190:     )
+ 191: 
+ 192: 
+ 193: def _has_cloud_credentials(environ: Mapping[str, str]) -> bool:
+ 194:     """Check configured provider key names without exposing their values."""
+ 195: 
+ 196:     for provider_config in PROVIDER_DEFAULTS.values():
+ 197:         for key_name in provider_config["key_names"]:
+ 198:             value = environ.get(key_name)
+ 199:             if isinstance(value, str) and value.strip():
+ 200:                 return True
+ 201:     return False
+ 202: 
+ 203: 
+ 204: def _combine_event_callbacks(audit_sink, event_callback):
+ 205:     """Combine audit persistence and user callbacks independently."""
+ 206:     if audit_sink is None:
+ 207:         return event_callback
+ 208:     if event_callback is None:
+ 209:         return audit_sink
+ 210: 
+ 211:     if not callable(event_callback):
+ 212:         raise TypeError("event_callback must be callable.")
+ 213:     if (
+ 214:         inspect.iscoroutinefunction(event_callback)
+ 215:         or inspect.iscoroutinefunction(
+ 216:             getattr(event_callback, "__call__", None)
+ 217:         )
+ 218:     ):
+ 219:         raise TypeError("event_callback must be synchronous.")
+ 220: 
+ 221:     def dispatch(event):
+ 222:         for callback in (event_callback, audit_sink):
+ 223:             try:
+ 224:                 result = callback(event)
+ 225:                 if inspect.isawaitable(result):
+ 226:                     close = getattr(result, "close", None)
+ 227:                     if callable(close):
+ 228:                         close()
+ 229:             except Exception:
+ 230:                 continue
+ 231: 
+ 232:     return dispatch
+ 233: 
+ 234: 
+ 235: def build_model_tier_coordinator_from_env(
+ 236:     environ: Mapping[str, str] | None = None,
+ 237:     *,
+ 238:     event_callback=None,
+ 239: ) -> ModelTierCoordinator:
+ 240:     """Build the local-first coordinator using unified environment config.
+ 241: 
+ 242:     Missing cloud credentials mean that the optional cloud tier is absent.
+ 243:     Once credentials are supplied, malformed cloud configuration is surfaced
+ 244:     by the existing Provider Factory rather than silently ignored.
+ 245:     """
+ 246: 
+ 247:     environment = os.environ if environ is None else environ
+ 248:     config = load_model_runtime_config(environment)
+ 249: 
+ 250:     local_endpoint = None
+ 251:     if config.local_enabled:
+ 252:         local_provider = LlamaCppProvider(config.local_config)
+ 253:         local_endpoint = ModelTierEndpoint(
+ 254:             tier=ModelTier.LOCAL,
+ 255:             model_id=config.local_config.model_id,
+ 256:             provider="llama.cpp",
+ 257:             client=local_provider,
+ 258:         )
+ 259: 
+ 260:     cloud_endpoint = None
+ 261:     if config.cloud_enabled and _has_cloud_credentials(environment):
+ 262:         cloud_router = build_model_router_from_env(
+ 263:             environment,
+ 264:             request_timeout=config.cloud_request_timeout,
+ 265:         )
+ 266:         cloud_endpoint = ModelTierEndpoint(
+ 267:             tier=ModelTier.CLOUD,
+ 268:             model_id=cloud_router.model_id,
+ 269:             client=cloud_router,
+ 270:         )
+ 271: 
+ 272:     if (
+ 273:         config.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+ 274:         and cloud_endpoint is None
+ 275:     ):
+ 276:         raise ModelRuntimeConfigurationError(
+ 277:             "CLOUD_ONLY requires an enabled cloud tier with valid credentials."
+ 278:         )
+ 279: 
+ 280:     if (
+ 281:         config.usage_policy is ModelUsagePolicy.LOCAL_ONLY
+ 282:         and local_endpoint is None
+ 283:     ):
+ 284:         raise ModelRuntimeConfigurationError(
+ 285:             "LOCAL_ONLY requires RIGBY_LOCAL_ENABLED=true."
+ 286:         )
+ 287: 
+ 288:     if local_endpoint is None and cloud_endpoint is None:
+ 289:         raise ModelRuntimeConfigurationError(
+ 290:             "No model tier is enabled and configured."
+ 291:         )
+ 292: 
+ 293:     audit_sink = (
+ 294:         JsonlModelAuditSink(config.audit_path)
+ 295:         if config.audit_path is not None
+ 296:         else None
+ 297:     )
+ 298:     combined_callback = _combine_event_callbacks(
+ 299:         audit_sink,
+ 300:         event_callback,
+ 301:     )
+ 302: 
+ 303:     return ModelTierCoordinator(
+ 304:         local=local_endpoint,
+ 305:         cloud=cloud_endpoint,
+ 306:         event_callback=combined_callback,
+ 307:         usage_policy=config.usage_policy,
+ 308:     )
+
+========== TASK UNDERSTANDING CONSTRUCTOR ==========
+FILE: .\src\rigby2d_agent\task_understanding.py
+ 340:         allowed_operations=operations,
+ 341:         clarification_required=clarification_required,
+ 342:         clarification_questions=clarification_questions,
+ 343:     )
+ 344: 
+ 345: 
+ 346: class TaskUnderstanding:
+ 347:     """Use an LLM to interpret a request without executing any tools."""
+ 348: 
+ 349:     def __init__(
+ 350:         self,
+ 351:         llm_client: LLMClient,
+ 352:         *,
+ 353:         temperature: float = 0.1,
+ 354:         max_output_tokens: int = 1200,
+ 355:     ) -> None:
+ 356:         if not callable(getattr(llm_client, "complete", None)):
+ 357:             raise TypeError("llm_client must provide complete()")
+ 358: 
+ 359:         if (
+ 360:             isinstance(temperature, bool)
+ 361:             or not isinstance(temperature, (int, float))
+ 362:             or not math.isfinite(temperature)
+ 363:             or temperature < 0
+ 364:         ):
+ 365:             raise ValueError("temperature must be a finite non-negative number")
+ 366: 
+ 367:         if (
+ 368:             isinstance(max_output_tokens, bool)
+ 369:             or not isinstance(max_output_tokens, int)
+ 370:             or max_output_tokens <= 0
+ 371:         ):
+ 372:             raise ValueError("max_output_tokens must be a positive integer")
+ 373: 
+ 374:         self.llm_client = llm_client
+ 375:         self.temperature = float(temperature)
+ 376:         self.max_output_tokens = max_output_tokens
+ 377: 
+ 378:     async def understand(
+ 379:         self, task: str, *, escalation_session=None,
+ 380:         task_id: str | None = None,
+ 381:     ) -> TaskDefinition:
+ 382:         if not isinstance(task, str) or not task.strip():
+ 383:             raise ValueError("task must be a non-empty string")
+ 384: 
+ 385:         original_request = task.strip()
+ 386: 
+ 387:         request = LLMRequest(
+ 388:             messages=(
+ 389:                 LLMMessage(
+ 390:                     role="system",
+ 391:                     content=_SYSTEM_PROMPT,
+ 392:                 ),
+ 393:                 LLMMessage(
+ 394:                     role="user",
+ 395:                     content=original_request,
+ 396:                 ),
+ 397:             ),
+ 398:             temperature=self.temperature,
+ 399:             max_output_tokens=self.max_output_tokens,
+ 400:         )
+ 401: 
+ 402:         try:
+ 403:             response = await complete_with_model_escalation(
+ 404:                 self.llm_client, request,
+ 405:                 session=escalation_session,
+ 406:                 phase="task_understanding",
+ 407:                 task_id=task_id,
+ 408:             )
+ 409:         except Exception as exc:
+ 410:             raise TaskUnderstandingError(
+ 411:                 f"LLM task-understanding request failed: {exc}"
+ 412:             ) from exc
+ 413: 
+ 414:         if not isinstance(response, LLMResponse):
+ 415:             raise TaskUnderstandingError(
+ 416:                 "LLM client returned an invalid response type"
+ 417:             )
+ 418: 
+ 419:         message = response.message
+ 420: 
+ 421:         if message.role != "assistant":
+ 422:             raise TaskUnderstandingError(
+ 423:                 "LLM response must contain an assistant message"
+ 424:             )
+ 425: 
+ 426:         if message.tool_calls:
+ 427:             raise TaskUnderstandingError(
+ 428:                 "Task understanding must not invoke tools"
+ 429:             )
+ 430: 
+
+========== DYNAMIC PLANNER CONSTRUCTOR ==========
+FILE: .\src\rigby2d_agent\dynamic_planner.py
+ 410:     return ExecutionPlan(
+ 411:         schema_version=schema_version,
+ 412:         task_goal=task_goal,
+ 413:         rationale=rationale,
+ 414:         steps=frozen_steps,
+ 415:         replan_rationale=replan_rationale,
+ 416:         revision=revision,
+ 417:     )
+ 418: 
+ 419: 
+ 420: class DynamicPlanner:
+ 421:     """Generate and revise task plans through the shared LLMClient."""
+ 422: 
+ 423:     def __init__(
+ 424:         self,
+ 425:         llm_client: LLMClient,
+ 426:         *,
+ 427:         temperature: float = 0.1,
+ 428:         max_output_tokens: int = 2400,
+ 429:     ) -> None:
+ 430:         if not callable(getattr(llm_client, "complete", None)):
+ 431:             raise TypeError("llm_client must provide complete()")
+ 432: 
+ 433:         if (
+ 434:             isinstance(temperature, bool)
+ 435:             or not isinstance(temperature, (int, float))
+ 436:             or not math.isfinite(temperature)
+ 437:             or temperature < 0
+ 438:         ):
+ 439:             raise ValueError(
+ 440:                 "temperature must be a finite non-negative number"
+ 441:             )
+ 442: 
+ 443:         if (
+ 444:             isinstance(max_output_tokens, bool)
+ 445:             or not isinstance(max_output_tokens, int)
+ 446:             or max_output_tokens <= 0
+ 447:         ):
+ 448:             raise ValueError(
+ 449:                 "max_output_tokens must be a positive integer"
+ 450:             )
+ 451: 
+ 452:         self.llm_client = llm_client
+ 453:         self.temperature = float(temperature)
+ 454:         self.max_output_tokens = max_output_tokens
+ 455: 
+ 456:     @staticmethod
+ 457:     def _validate_task(task: TaskDefinition) -> None:
+ 458:         if not isinstance(task, TaskDefinition):
+ 459:             raise TypeError("task must be a TaskDefinition")
+ 460:         if task.clarification_required:
+ 461:             raise PlanningError(
+ 462:                 "Task clarification is required before planning"
+ 463:             )
+ 464: 
+ 465:     async def _request_plan(
+ 466:         self,
+ 467:         *,
+ 468:         user_content: str,
+ 469:         task: TaskDefinition,
+ 470:         revision: int,
+ 471:         is_replan: bool,
+ 472:         escalation_session=None,
+ 473:         task_id: str | None = None,
+ 474:     ) -> ExecutionPlan:
+ 475:         request = LLMRequest(
+
+========== TOOL RETRIEVER CONSTRUCTOR ==========
+FILE: .\src\rigby2d_agent\tool_retriever.py
+ 145:         "楠岃瘉": ["validate"],
+ 146:         "濮垮娍": ["pose"],
+ 147:         "琛ㄦ儏": ["expression"],
+ 148:     }
+ 149: 
+ 150:     STOPWORDS = {
+ 151:         "a", "an", "the", "and", "or", "to", "of", "for",
+ 152:         "with", "its", "their", "this", "that", "in", "on",
+ 153:         "create", "make", "build", "please", "using",
+ 154:         "涓?, "缁?, "鎶?, "骞?, "鍜?, "浠ュ強", "杩涜",
+ 155:         "鍒朵綔", "鍒涘缓", "瑙掕壊",
+ 156:     }
+ 157: 
+ 158:     def __init__(self, default_top_k=8, min_score=20):
+ 159:         if not isinstance(default_top_k, int) or isinstance(default_top_k, bool) or default_top_k < 1:
+ 160:             raise ValueError("default_top_k 蹇呴』鏄鏁存暟")
+ 161: 
+ 162:         if not isinstance(min_score, int) or isinstance(min_score, bool) or min_score < 0:
+ 163:             raise ValueError("min_score 蹇呴』鏄潪璐熸暣鏁?)
+ 164: 
+ 165:         self.default_top_k = default_top_k
+ 166:         self.min_score = min_score
+ 167: 
+ 168:     @staticmethod
+ 169:     def _tokens(text):
+ 170:         return re.findall(
+ 171:             r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+",
+ 172:             text.lower(),
+ 173:         )
+ 174: 
+ 175:     @staticmethod
+ 176:     def _keyword_matches(task, keyword):
+ 177:         task_lower = task.lower()
+ 178:         keyword_lower = keyword.lower()
+ 179: 
+ 180:         if re.search(r"[\u4e00-\u9fff]", keyword_lower):
+
+========== TASK VERIFIER CONSTRUCTOR ==========
+FILE: .\src\rigby2d_agent\task_verifier.py
+   1: """Read-only task acceptance verifier for Rigby2D projects."""
+   2: 
+   3: import json
+   4: from collections.abc import Mapping
+   5: from pathlib import Path
+   6: from typing import Any
+   7: 
+   8: from rigby2d_agent.mcp_runtime import MCPRuntime, WORKSPACE
+   9: from rigby2d_agent.tool_permissions import is_read_only_tool
+  10: 
+  11: 
+  12: class TaskVerifier:
+  13:     """Verify project results using explicitly read-only MCP tools."""
+  14: 
+  15:     BASE_TOOLS = ("inspect_project", "validate_project")
+  16: 
+  17:     RIG_TOOLS = ("describe_rig",)
+  18:     ANIMATION_TOOLS = ("describe_animation", "sample_pose")
+  19: 
+  20:     def __init__(self, mcp_runtime):
+  21:         if not callable(getattr(mcp_runtime, "list_tools", None)):
+  22:             raise TypeError("mcp_runtime must implement list_tools().")
+  23: 
+  24:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+  25:             raise TypeError("mcp_runtime must implement get_tool().")
+  26: 
+  27:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+  28:             raise TypeError("mcp_runtime must implement call_tool().")
+  29: 
+  30:         self.runtime = mcp_runtime
+  31: 
+  32:     @staticmethod
+  33:     def _resolve_path(project_path: str) -> Path:
+  34:         if not isinstance(project_path, str) or not project_path.strip():
+  35:             raise ValueError("project_path must be a non-empty string.")
+  36: 
+  37:         workspace = Path(WORKSPACE).resolve()
+  38:         path = Path(project_path)
+  39: 
+  40:         if not path.is_absolute():
+  41:             path = workspace / path
+  42: 
+  43:         resolved = path.resolve()
+  44: 
+  45:         try:
+
+========== CONFIG FILE INVENTORY ==========
+No config files found.
+
+========== ENVIRONMENT VARIABLE NAMES ==========
+
+========== INSPECTION COMPLETE ==========
