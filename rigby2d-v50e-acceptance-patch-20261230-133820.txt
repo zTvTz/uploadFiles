@@ -1,0 +1,18 @@
+RIGBY2D V5.0-E ACCEPTANCE CRITERIA PATCH
+Project: D:\AIProjects\Rigby2D-Agent
+Backup: D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-133820
+BASELINE src/rigby2d_agent/task_verifier.py: 0040ef01d957fded2e284a24206e791042c9af489447f8e39a632bc1a28656a8
+BASELINE src/rigby2d_agent/execution_controller.py: 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+BASELINE tests/test_task_verifier.py: a318533054ba789febf66f2439ff702e7ef27329d5b2aa0eee673abe9263dfa4
+BASELINE tests/test_execution_controller.py: 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+
+ERROR:
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v50e-acceptance-patch-20261230-133820.py", line 175, in <module>
+    text = replace_once(text, old, new, "TaskVerifier final status gate")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v50e-acceptance-patch-20261230-133820.py", line 46, in replace_once
+    raise RuntimeError(
+RuntimeError: TaskVerifier final status gate: expected exactly one match, found 0
+
+RESULT: FAILED
