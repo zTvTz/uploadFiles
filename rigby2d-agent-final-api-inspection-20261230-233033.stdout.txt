@@ -1,0 +1,952 @@
+========== TASK DEFINITION SEARCH ==========
+FILE: task_understanding.py
+CLASS:
+class TaskDefinition:
+    """Immutable, validated interpretation of a user's task.
+
+    allowed_operations records requested operation categories only.
+    It does not grant permission to execute those operations.
+    """
+
+    schema_version: str
+    original_request: str
+    goal: str
+    scope: tuple[str, ...]
+    constraints: tuple[str, ...]
+    expected_artifacts: tuple[str, ...]
+    acceptance_criteria: tuple[str, ...]
+    risk_level: str
+    allowed_operations: tuple[str, ...]
+    clarification_required: bool
+    clarification_questions: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable representation."""
+        return {
+            "schema_version": self.schema_version,
+            "original_request": self.original_request,
+            "goal": self.goal,
+            "scope": list(self.scope),
+            "constraints": list(self.constraints),
+            "expected_artifacts": list(self.expected_artifacts),
+            "acceptance_criteria": list(self.acceptance_criteria),
+            "risk_level": self.risk_level,
+            "allowed_operations": list(self.allowed_operations),
+            "clarification_required": self.clarification_required,
+            "clarification_questions": list(self.clarification_questions),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "TaskDefinition":
+        """Strictly reconstruct a previously validated task definition."""
+        if not isinstance(value, dict):
+            raise TaskUnderstandingError(
+                "Task definition must be a JSON object."
+            )
+
+        expected = set(_REQUIRED_FIELDS) | {"original_request"}
+        actual = set(value)
+        if actual != expected:
+            raise TaskUnderstandingError(
+                "Task definition fields mismatch; "
+                f"missing={sorted(expected - actual)}, "
+                f"unknown={sorted(actual - expected)}"
+            )
+
+        original_request = _require_string(
+            value["original_request"], "original_request"
+        )
+        payload = {
+            key: item
+            for key, item in value.items()
+            if key != "original_request"
+        }
+        return _build_task_definition(payload, original_request)
+
+========== EXECUTION CONTROLLER IMPORTS ==========
+
+"""Bounded, in-memory orchestration for Rigby2D agent execution."""
+
+from __future__ import annotations
+import asyncio
+
+import json
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping
+
+from .task_understanding import TaskDefinition
+from .dynamic_planner import ExecutionPlan
+from .tool_execution_loop import ToolExecutionLoop
+from .task_state import TaskStateStore
+import threading
+
+
+
+
+_RESUME_LOCKS_GUARD = threading.Lock()
+_RESUME_LOCKS = {}
+
+def _resume_lock_for(task_state_store, task_id):
+    path_getter = getattr(task_state_store, "_path", None)
+    if callable(path_getter):
+        task_path = path_getter(task_id)
+        resolver = getattr(task_path, "resolve", None)
+        key = str(resolver() if callable(resolver) else task_path)
+    else:
+        key = f"{id(task_state_store)}:{task_id}"
+    with _RESUME_LOCKS_GUARD:
+        lock = _RESUME_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _RESUME_LOCKS[key] = lock
+        return lock
+
+class ExecutionControllerError(RuntimeError):
+    """Raised for invalid controller configuration or input."""
+
+
+class NoToolsRetrievedError(ExecutionControllerError):
+    """Raised when retrieval produces no executable tools."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionReport:
+    status: str
+    execution_status: str
+    task_definition: Mapping[str, Any] | None
+    plan: Mapping[str, Any] | None
+    steps: tuple[Mapping[str, Any], ...]
+    verification: Mapping[str, Any] | None
+    replans: int
+    tool_calls: int
+    errors: tuple[str, ...]
+    warnings: tuple[str, ...]
+    clarification_questions: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "execution_status": self.execution_status,
+            "task_definition": (
+                dict(self.task_definition)
+                if self.task_definition is not None else None
+            ),
+            "plan": dict(self.plan) if self.plan is not None else None,
+            "steps": [dict(item) for item in self.steps],
+            "verification": (
+                dict(self.verification)
+                if self.verification is not None else None
+            ),
+            "replans": self.replans,
+            "tool_calls": self.tool_calls,
+            "errors": list(self.errors),
+            "warnings": list(self.warnings),
+            "clarification_questions": list(self.clarification_questions),
+        }
+
+
+class ExecutionController:
+    """Coordinates task understanding, planning and guarded tool execution.
+
+    The controller does not own the MCP connection and does not persist state.
+    Actual tool permissions remain enforced by ToolExecutionLoop.
+    """
+
+    def __init__(
+        self,
+        llm_client: Any,
+        mcp_runtime: Any,
+        tool_retriever: Any,
+        task_understanding: Any,
+        dynamic_planner: Any,
+        task_verifier: Any = None,
+        *,
+        max_steps: int = 32,
+        max_replans: int = 2,
+        top_k: int = 8,
+        max_rounds_per_step: int = 6,
+        max_tool_calls_per_step: int = 12,
+        allow_project_edits: bool = False,
+        allow_destructive_actions: bool = False,
+        temperature: float | None = 0.1,
+        max_output_tokens: int | None = 1800,
+        execution_loop_factory: Callable[..., Any] | None = None,
+        task_state_store: TaskStateStore | None = None,
+        handoff_store: Any = None,
+    ):
+        if not callable(getattr(llm_client, "complete", None)):
+            raise ExecutionControllerError("llm_client.complete is required.")
+        if not callable(getattr(mcp_runtime, "list_tools", None)):
+            raise ExecutionControllerError("mcp_runtime.list_tools is required.")
+        if not callable(getattr(mcp_runtime, "get_tool", None)):
+            raise ExecutionControllerError("mcp_runtime.get_tool is required.")
+        if not callable(getattr(mcp_runtime, "call_tool", None)):
+            raise ExecutionControllerError("mcp_runtime.call_tool is required.")
+        if not callable(getattr(tool_retriever, "retrieve", None)):
+            raise ExecutionControllerError("tool_retriever.retrieve is required.")
+        if not callable(getattr(dynamic_planner, "plan", None)):
+            raise ExecutionControllerError("dynamic_planner.plan is required.")
+        if not callable(getattr(dynamic_planner, "replan", None)):
+            raise ExecutionControllerError("dynamic_planner.replan is required.")
+        if task_understanding is not None and not callable(
+            getattr(task_understanding, "understand", None)
+        ):
+            raise ExecutionControllerError(
+                "task_understanding.understand is required."
+            )
+        for name, value in (
+            ("max_steps", max_steps),
+            ("max_replans", max_replans),
+            ("top_k", top_k),
+            ("max_rounds_per_step", max_rounds_per_step),
+            ("max_tool_calls_per_step", max_tool_calls_per_step),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ExecutionControllerError(f"{name} must be a positive integer.")
+        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+            raise ExecutionControllerError("max_replans must be an integer.")
+        if max_replans < 0:
+            raise ExecutionControllerError("max_replans cannot be negative.")
+        if not isinstance(allow_project_edits, bool):
+            raise ExecutionControllerError("allow_project_edits must be bool.")
+        if not isinstance(allow_destructive_actions, bool):
+            raise ExecutionControllerError("allow_destructive_actions must be bool.")
+
+        self.llm_client = llm_client
+        self.mcp_runtime = mcp_runtime
+        self.tool_retriever = tool_retriever
+        self.task_understanding = task_understanding
+        self.dynamic_planner = dynamic_planner
+        self.task_verifier = task_verifier
+        self.max_steps = max_steps
+        self.max_replans = max_replans
+        self.top_k = top_k
+        self.max_rounds_per_step = max_rounds_per_step
+        self.max_tool_calls_per_step = max_tool_calls_per_step
+        self.allow_project_edits = allow_project_edits
+        self.allow_destructive_actions = allow_destructive_actions
+        self.temperature = temperature
+        self.max_output_tokens = max_output_tokens
+        self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+
+        if task_state_store is not None:
+            for method_name in (
+                "create",
+                "load",
+                "transition_task",
+                "transition_step",
+                "record_step_progress",
+                "apply_replan",
+            ):
+                if not callable(getattr(task_state_store, method_name, None)):
+                    raise ExecutionControllerError(
+                        f"task_state_store.{method_name} is required."
+                    )
+
+        self.task_state_store = task_state_store
+        if handoff_store is not None:
+            if task_state_store is None:
+                raise ExecutionControllerError(
+                    "handoff_store requires task_state_store."
+                )
+            if not callable(getattr(handoff_store, 'create', None)):
+                raise ExecutionControllerError(
+                    'handoff_store.create is required.'
+                )
+            for method_name in (
+                "load_if_exists",
+                "claim",
+                "reclaim_expired",
+            ):
+                if not callable(getattr(handoff_store, method_name, None)):
+                    raise ExecutionControllerError(
+                        f"handoff_store.{method_name} is required."
+                    )
+        self.handoff_store = handoff_store
+
+    @staticmethod
+    def _task_dict(task: TaskDefinition) -> dict[str, Any]:
+        value = task.to_dict()
+        # Ensure the task definition can safely be included in prompts/state.
+        json.dumps(value, ensure_ascii=False, allow_nan=False)
+        return value
+
+    @staticmethod
+    def _plan_dict(plan: ExecutionPlan) -> dict[str, Any]:
+        value = plan.to_dict()
+        json.dumps(value, ensure_ascii=False, allow_nan=False)
+        return value
+
+    @staticmethod
+    def _step_signature(step: Any) -> tuple[str, str]:
+        return (step.step_id, step.objective)
+
+    @staticmethod
+    def _preserves_completed(old_plan, new_plan, completed_ids):
+        old_steps = {step.step_id: step for step in old_plan.steps}
+        new_steps = {step.step_id: step for step in new_plan.steps}
+        for step_id in completed_ids:
+            if step_id not in old_steps or step_id not in new_steps:
+                return False
+            if old_steps[step_id].to_dict() != new_steps[step_id].to_dict():
+                return False
+        return True
+
+    def _retrieval_query(self, task, step) -> str:
+        # A descriptive query helps the current keyword/profile retriever.
+        return "\n".join((
+            f"Task goal: {task.goal}",
+            f"Step objective: {step.objective}",
+            "Expected outputs: " + "; ".join(step.expected_outputs),
+            "Verification criteria: " + "; ".join(step.verification_criteria),
+        ))
+
+    def _create_escalation_session(self):
+        factory = getattr(self.llm_client, "create_escalation_session", None)
+        if not callable(factory):
+            return None
+        return factory()
+
+    def _make_loop(
+        self,
+        retrieval,
+        event_callback=None,
+        *,
+        escalation_session=None,
+        task_id=None,
+        escalation_before_accept=None,
+    ):
+        options = {
+            "llm_client": self.llm_client,
+            "mcp_runtime": self.mcp_runtime,
+            "retrieval": retrieval,
+            "max_rounds": self.max_rounds_per_step,
+            "max_tool_calls": self.max_tool_calls_per_
+
+========== MCP RUNTIME PUBLIC METHODS ==========
+call_tool (self, name, arguments=None, *, expected_schema=None)
+close (self)
+connect (self)
+get_tool (self, name)
+list_tools (self)
+refresh_tools (self)
+
+========== LOCAL MODEL CLIENT FACTORIES ==========
+llama_cpp_provider.py LlamaCppProvider
+class LlamaCppProvider:
+    """LLMClient implementation backed by llama-server."""
+
+    def __init__(self, config: LocalModelConfig | None = None):
+        self._config = config or LocalModelConfig()
+
+        if not isinstance(self._config, LocalModelConfig):
+            raise TypeError("config must be a LocalModelConfig.")
+
+        self._client = OpenAICompatibleClient(
+            provider="llama.cpp",
+            api_model_id=self._config.model_id,
+            canonical_model_id=self._config.model_id,
+            api_key=self._config.api_key,
+            base_url=self._config.base_url,
+            timeout=self._config.timeout,
+        )
+
+    @property
+    def config(self) -> LocalModelConfig:
+        return self._config
+
+    @staticmethod
+    def _decode_json(raw: bytes, endpoint: str) -> dict[str, Any]:
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"llama-server returned invalid JSON from {endpoint}."
+            ) from exc
+
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"llama-server response from {endpoint} must be an object."
+            )
+
+        return data
+
+    def _server_root(self) -> str:
+        parsed = urlsplit(self._config.base_url)
+        path = parsed.path.rstrip("/")
+
+        if path.endswith("/v1"):
+            path = path[:-3]
+
+        return urlunsplit(
+            (parsed.scheme, parsed.netloc, path, "", "")
+        ).rstrip("/")
+
+    def _get_sync(self, url: str) -> dict[str, Any]:
+        headers = {"Accept": "application/json"}
+
+        if self._config.api_key is not None:
+            headers["Authorization"] = (
+                f"Bearer {self._config.api_key}"
+            )
+
+        request = urllib.request.Request(
+            url=url,
+            headers=headers,
+            method="GET",
+        )
+
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=self._config.timeout,
+            ) as response:
+                raw = response.read()
+
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                detail = str(exc)
+
+            raise RuntimeError(
+                f"llama-server HTTP {exc.code}: {detail[:1000]}"
+            ) from exc
+
+        except urllib.error.URLError as exc:
+            re
+llm_client.py LLMClient
+class LLMClient(Protocol):
+    """Async interface implemented by model-provider clients."""
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        """Generate one response for the supplied conversation."""
+        ...
+local_model_provider.py LocalModelProvider
+class LocalModelProvider(LLMClient, Protocol):
+    """Extended LLM client contract for a local inference server."""
+
+    @property
+    def config(self) -> LocalModelConfig:
+        """Return the provider configuration."""
+        ...
+
+    async def health_check(self) -> bool:
+        """Return whether the local inference server is reachable."""
+        ...
+
+    async def model_info(self) -> Mapping[str, object]:
+        """Return model/server information when supported."""
+        ...
+mcp_runtime.py MCPRuntimeError
+class MCPRuntimeError(Exception):
+    pass
+mcp_runtime.py MCPRuntime
+class MCPRuntime:
+
+    def __init__(self):
+        self.session = None
+        self.tools = {}
+        self._stack = None
+        self._tools_lock = asyncio.Lock()
+
+    async def connect(self):
+        if self.session is not None:
+            return self
+
+        node = shutil.which("node")
+
+        if not node:
+            raise MCPRuntimeError("找不到 Node.js，请检查 PATH")
+
+        if not MCP_SERVER.is_file():
+            raise FileNotFoundError(
+                f"MCP Server 不存在：{MCP_SERVER}"
+            )
+
+        if not WORKSPACE.is_dir():
+            raise FileNotFoundError(
+                f"工作区不存在：{WORKSPACE}"
+            )
+
+        params = StdioServerParameters(
+            command=node,
+            args=[
+                str(MCP_SERVER),
+                "--root",
+                str(WORKSPACE),
+            ],
+        )
+
+        self._stack = AsyncExitStack()
+
+        try:
+            read, write = await self._stack.enter_async_context(
+                stdio_client(params)
+            )
+
+            self.session = await self._stack.enter_async_context(
+                ClientSession(read, write)
+            )
+
+            init = await self.session.initialize()
+
+            print(
+                f"[MCP] 协议初始化成功：{init.protocol_version}"
+            )
+
+            await self.refresh_tools()
+
+            return self
+
+        except Exception:
+            await self.close()
+            raise
+
+    async def close(self):
+        async with self._tools_lock:
+            if self._stack is not None:
+                await self._stack.aclose()
+
+            self._stack = None
+            self.session = None
+            self.tools.clear()
+
+    async def __aenter__(self):
+        return await self.connect()
+
+    async def __aexit__(self, exc_type, exc_value, tb):
+        await self.close()
+
+    @staticmethod
+    def _to_dict(value):
+        if hasattr(value, "model_dump"):
+            return value.model_dump(
+                by_alias=True,
+                exclude_none=True,
+            )
+
+        if isinstance(value, dict):
+            return value
+
+        return {"value": str(value)}
+
+    async def refresh_tools(self):
+        if self.session is None:
+            raise MCPRuntimeError("MCP 尚未连接")
+
+        async with self._tools_lock:
+            candidate = {}
+
+            try:
+                response = await self.session.list_tools()
+                discovered = response.tools
+                for tool in discovered:
+                    data = copy.deepcopy(self._t
+model_router.py ModelProviderError
+class ModelProviderError(RuntimeError):
+    """Normalized provider error used by provider adapters."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+        model_id: str,
+        status_code: int | None = None,
+        retryable: bool | None = None,
+    ):
+        if not isinstance(provider, str) or not provider.strip():
+            raise ValueError("provider must be a non-empty string.")
+
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ValueError("model_id must be a non-empty string.")
+
+        if status_code is not None:
+            if (
+                not isinstance(status_code, int)
+                or isinstance(status_code, bool)
+                or not 100 <= status_code <= 599
+            ):
+                raise ValueError("status_code must be an HTTP status code.")
+
+        if retryable is not None and not isinstance(retryable, bool):
+            raise TypeError("retryable must be bool or None.")
+
+        super().__init__(message)
+
+        self.provider = provider.strip()
+        self.model_id = model_id.strip()
+        self.status_code = status_code
+
+        if retryable is None:
+            self.retryable = (
+                status_code in {408, 425, 429}
+                or (
+                    status_code is not None
+                    and 500 <= status_code <= 599
+                )
+            )
+        else:
+            self.retryable = retryable
+model_runtime_config.py ModelRuntimeConfigurationError
+class ModelRuntimeConfigurationError(ValueError):
+    """Raised when unified runtime configuration is invalid."""
+model_runtime_config.py ModelRuntimeConfig
+class ModelRuntimeConfig:
+    """Validated configuration for local and cloud model tiers.
+
+    The nested LocalModelConfig may contain an API key. The representation
+    intentionally excludes it.
+    """
+
+    local_config: LocalModelConfig = field(default_factory=LocalModelConfig)
+    local_enabled: bool = True
+    cloud_enabled: bool = True
+    cloud_request_timeout: float = 120.0
+    usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO
+    audit_path: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.local_config, LocalModelConfig):
+            raise TypeError("local_config must be a LocalModelConfig.")
+
+        if not isinstance(self.local_enabled, bool):
+            raise TypeError("local_enabled must be bool.")
+
+        if not isinstance(self.cloud_enabled, bool):
+            raise TypeError("cloud_enabled must be bool.")
+
+        timeout = self.cloud_request_timeout
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+            raise TypeError("cloud_request_timeout must be a number.")
+
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(
+                "cloud_request_timeout must be a finite positive number."
+            )
+
+        object.__setattr__(self, "cloud_request_timeout", float(timeout))
+
+        if not isinstance(self.usage_policy, ModelUsagePolicy):
+            raise TypeError("usage_policy must be a ModelUsagePolicy.")
+
+        if self.audit_path is not None:
+            if not isinstance(self.audit_path, str):
+                raise TypeError("audit_path must be a string or None.")
+            normalized_path = self.audit_path.strip()
+            if not normalized_path:
+                raise ValueError("audit_path must not be empty.")
+            object.__setattr__(self, "audit_path", normalized_path)
+
+    def __repr__(self) -> str:
+        return (
+            "ModelRuntimeConfig("
+            f"local_enabled={self.local_enabled!r}, "
+            f"cloud_enabled={self.cloud_enabled!r}, "
+            f"cloud_request_timeout={self.cloud_request_timeout!r}, "
+            f"usage_policy={self.usage_policy!r}, "
+            f"audit_path={self.audit_path!r}, "
+            "local_config=<redacted>)"
+        )
+model_runtime_config.py load_model_runtime_config
+def load_model_runtime_config(
+    environ: Mapping[str, str] | None = None,
+) -> ModelRuntimeConfig:
+    """Load and validate unified configuration from environment variables."""
+
+    environment = os.environ if environ is None else environ
+
+    local_base_url = environment.get(
+        "RIGBY_LOCAL_BASE_URL",
+        "http://127.0.0.1:8080/v1",
+    )
+    local_model_id = environment.get(
+        "RIGBY_LOCAL_MODEL_ID",
+        "local-model",
+    )
+    local_timeout = _parse_timeout(
+        environment.get("RIGBY_LOCAL_TIMEOUT", "120"),
+        "RIGBY_LOCAL_TIMEOUT",
+    )
+    local_api_key = environment.get("RIGBY_LOCAL_API_KEY") or None
+
+    try:
+        local_config = LocalModelConfig(
+            base_url=local_base_url,
+            model_id=local_model_id,
+            timeout=local_timeout,
+            api_key=local_api_key,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ModelRuntimeConfigurationError(
+            f"Invalid local model configuration: {exc}"
+        ) from exc
+
+    local_enabled = _parse_bool(
+        environment.get("RIGBY_LOCAL_ENABLED", "true"),
+        "RIGBY_LOCAL_ENABLED",
+    )
+    cloud_enabled = _parse_bool(
+        environment.get("RIGBY_CLOUD_ENABLED", "true"),
+        "RIGBY_CLOUD_ENABLED",
+    )
+    cloud_timeout = _parse_timeout(
+        environment.get("RIGBY_CLOUD_REQUEST_TIMEOUT", "120"),
+        "RIGBY_CLOUD_REQUEST_TIMEOUT",
+    )
+
+    policy_value = environment.get(
+        "RIGBY_MODEL_USAGE_POLICY",
+        ModelUsagePolicy.AUTO.value,
+    ).strip().lower()
+
+    try:
+        policy = ModelUsagePolicy(policy_value)
+    except ValueError as exc:
+        allowed = ", ".join(item.value for item in ModelUsagePolicy)
+        raise ModelRuntimeConfigurationError(
+            f"RIGBY_MODEL_USAGE_POLICY must be one of: {allowed}."
+        ) from exc
+
+    audit_path = environment.get("RIGBY_MODEL_AUDIT_PATH")
+    if audit_path is not None:
+        if not isinstance(audit_path, str) or not audit_path.strip():
+            raise ModelRuntimeConfigurationError(
+                "RIGBY_MODEL_AUDIT_PATH must be a non-empty path."
+            )
+        audit_path = audit_path.strip()
+
+    return ModelRuntimeConfig(
+        local_config=local_config,
+        local_enabled=local_enabled,
+        cloud_enabled=cloud_enabled,
+        cloud_request_timeout=cloud_timeout,
+        usage_policy=policy,
+        audit_path=audit_path,
+    )
+model_runtime_config.py build_model_tier_coordinator_from_env
+def build_model_tier_coordinator_from_env(
+    environ: Mapping[str, str] | None = None,
+    *,
+    event_callback=None,
+) -> ModelTierCoordinator:
+    """Build the local-first coordinator using unified environment config.
+
+    Missing cloud credentials mean that the optional cloud tier is absent.
+    Once credentials are supplied, malformed cloud configuration is surfaced
+    by the existing Provider Factory rather than silently ignored.
+    """
+
+    environment = os.environ if environ is None else environ
+    config = load_model_runtime_config(environment)
+
+    local_endpoint = None
+    if config.local_enabled:
+        local_provider = LlamaCppProvider(config.local_config)
+        local_endpoint = ModelTierEndpoint(
+            tier=ModelTier.LOCAL,
+            model_id=config.local_config.model_id,
+            provider="llama.cpp",
+            client=local_provider,
+        )
+
+    cloud_endpoint = None
+    if config.cloud_enabled and _has_cloud_credentials(environment):
+        cloud_router = build_model_router_from_env(
+            environment,
+            request_timeout=config.cloud_request_timeout,
+        )
+        cloud_endpoint = ModelTierEndpoint(
+            tier=ModelTier.CLOUD,
+            model_id=cloud_router.model_id,
+            client=cloud_router,
+        )
+
+    if (
+        config.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+        and cloud_endpoint is None
+    ):
+        raise ModelRuntimeConfigurationError(
+            "CLOUD_ONLY requires an enabled cloud tier with valid credentials."
+        )
+
+    if (
+        config.usage_policy is ModelUsagePolicy.LOCAL_ONLY
+        and local_endpoint is None
+    ):
+        raise ModelRuntimeConfigurationError(
+            "LOCAL_ONLY requires RIGBY_LOCAL_ENABLED=true."
+        )
+
+    if local_endpoint is None and cloud_endpoint is None:
+        raise ModelRuntimeConfigurationError(
+            "No model tier is enabled and configured."
+        )
+
+    audit_sink = (
+        JsonlModelAuditSink(config.audit_path)
+        if config.audit_path is not None
+        else None
+    )
+    combined_callback = _combine_event_callbacks(
+        audit_sink,
+        event_callback,
+    )
+    dialogue_log_path = environment.get('RIGBY_DIALOGUE_LOG_PATH')
+    if dialogue_log_path is not None:
+        if not isinstance(dialogue_log_path, str) or not dialogue_log_path.strip():
+            raise ModelRuntimeConfigurationError(
+                'RIGBY_DIALOGUE_LOG_PATH must be a non-empty path.'
+            )
+     
+model_tier_coordinator.py ModelTierCoordinator
+class ModelTierCoordinator:
+    """Local-first LLM client with controlled cloud fallback.
+
+    Same-model endpoint retries belong to ModelRouter.
+    Cross-model tier fallback belongs to this coordinator.
+
+    Runtime usage policy supports LOCAL_ONLY, CLOUD_ONLY, and AUTO.
+    Each request snapshots its policy before making a model call.
+    """
+
+    def __init__(
+        self,
+        local: ModelTierEndpoint | None = None,
+        cloud: ModelTierEndpoint | None = None,
+        *,
+        event_callback: EventCallback | None = None,
+        usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO,
+        dialogue_observer=None,
+    ):
+        if local is not None:
+            if not isinstance(local, ModelTierEndpoint):
+                raise TypeError("local must be a ModelTierEndpoint or None.")
+            if local.tier is not ModelTier.LOCAL:
+                raise ValueError("local endpoint must have tier LOCAL.")
+
+        if cloud is not None:
+            if not isinstance(cloud, ModelTierEndpoint):
+                raise TypeError("cloud must be a ModelTierEndpoint or None.")
+            if cloud.tier is not ModelTier.CLOUD:
+                raise ValueError("cloud endpoint must have tier CLOUD.")
+
+        if event_callback is not None and not callable(event_callback):
+            raise TypeError("event_callback must be callable or None.")
+
+        if event_callback is not None and (
+            inspect.iscoroutinefunction(event_callback)
+            or inspect.iscoroutinefunction(
+                getattr(event_callback, "__call__", None)
+            )
+        ):
+            raise TypeError("event_callback must be synchronous.")
+
+        if not isinstance(usage_policy, ModelUsagePolicy):
+            raise TypeError("usage_policy must be a ModelUsagePolicy."
+            )
+
+        self._local = local
+        self._cloud = cloud
+        self._event_callback = event_callback
+        if dialogue_observer is not None and not callable(
+            getattr(dialogue_observer, 'record_model_request', None)
+        ):
+            raise TypeError('dialogue_observer must provide record_model_request().')
+        self._dialogue_observer = dialogue_observer
+        self._policy_lock = threading.Lock()
+        self._usage_policy = usage_policy
+
+    @property
+    def local_endpoint(self) -> ModelTierEndpoint | None:
+        return self._local
+
+    @property
+    def cloud_endpoint(self) -> ModelTierEndpoint | None:
+        return self._cloud
+
+    def create_escalation_
+openai_compatible.py OpenAICompatibleClient
+class OpenAICompatibleClient:
+    """Adapter for OpenAI-compatible chat completion APIs."""
+
+    def __init__(
+        self,
+        *,
+        provider: str,
+        api_model_id: str,
+        canonical_model_id: str,
+        api_key: str | None,
+        base_url: str,
+        timeout: float = 120.0,
+    ):
+        values = {
+            "provider": provider,
+            "api_model_id": api_model_id,
+            "canonical_model_id": canonical_model_id,
+            "base_url": base_url,
+        }
+
+        for name, value in values.items():
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string.")
+
+        if api_key is not None:
+            if not isinstance(api_key, str) or not api_key.strip():
+                raise ValueError(
+                    "api_key must be None or a non-empty string."
+                )
+
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+            raise TypeError("timeout must be a number.")
+
+        if timeout <= 0:
+            raise ValueError("timeout must be positive.")
+
+        self.provider = provider.strip()
+        self.api_model_id = api_model_id.strip()
+        self.canonical_model_id = canonical_model_id.strip()
+        self.api_key = api_key.strip() if api_key is not None else None
+        self.base_url = base_url.rstrip("/")
+        self.timeout = float(timeout)
+
+    @staticmethod
+    def _serialize_message(message: LLMMessage) -> dict[str, Any]:
+        result = {"role": message.role}
+
+        if message.content is not None:
+            result["content"] = message.content
+
+        if message.name is not None:
+            result["name"] = message.name
+
+        if message.tool_call_id is not None:
+            result["tool_call_id"] = message.tool_call_id
+
+        if message.tool_calls:
+            result["tool_calls"] = [
+                {
+                    "id": item.id,
+                    "type": "function",
+                    "function": {
+                        "name": item.name,
+                        "arguments": json.dumps(
+                            dict(item.arguments),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                            allow_nan=False,
+                        ),
+                    },
+                }
+                for item in message.tool_calls
+            ]
+
+        return result
+
+    @staticmethod
+    def _serialize
+provider_factory.py ProviderConfigurationError
+class ProviderConfigurationError(ValueError):
+    """Raised when provider configuration is incomplete or invalid."""
