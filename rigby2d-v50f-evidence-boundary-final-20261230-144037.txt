@@ -1,0 +1,75 @@
+V5.0-F evidence boundary patch
+src/rigby2d_agent/task_verifier.py baseline SHA256: d0d4a37ab2ceefc692825aef03250e2636e410162fd7bed11919c79029d807d1
+src/rigby2d_agent/execution_controller.py baseline SHA256: 796843256343834dc6875fa613f7dae86c54f5bdee1b185a19d89e549de8edc5
+tests/test_task_verifier.py baseline SHA256: dc9b8837cf08d9a62ce7aca0437a599561b29caa8d9dafbf192b6d16d84ca095
+tests/test_execution_controller.py baseline SHA256: 4c844278117b8bf57e2f8c297c5218193118c17b4cc2fb7a3af79589788c8449
+
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-144038
+WROTE: src/rigby2d_agent/task_verifier.py
+POST SHA256: ba4ffea90069e14baa651cbfcc2db4dc05f0e75b699b9388daa8b99d8a9601a8
+WROTE: src/rigby2d_agent/execution_controller.py
+POST SHA256: 1ba01acc0943b8146e542009a0291574c5a7bbe0ea90f081a3895a10887c3948
+WROTE: tests/test_task_verifier.py
+POST SHA256: a823c0d6ceceaf46c3397300d29d6bf23a128757531dde27dc385df98ea4669b
+WROTE: tests/test_execution_controller.py
+POST SHA256: 4bbec0d565b834a3c6f6afa6f8b8b2b2c38ae9f1de12c64806c2204abac37631
+
+===== Targeted tests =====
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest tests/test_task_verifier.py tests/test_execution_controller.py -q
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+............s................................                            [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:294: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-161\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-161\\test_resolve_path_rejects_syml0\\outside-link'
+44 passed, 1 skipped in 10.25s
+
+EXIT CODE: 0
+
+===== Full test suite =====
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 13%]
+.................................................................. [ 26%]
+........................................................................ [ 40%]
+........................................................................ [ 54%]
+........................................................................ [ 68%]
+........................................................................ [ 82%]
+.....................s.................................................. [ 96%]
+...................                                                      [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:294: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-162\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-162\\test_resolve_path_rejects_syml0\\outside-link'
+516 passed, 1 skipped, 6 subtests passed in 17.27s
+
+EXIT CODE: 0
+
+===== Git diff check =====
+COMMAND: git diff --check
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_local_tool_calling_integration.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+EXIT CODE: 0
+
+POST-PATCH HASHES
+src/rigby2d_agent/task_verifier.py ba4ffea90069e14baa651cbfcc2db4dc05f0e75b699b9388daa8b99d8a9601a8
+src/rigby2d_agent/execution_controller.py 1ba01acc0943b8146e542009a0291574c5a7bbe0ea90f081a3895a10887c3948
+tests/test_task_verifier.py a823c0d6ceceaf46c3397300d29d6bf23a128757531dde27dc385df98ea4669b
+tests/test_execution_controller.py 4bbec0d565b834a3c6f6afa6f8b8b2b2c38ae9f1de12c64806c2204abac37631
+
+RESULT: SUCCESS
+All four files patched; all quality gates passed.
+No MCP Server or original Rigby2D files accessed.
