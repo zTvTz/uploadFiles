@@ -1,0 +1,906 @@
+﻿PROJECT=D:\AIProjects\Rigby2D-Agent
+
+========== src\rigby2d_agent\openai_compatible.py ==========
+SHA256=46AF68B780635AE60A488C1053197DD699DF2C0594D0F6DFA80C436547DBF5B1
+
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:63:    @staticmethod
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:64:    def _serialize_message(message: LLMMessage) -> dict[str, Any]:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:65:        result = {"role": message.role}
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:66:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:67:        if message.content is not None:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:68:            result["content"] = message.content
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:69:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:70:        if message.name is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:71:            result["name"] = message.name
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:72:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:73:        if message.tool_call_id is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:74:            result["tool_call_id"] = message.tool_call_id
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:75:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:76:        if message.tool_calls:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:77:            result["tool_calls"] = [
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:78:                {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:79:                    "id": item.id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:80:                    "type": "function",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:81:                    "function": {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:82:                        "name": item.name,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:83:                        "arguments": json.dumps(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:84:                            dict(item.arguments),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:85:                            ensure_ascii=False,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:87:                            allow_nan=False,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:88:                        ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:89:                    },
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:90:                }
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:91:                for item in message.tool_calls
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:92:            ]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:93:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:94:        return result
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:95:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:96:    @staticmethod
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:97:    def _serialize_tool(tool) -> dict[str, Any]:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:98:        return {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:99:            "type": "function",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:124:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:125:        if request.max_output_tokens is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:126:            payload["max_tokens"] = request.max_output_tokens
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:127:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:128:        if request.response_format is not None:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:129:            payload["response_format"] = dict(request.response_format)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:130:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:131:        return payload
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:132:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:133:    def _provider_error(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:134:        self,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:135:        message: str,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:136:        status_code: int,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:137:    ) -> ModelProviderError:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:238:            raise ValueError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:239:                "Only text or null assistant content is supported."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:240:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:241:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:242:        raw_calls = raw_message.get("tool_calls", [])
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:243:        if raw_calls is None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:244:            raw_calls = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:245:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:246:        if not isinstance(raw_calls, list):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:247:            raise ValueError("tool_calls must be a list.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:248:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:249:        tool_calls = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:250:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:251:        for raw_call in raw_calls:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:252:            if not isinstance(raw_call, Mapping):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:253:                raise ValueError("Tool call must be an object.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:254:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:255:            function = raw_call.get("function")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:256:            if not isinstance(function, Mapping):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:257:                raise ValueError("Tool call function must be an object.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:278:                raise ValueError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:279:                    f"Arguments for tool {name!r} must be a JSON object."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:280:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:281:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:282:            tool_calls.append(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:283:                ToolCall(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:284:                    id=call_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:285:                    name=name,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:286:                    arguments=dict(arguments),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:287:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:288:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:289:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:290:        message = LLMMessage(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:291:            role="assistant",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:292:            content=content,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:293:            tool_calls=tuple(tool_calls),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:294:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:295:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:296:        finish_reason = choice.get("finish_reason")
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:297:        if finish_reason is not None and not isinstance(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:298:            finish_reason, str
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:299:        ):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:300:            raise ValueError("finish_reason must be a string or None.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:301:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:302:        usage = data.get("usage")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:303:        if usage is not None and not isinstance(usage, Mapping):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:304:            usage = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:305:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:306:        return LLMResponse(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:307:            message=message,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:308:            finish_reason=finish_reason,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:309:            usage=dict(usage) if usage is not None else None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:310:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:311:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:312:    async def complete(self, request: LLMRequest) -> LLMResponse:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:313:        if not isinstance(request, LLMRequest):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:314:            raise TypeError("request must be an LLMRequest.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:315:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:316:        payload = self._build_payload(request)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:317:        data = await asyncio.to_thread(self._post_sync, payload)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:318:        return self._parse_response(data)
+
+
+
+
+========== src\rigby2d_agent\llm_client.py ==========
+SHA256=A7D7380081FB714EAAD77FB864A952AF157C76FBC93C4DA7B55C504CF75B9EE3
+
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:32:    """A normalized conversation message."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:33:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:34:    role: MessageRole
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:35:    content: str | None = None
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:36:    tool_calls: tuple[ToolCall, ...] = ()
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:37:    tool_call_id: str | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:38:    name: str | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:39:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:40:    def __post_init__(self) -> None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:41:        allowed_roles = {"system", "user", "assistant", "tool"}
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:42:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:43:        if self.role not in allowed_roles:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:44:            raise ValueError(f"Unsupported message role: {self.role}")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:45:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:46:        if self.content is not None and not isinstance(self.content, str):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:47:            raise TypeError("Message content must be a string or None.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:48:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:49:        if self.role != "assistant" and self.tool_calls:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:50:            raise ValueError("Only assistant messages may contain tool calls.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:51:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:52:        if self.role == "tool":
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:53:            if not self.tool_call_id or not self.tool_call_id.strip():
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:54:                raise ValueError("Tool messages require a tool_call_id.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:55:        elif self.tool_call_id is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:56:            raise ValueError("tool_call_id is only valid for tool messages.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:57:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:58:        if self.role == "assistant":
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:59:            if self.content is None and not self.tool_calls:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:60:                raise ValueError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:61:                    "Assistant messages require content or tool calls."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:62:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:63:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:64:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:65:@dataclass(frozen=True, slots=True)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:66:class ToolSpec:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:67:    """A platform-independent tool definition."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:85:    messages: tuple[LLMMessage, ...]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:86:    tools: tuple[ToolSpec, ...] = ()
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:87:    temperature: float | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:88:    max_output_tokens: int | None = None
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:89:    response_format: Mapping[str, Any] | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:90:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:91:    def __post_init__(self) -> None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:92:        if not self.messages:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:93:            raise ValueError("LLM request must contain at least one message.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:94:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:95:        if not all(isinstance(item, LLMMessage) for item in self.messages):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:96:            raise TypeError("All messages must be LLMMessage instances.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:97:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:102:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:103:        if len(tool_names) != len(set(tool_names)):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:104:            raise ValueError("Tool names in a request must be unique.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:105:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:106:        if self.response_format is not None and not isinstance(self.response_format, Mapping):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:107:            raise TypeError("response_format must be a mapping or None.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:108:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:109:        if self.max_output_tokens is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:110:            if self.max_output_tokens <= 0:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:111:                raise ValueError("max_output_tokens must be positive.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:112:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:113:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:114:@dataclass(frozen=True, slots=True)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:115:class LLMResponse:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:116:    """A normalized response returned by an LLM client."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:117:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:118:    message: LLMMessage
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:119:    finish_reason: str | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:120:    usage: Mapping[str, Any] | None = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:121:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:122:    def __post_init__(self) -> None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:123:        if not isinstance(self.message, LLMMessage):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:124:            raise TypeError("Response message must be an LLMMessage.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:125:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:126:        if self.message.role != "assistant":
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:127:            raise ValueError("LLM response message must have assistant role.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:133:@runtime_checkable
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:134:class LLMClient(Protocol):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:135:    """Async interface implemented by model-provider clients."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:136:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:137:    async def complete(self, request: LLMRequest) -> LLMResponse:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:138:        """Generate one response for the supplied conversation."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:139:        ...
+
+
+
+
+========== src\rigby2d_agent\task_understanding.py ==========
+SHA256=4AEF746E1F18ADC350F892D4B5E3A8BC77B7A3B552B92792E45AA2301972A198
+
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:11:from typing import Any
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:12:from uuid import uuid4
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:13:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:14:from .llm_client import LLMClient, LLMMessage, LLMRequest, LLMResponse
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:15:from .model_escalation_flow import complete_with_model_escalation
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:16:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:17:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:18:TASK_DEFINITION_SCHEMA_VERSION = "1.0"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:19:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:20:RISK_LEVELS = ("low", "medium", "high", "critical")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:21:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:22:# These are abstract descriptions of requested intent.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:23:# They are NOT execution permissions.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:375:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:376:        payload = {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:377:            "schema_version": "1.0",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:378:            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:379:            "finish_reason": response.finish_reason,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:380:            "usage": usage,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:381:            "content_length": len(content),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:382:            "content": content,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:383:        }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:384:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:385:        # Use the platform default newline handling.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:386:        # No explicit newline argument is needed.
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:387:        with path.open("x", encoding="utf-8") as stream:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:388:            json.dump(payload, stream, ensure_ascii=False, indent=2, default=str)
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:389:            stream.write(chr(10))
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:390:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:391:        return str(path)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:392:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:393:    except Exception as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:394:        return f"diagnostic_write_failed:{type(exc).__name__}:{exc}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:395:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:396:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:397:class TaskUnderstanding:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:404:        temperature: float = 0.1,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:405:        max_output_tokens: int = 1200,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:406:    ) -> None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:407:        if not callable(getattr(llm_client, "complete", None)):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:408:            raise TypeError("llm_client must provide complete()")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:409:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:410:        if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:411:            isinstance(temperature, bool)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:412:            or not isinstance(temperature, (int, float))
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:413:            or not math.isfinite(temperature)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:414:            or temperature < 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:415:        ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:416:            raise ValueError("temperature must be a finite non-negative number")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:447:                ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:448:            ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:449:            temperature=self.temperature,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:450:            max_output_tokens=self.max_output_tokens,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:451:            response_format={"type": "json_object"},
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:452:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:453:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:454:        try:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:455:            response = await complete_with_model_escalation(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:456:                self.llm_client, request,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:457:                session=escalation_session,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:458:                phase="task_understanding",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:459:                task_id=task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:460:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:461:        except Exception as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:462:            raise TaskUnderstandingError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:463:                f"LLM task-understanding request failed: {exc}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:474:            raise TaskUnderstandingError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:475:                "LLM response must contain an assistant message"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:476:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:477:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:478:        if message.tool_calls:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:479:            raise TaskUnderstandingError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:480:                "Task understanding must not invoke tools"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:481:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:482:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:483:        content = message.content
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:484:        if not isinstance(content, str) or not content.strip():
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:485:            raise TaskUnderstandingError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:486:                "LLM response content is empty"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:487:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:488:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:489:        try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:490:            payload = json.loads(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:491:                content,
+
+
+
+
+========== src\rigby2d_agent\dynamic_planner.py ==========
+SHA256=66E95950A19A7B8F4F740326E542D30CA228344DDBA524768DABDAAAB4E9706B
+
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:7:from typing import Any, Mapping
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:8:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:9:from .llm_client import LLMClient, LLMMessage, LLMRequest, LLMResponse
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:10:from .task_understanding import TaskDefinition
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:11:from .model_escalation_flow import complete_with_model_escalation
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:12:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:13:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:14:class PlanningError(ValueError):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:15:    """Raised when a plan cannot be generated or validated."""
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:16:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:17:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:18:@dataclass(frozen=True, slots=True)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:19:class PlanStep:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:427:        temperature: float = 0.1,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:428:        max_output_tokens: int = 2400,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:429:    ) -> None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:430:        if not callable(getattr(llm_client, "complete", None)):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:431:            raise TypeError("llm_client must provide complete()")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:432:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:433:        if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:434:            isinstance(temperature, bool)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:435:            or not isinstance(temperature, (int, float))
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:436:            or not math.isfinite(temperature)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:437:            or temperature < 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:438:        ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:439:            raise ValueError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:482:            max_output_tokens=self.max_output_tokens,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:483:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:484:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:485:        try:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:486:            response = await complete_with_model_escalation(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:487:                self.llm_client, request,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:488:                session=escalation_session,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:489:                phase="planning",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:490:                task_id=task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:491:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:492:        except Exception as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:493:            raise PlanningError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:494:                f"LLM planning request failed: {exc}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:496:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:497:        if not isinstance(response, LLMResponse):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:498:            raise PlanningError("LLM client returned an invalid response type")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:499:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:500:        if response.finish_reason == "length":
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:501:            raise PlanningError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:502:                "LLM plan response was truncated by the output token limit"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:503:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:504:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:505:        message = response.message
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:506:        if message.role != "assistant":
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:507:            raise PlanningError("LLM plan response must be an assistant message")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:508:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:509:        if message.tool_calls:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:510:            raise PlanningError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:511:                "Planner must not return tool calls"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:512:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:513:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:514:        payload = _parse_json(message.content or "")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:515:        return _validate_plan(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:516:            payload,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:517:            revision=revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:518:            expected_goal=task.goal,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:519:            is_replan=is_replan,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:520:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:521:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:522:    async def plan(
+
+
+
+
+========== src\rigby2d_agent\execution_controller.py ==========
+SHA256=1BA01ACC0943B8146E542009A0291574C5A7BBE0EA90F081A3895A10887C3948
+
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:52:    plan: Mapping[str, Any] | None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:53:    steps: tuple[Mapping[str, Any], ...]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:54:    verification: Mapping[str, Any] | None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:55:    replans: int
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:56:    tool_calls: int
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:57:    errors: tuple[str, ...]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:58:    warnings: tuple[str, ...]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:59:    clarification_questions: tuple[str, ...]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:60:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:61:    def to_dict(self) -> dict[str, Any]:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:62:        return {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:63:            "status": self.status,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:64:            "execution_status": self.execution_status,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:72:                dict(self.verification)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:73:                if self.verification is not None else None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:74:            ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:75:            "replans": self.replans,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:76:            "tool_calls": self.tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:77:            "errors": list(self.errors),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:78:            "warnings": list(self.warnings),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:79:            "clarification_questions": list(self.clarification_questions),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:80:        }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:81:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:82:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:83:class ExecutionController:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:84:    """Coordinates task understanding, planning and guarded tool execution.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:99:        max_steps: int = 32,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:100:        max_replans: int = 2,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:101:        top_k: int = 8,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:102:        max_rounds_per_step: int = 6,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:103:        max_tool_calls_per_step: int = 12,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:104:        allow_project_edits: bool = False,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:105:        allow_destructive_actions: bool = False,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:106:        temperature: float | None = 0.1,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:107:        max_output_tokens: int | None = 1800,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:108:        execution_loop_factory: Callable[..., Any] | None = None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:109:        task_state_store: TaskStateStore | None = None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:110:        handoff_store: Any = None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:111:    ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:133:            ("max_steps", max_steps),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:134:            ("max_replans", max_replans),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:135:            ("top_k", top_k),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:136:            ("max_rounds_per_step", max_rounds_per_step),
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:137:            ("max_tool_calls_per_step", max_tool_calls_per_step),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:138:        ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:139:            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:140:                raise ExecutionControllerError(f"{name} must be a positive integer.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:141:        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:142:            raise ExecutionControllerError("max_replans must be an integer.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:143:        if max_replans < 0:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:144:            raise ExecutionControllerError("max_replans cannot be negative.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:145:        if not isinstance(allow_project_edits, bool):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:156:        self.max_steps = max_steps
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:157:        self.max_replans = max_replans
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:158:        self.top_k = top_k
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:159:        self.max_rounds_per_step = max_rounds_per_step
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:160:        self.max_tool_calls_per_step = max_tool_calls_per_step
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:161:        self.allow_project_edits = allow_project_edits
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:162:        self.allow_destructive_actions = allow_destructive_actions
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:163:        self.temperature = temperature
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:164:        self.max_output_tokens = max_output_tokens
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:165:        self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:166:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:167:        if task_state_store is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:168:            for method_name in (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:255:            "llm_client": self.llm_client,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:256:            "mcp_runtime": self.mcp_runtime,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:257:            "retrieval": retrieval,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:258:            "max_rounds": self.max_rounds_per_step,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:259:            "max_tool_calls": self.max_tool_calls_per_step,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:260:            "temperature": self.temperature,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:261:            "max_output_tokens": self.max_output_tokens,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:262:            "allow_project_edits": self.allow_project_edits,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:263:            "allow_destructive_actions": self.allow_destructive_actions,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:264:        }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:265:        if event_callback is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:266:            options["event_callback"] = event_callback
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:267:        if escalation_session is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:296:        plan,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:297:        steps,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:298:        verification,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:299:        replans,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:300:        tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:301:        errors,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:302:        warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:303:        questions=(),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:304:    ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:305:        return ExecutionReport(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:306:            status=status,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:307:            execution_status=execution_status,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:308:            task_definition=task.to_dict() if task is not None else None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:309:            plan=plan.to_dict() if plan is not None else None,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:310:            steps=tuple(dict(item) for item in steps),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:311:            verification=verification,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:312:            replans=replans,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:313:            tool_calls=tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:314:            errors=tuple(errors),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:315:            warnings=tuple(warnings),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:316:            clarification_questions=tuple(questions),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:317:        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:318:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:319:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:320:    def _restore_resume_handoff(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:321:        self,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:374:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:375:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:376:            expected_evidence = {}
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:377:            for field in (
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:378:                "tool_calls",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:379:                "tool_calls_succeeded",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:380:                "tool_calls_failed",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:381:            ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:382:                value = step_state.get(field)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:383:                if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:384:                    isinstance(value, bool)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:385:                    or not isinstance(value, int)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:386:                    or value < 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:387:                    or evidence.get(field) != value
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:388:                ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:415:                claimed = self.handoff_store.reclaim_expired(**common)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:416:            else:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:417:                return None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:418:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:419:            self.handoff_store.complete(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:420:                task_id=claimed.task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:421:                step_id=claimed.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:422:                plan_revision=claimed.plan_revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:423:                expected_revision=claimed.revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:424:                claim_id=claimed.claim_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:425:                fencing_token=claimed.fencing_token,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:426:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:427:            return None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:596:            raise ExecutionControllerError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:597:                "Task is not in the manually authorized resume state."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:598:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:599:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:600:        # Authorization is durable audit data, not an in-memory flag.
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:601:        # Recognized audit records are parsed strictly: malformed records
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:602:        # must never be silently ignored during an interrupted-task resume.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:603:        resume_records = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:604:        retry_records = {}
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:605:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:606:        resume_prefix = "manual_resume_authorization:v1:"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:607:        retry_prefix = "manual_retry_authorization:v1:"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:608:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:609:        for warning in state.warnings:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:615:                try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:616:                    payload = json.loads(raw)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:617:                except (TypeError, ValueError) as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:618:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:619:                        "An authorization audit record contains invalid JSON."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:620:                    ) from exc
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:621:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:622:                required = {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:623:                    "source_revision",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:624:                    "reviewer_rationale",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:625:                    "acknowledge_possible_duplicate_side_effects",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:626:                    "authorized_step_ids",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:627:                }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:628:                if not isinstance(payload, dict) or set(payload) != required:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:629:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:630:                        "A task-resume authorization audit record has invalid fields."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:631:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:632:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:633:                source_revision = payload["source_revision"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:634:                rationale = payload["reviewer_rationale"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:635:                authorized = payload["authorized_step_ids"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:636:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:637:                if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:638:                    isinstance(source_revision, bool)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:645:                    or any(not isinstance(item, str) or not item.strip() for item in authorized)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:646:                    or len(authorized) != len(set(authorized))
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:647:                ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:648:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:649:                        "A task-resume authorization audit record is invalid."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:650:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:651:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:652:                resume_records.append(payload)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:653:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:654:            elif warning.startswith(retry_prefix):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:655:                raw = warning[len(retry_prefix):]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:656:                try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:657:                    payload = json.loads(raw)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:658:                except (TypeError, ValueError) as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:659:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:660:                        "An authorization audit record contains invalid JSON."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:661:                    ) from exc
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:662:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:663:                required = {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:664:                    "step_id",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:665:                    "source_revision",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:666:                    "reviewer_rationale",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:667:                    "acknowledge_possible_duplicate_side_effects",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:668:                }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:669:                if not isinstance(payload, dict) or set(payload) != required:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:670:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:671:                        "A step-retry authorization audit record has invalid fields."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:672:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:673:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:674:                source_revision = payload["source_revision"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:675:                rationale = payload["reviewer_rationale"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:676:                step_id = payload["step_id"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:677:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:678:                if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:679:                    not isinstance(step_id, str)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:685:                    or not rationale.strip()
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:686:                    or payload["acknowledge_possible_duplicate_side_effects"] is not True
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:687:                ):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:688:                    raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:689:                        "A step-retry authorization audit record is invalid."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:690:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:691:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:692:                retry_records[step_id] = payload
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:693:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:694:        if not resume_records:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:695:            raise ExecutionControllerError(
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:696:                "Missing manual task-resume authorization audit record."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:697:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:698:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:699:        authorization = resume_records[-1]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:700:        authorization_source_revision = authorization["source_revision"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:701:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:702:        if authorization_source_revision >= state.revision:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:703:            raise ExecutionControllerError(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:704:                "Resume authorization source revision is not earlier than the current task revision."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:811:                    "step_id": step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:812:                    "objective": step.objective,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:813:                    "plan_revision": plan.revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:814:                    "status": "completed",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:815:                    "tool_calls": record["tool_calls"],
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:816:                    "tool_calls_succeeded": record["tool_calls_succeeded"],
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:817:                    "tool_calls_failed": record["tool_calls_failed"],
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:818:                    "final_message": record["final_message"],
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:819:                    "evidence": record["evidence"],
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:820:                })
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:821:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:822:        errors = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:823:        warnings = [
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:824:            item for item in state.warnings
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:825:            if isinstance(item, str)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:842:                    if isinstance(verification, Mapping)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:843:                    else None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:844:                ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:845:                replans=latest_state.replans,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:846:                tool_calls=latest_state.tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:847:                errors=tuple(errors),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:848:                warnings=tuple(warnings),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:849:                clarification_questions=tuple(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:850:                    definition.clarification_questions
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:851:                ),
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:852:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:853:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:854:        for step in plan.steps:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:893:                "step_id": step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:894:                "objective": step.objective,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:895:                "plan_revision": plan.revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:896:                "status": "started",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:897:                "tool_calls": 0,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:898:                "tool_calls_succeeded": 0,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:899:                "tool_calls_failed": 0,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:900:                "final_message": "",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:901:            }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:902:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:903:            try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:904:                if record["status"] == "pending":
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:905:                    latest = self.task_state_store.transition_step(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:906:                        task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:907:                        step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1016:                    item for item in latest.steps
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1017:                    if item["step_id"] == step.step_id
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1018:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1019:
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1020:                cumulative_calls = persisted_step["tool_calls"]
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1021:                cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1022:                cumulative_failed = persisted_step["tool_calls_failed"]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1023:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1024:                step_record.update({
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1025:                    "status": result.status,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1026:                    "tool_calls": cumulative_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1027:                    "tool_calls_succeeded": cumulative_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1028:                    "tool_calls_failed": cumulative_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1029:                    "final_message": result.final_message or "",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1030:                    "finish_reason": result.finish_reason,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1031:                })
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1032:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1033:                step_ok = (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1034:                    result.status == "model_completed"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1035:                    and cumulative_succeeded > 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1036:                    and cumulative_failed == 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1037:                    and bool(result.final_message)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1038:                )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1039:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1040:                if step_ok:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1041:                    evidence = {
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1042:                        "tool_calls": cumulative_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1043:                        "tool_calls_succeeded": cumulative_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1044:                        "tool_calls_failed": cumulative_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1045:                    }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1046:                    latest = self.task_state_store.transition_step(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1047:                        task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1048:                        step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1049:                        "completed",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1050:                        evidence=evidence,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1051:                        final_message=result.final_message,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1052:                        tool_calls=cumulative_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1053:                        tool_calls_succeeded=cumulative_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1054:                        tool_calls_failed=cumulative_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1055:                        expected_revision=latest.revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1056:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1057:                    state_revision = latest.revision
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1058:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1059:                    if (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1060:                        restored_handoff is not None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1061:                        and restored_handoff.step_id == step.step_id
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1062:                    ):
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1063:                        self.handoff_store.complete(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1064:                            task_id=restored_handoff.task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1065:                            step_id=restored_handoff.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1066:                            plan_revision=restored_handoff.plan_revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1067:                            expected_revision=handoff_revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1068:                            claim_id=restored_handoff.claim_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1069:                            fencing_token=restored_handoff.fencing_token,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1070:                        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1071:                        restored_handoff = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1210:        errors: list[str] = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1211:        warnings: list[str] = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1212:        reports: list[dict[str, Any]] = []
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1213:        verification = None
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1214:        total_tool_calls = 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1215:        replans = 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1216:        state_revision = None
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1217:        persisted = False
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1218:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1219:        def make_report(*args, **kwargs):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1220:            nonlocal state_revision
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1221:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1222:            report = self._report(*args, **kwargs)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1342:                if executed_steps >= self.max_steps:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1343:                    errors.append("Maximum total step execution limit reached.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1344:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1345:                        "blocked", "limit_reached", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1346:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1347:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1348:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1349:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1350:                ready = [
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1351:                    step for step in pending
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1352:                    if set(step.depends_on).issubset(completed)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1353:                ]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1354:                if not ready:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1356:                        "No executable step is ready; dependency graph is blocked."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1357:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1358:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1359:                        "blocked", "blocked", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1360:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1361:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1362:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1363:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1364:                step = ready[0]
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1365:                signature = self._step_signature(step)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1366:                if signature in failed_signatures:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1367:                    errors.append(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1368:                        f"Refusing to repeat previously failed step: {step.step_id}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1369:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1370:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1371:                        "blocked", "blocked", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1372:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1373:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1374:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1375:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1376:                executed_steps += 1
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1377:                step_record = {
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1378:                    "step_id": step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1379:                    "objective": step.objective,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1380:                    "plan_revision": plan.revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1381:                    "status": "started",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1382:                    "tool_calls": 0,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1383:                    "tool_calls_succeeded": 0,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1384:                    "tool_calls_failed": 0,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1385:                    "final_message": "",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1386:                }
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1387:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1388:                try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1389:                    if persisted:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1390:                        state = self.task_state_store.transition_step(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1391:                            task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1392:                            step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1468:                        system_prompt=system_prompt,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1469:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1470:                    step_record.update({
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1471:                        "status": result.status,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1472:                        "tool_calls": result.tool_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1473:                        "tool_calls_succeeded": result.tool_calls_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1474:                        "tool_calls_failed": result.tool_calls_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1475:                        "final_message": result.final_message or "",
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1476:                        "finish_reason": result.finish_reason,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1477:                    })
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1478:                    total_tool_calls += result.tool_calls
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1479:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1480:                    # A model's final text alone is not execution evidence.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1481:                    step_ok = (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1482:                        result.status == "model_completed"
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1483:                        and result.tool_calls_succeeded > 0
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1484:                        and result.tool_calls_failed == 0
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1485:                        and bool(result.final_message)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1486:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1487:                    if step_ok:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1488:                        if persisted:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1489:                            state = self.task_state_store.transition_step(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1490:                                task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1491:                                step.step_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1492:                                "completed",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1493:                                evidence={
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1494:                                    "tool_calls": result.tool_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1495:                                    "tool_calls_succeeded": result.tool_calls_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1496:                                    "tool_calls_failed": result.tool_calls_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1497:                                },
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1498:                                final_message=result.final_message,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1499:                                tool_calls=result.tool_calls,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1500:                                tool_calls_succeeded=result.tool_calls_succeeded,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1501:                                tool_calls_failed=result.tool_calls_failed,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1502:                                expected_revision=state_revision,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1503:                            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1504:                            state_revision = state.revision
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1505:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1506:                        step_record["status"] = "completed"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1507:                        completed.add(step.step_id)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1508:                        reports.append(step_record)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1509:                        continue
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1547:                        f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1548:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1549:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1550:                        "blocked", "step_failed", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1551:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1552:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1553:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1554:                except Exception as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1555:                    if persisted:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1556:                        try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1557:                            latest = self.task_state_store.load(task_id)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1558:                            current_step = next(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1559:                                item for item in latest.steps
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1583:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1584:                if replans >= self.max_replans:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1585:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1586:                        "blocked", "step_failed", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1587:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1588:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1589:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1590:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1591:                feedback = (
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1592:                    f"Step {step.step_id} failed. "
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1593:                    f"Objective: {step.objective}. "
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1594:                    f"Observed result: {step_record.get('error') or step_record.get('final_message')}. "
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1595:                    "Do not assume the step succeeded. Propose a revised plan."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1626:                        f"Replanning failed: {type(exc).__name__}: {exc}"
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1627:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1628:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1629:                        "blocked", "replanning_failed", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1630:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1631:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1632:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1633:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1634:                if not isinstance(new_plan, ExecutionPlan):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1635:                    errors.append("Replanner returned an invalid plan object.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1636:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1637:                        "blocked", "replanning_failed", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1638:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1639:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1640:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1641:                if new_plan.task_goal != definition.goal:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1642:                    errors.append("Replanned goal differs from the original task.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1643:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1644:                        "blocked", "replanning_rejected", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1645:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1646:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1647:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1648:                if new_plan.revision != plan.revision + 1:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1649:                    errors.append("Replanned revision is not sequential.")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1650:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1651:                        "blocked", "replanning_rejected", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1652:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1653:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1654:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1655:                if not self._preserves_completed(plan, new_plan, completed):
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1656:                    errors.append(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1657:                        "Replan attempted to remove or alter a completed step."
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1658:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1659:                    return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1660:                        "blocked", "replanning_rejected", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1661:                        reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1662:                        errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1663:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1664:                self._plan_dict(new_plan)
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1665:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1666:                if persisted:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1667:                    try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1668:                        state = self.task_state_store.apply_replan(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1669:                            task_id,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1678:                        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1679:                        return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1680:                            "blocked", "replanning_persistence_failed",
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1681:                            definition, plan, reports, verification,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1682:                            replans, total_tool_calls, errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1683:                        )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1684:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1685:                # Memory is updated only after durable persistence succeeds.
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1686:                plan = new_plan
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1687:                replans += 1
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1688:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1689:            if self.task_verifier is not None and project_path is not None:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1690:                try:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1703:                    )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1704:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1705:            return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1706:                "needs_review", "execution_completed", definition, plan,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1707:                reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1708:                errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1709:            )
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1710:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1711:        except Exception as exc:
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1712:            errors.append(f"{type(exc).__name__}: {exc}")
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1713:            return make_report(
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1714:                "failed", "not_completed", None, None,
+> D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1715:                reports, verification, replans, total_tool_calls,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1716:                errors, warnings,
+  D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1717:            )
+
+
+

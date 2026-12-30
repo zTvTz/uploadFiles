@@ -1,0 +1,7 @@
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"a2acd67498d7411dbacbc6a71643df5f","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:02:01.145Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"c0845264e9324846807997be3883ac9b","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:06:17.343Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"ad0b8ae6f51d4e209244987b96b8c793","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:09:13.401Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"failure","provider":"llama.cpp","request_id":"f637aeedd72b46cc8ec5991d42da881c","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:09:18.706Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"06c6dd24847d40b5b932dad6e594ec71","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:16:04.731Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"0a1091c5de9640b1be197d535e2fead1","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:18:34.697Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"failure","provider":"llama.cpp","request_id":"62e05b2740ca4feab20f2afccb889e04","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T13:18:39.970Z"}

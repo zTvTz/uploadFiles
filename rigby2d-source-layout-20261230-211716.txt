@@ -1,0 +1,133 @@
+﻿PROJECT=D:\AIProjects\Rigby2D-Agent
+
+========== PROJECT ROOT ==========
+
+Mode   Name                                 FullName                                                        
+----   ----                                 --------                                                        
+d--h-- .git                                 D:\AIProjects\Rigby2D-Agent\.git                                
+d----- .pytest_cache                        D:\AIProjects\Rigby2D-Agent\.pytest_cache                       
+d----- .venv                                D:\AIProjects\Rigby2D-Agent\.venv                               
+d----- backups                              D:\AIProjects\Rigby2D-Agent\backups                             
+d----- config                               D:\AIProjects\Rigby2D-Agent\config                              
+d----- logs                                 D:\AIProjects\Rigby2D-Agent\logs                                
+d----- src                                  D:\AIProjects\Rigby2D-Agent\src                                 
+d----- tests                                D:\AIProjects\Rigby2D-Agent\tests                               
+-a---- .gitignore                           D:\AIProjects\Rigby2D-Agent\.gitignore                          
+-a---- .v2_4_2_implement.py                 D:\AIProjects\Rigby2D-Agent\.v2_4_2_implement.py                
+-a---- pyproject.toml                       D:\AIProjects\Rigby2D-Agent\pyproject.toml                      
+-a---- requirements-dev.txt                 D:\AIProjects\Rigby2D-Agent\requirements-dev.txt                
+-a---- requirements.txt                     D:\AIProjects\Rigby2D-Agent\requirements.txt                    
+-a---- rigby2d_v242_compatibility_audit2.py D:\AIProjects\Rigby2D-Agent\rigby2d_v242_compatibility_audit2.py
+-a---- rigby2d_v242_compat_audit.py         D:\AIProjects\Rigby2D-Agent\rigby2d_v242_compat_audit.py        
+-a---- rigby2d_v242_final_audit.py          D:\AIProjects\Rigby2D-Agent\rigby2d_v242_final_audit.py         
+-a---- rigby2d_v242_source_extract.py       D:\AIProjects\Rigby2D-Agent\rigby2d_v242_source_extract.py      
+-a---- rigby2d_v242_state_audit.py          D:\AIProjects\Rigby2D-Agent\rigby2d_v242_state_audit.py         
+-a---- rigby2d_v242_test_audit.py           D:\AIProjects\Rigby2D-Agent\rigby2d_v242_test_audit.py          
+-a---- V243-Resume-Source-Audit.txt         D:\AIProjects\Rigby2D-Agent\V243-Resume-Source-Audit.txt        
+
+
+
+
+========== PYTHON SOURCE FILES ==========
+
+FullName                                                                                                                  
+--------                                                                                                                  
+D:\AIProjects\Rigby2D-Agent\backups\raw-response-diagnostic-20261230-202028-028\task_understanding.py                     
+D:\AIProjects\Rigby2D-Agent\backups\raw-response-diagnostic-corrected-20261230-203157-948\task_understanding.py           
+D:\AIProjects\Rigby2D-Agent\backups\raw-response-diagnostic-final-20261230-203027-665\task_understanding.py               
+D:\AIProjects\Rigby2D-Agent\backups\raw-response-diagnostic-fixed-20261230-202840-623\task_understanding.py               
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-final-20261230-154537\src\rigby2d_agent\llm_client.py               
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-final-20261230-154537\src\rigby2d_agent\openai_compatible.py        
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-final-20261230-154537\src\rigby2d_agent\task_understanding.py       
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-retry-20261230-155216-213\src\rigby2d_agent\llm_client.py           
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-retry-20261230-155216-213\src\rigby2d_agent\openai_compatible.py    
+D:\AIProjects\Rigby2D-Agent\backups\structured-output-retry-20261230-155216-213\src\rigby2d_agent\task_understanding.py   
+D:\AIProjects\Rigby2D-Agent\backups\v1.1-20261221-211436\openai_compatible.py                                             
+D:\AIProjects\Rigby2D-Agent\backups\v2.2-fix-20261222-114615\execution_controller.py                                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-controller-repair-20261222-142737\execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-execution-persistence-20261222-140423\src\rigby2d_agent\execution_controller.py
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.2-repair-20261222-140954\execution_controller.py                                 
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-foundation-20261222-151441\src\rigby2d_agent\dynamic_planner.py              
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-foundation-20261222-151441\src\rigby2d_agent\task_understanding.py           
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-20261222-211442\src\rigby2d_agent\execution_controller.py             
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-20261222-214426\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-20261222-214426\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-20261222-215155\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-20261222-215155\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-final-20261222-214727\execution_controller.py                         
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-final-20261222-214727\test_execution_controller.py                    
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-final-20261222-215321\execution_controller.py                         
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-final-20261222-215321\test_execution_controller.py                    
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-fix-20261222-212613\execution_controller.py                           
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-fix-20261222-212613\test_execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-fix-20261222-212635\execution_controller.py                           
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-fix-20261222-212635\test_execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-retry-20261222-215242\execution_controller.py                         
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b-resume-retry-20261222-215242\test_execution_controller.py                    
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b1-concurrency-test-20261222-224928\test_execution_controller.py               
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b1-resume-concurrency-20261222-224423\src\rigby2d_agent\execution_controller.py
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b1-resume-concurrency-20261222-224423\tests\test_execution_controller.py       
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b1-resume-concurrency-20261222-224712\execution_controller.py                  
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-b1-resume-concurrency-20261222-224712\test_execution_controller.py             
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-113214\execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-113214\test_execution_controller.py                 
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-113358\execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-113358\test_execution_controller.py                 
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-114011\execution_controller.py                      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-audit-hardening-20261223-114011\test_execution_controller.py                 
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-c-test-import-20261223-113507\test_execution_controller.py                     
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-d2-integrated-failure-window-20261223-120343\test_execution_controller.py      
+D:\AIProjects\Rigby2D-Agent\backups\v2.4.3-d2-integrated-failure-window-20261223-120834\test_execution_controller.py      
+D:\AIProjects\Rigby2D-Agent\backups\v32c-c1-20261225-115720\src\rigby2d_agent\dynamic_planner.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v32c-c1-20261225-115720\src\rigby2d_agent\task_understanding.py                       
+D:\AIProjects\Rigby2D-Agent\backups\v32c-c3-controller-20261225-140431\execution_controller.py                            
+D:\AIProjects\Rigby2D-Agent\backups\v32c-c3-controller-20261225-140431\test_execution_controller.py                       
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-154729\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-154951\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-200452\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-200947\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-201243\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-201508\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c1-uploadFiles-20261226-202100\src\rigby2d_agent\execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v33c2-implementation-20261226-213854\src\rigby2d_agent\execution_controller.py        
+D:\AIProjects\Rigby2D-Agent\backups\v33c2-implementation-20261226-213854\tests\test_execution_controller.py               
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-20261227-142548\execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-20261227-142548\test_execution_controller.py                     
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-143117\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-143117\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-143542\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-143542\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-144331\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-144331\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-144747\execution_controller.py                               
+D:\AIProjects\Rigby2D-Agent\backups\v33c3-implementation-fix-144747\test_execution_controller.py                          
+D:\AIProjects\Rigby2D-Agent\backups\v33d-recovery-reconciliation-20261227-221146\src\rigby2d_agent\execution_controller.py
+D:\AIProjects\Rigby2D-Agent\backups\v33d-recovery-reconciliation-20261227-221146\tests\test_execution_controller.py       
+D:\AIProjects\Rigby2D-Agent\backups\v33d-recovery-reconciliation-20261227-221247\src\rigby2d_agent\execution_controller.py
+D:\AIProjects\Rigby2D-Agent\backups\v33d-recovery-reconciliation-20261227-221247\tests\test_execution_controller.py       
+D:\AIProjects\Rigby2D-Agent\backups\v43a-schema-guard-integration-20261229-210626-091114\test_execution_controller.py     
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-135937\src\rigby2d_agent\execution_controller.py    
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-135937\tests\test_execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140218\src\rigby2d_agent\execution_controller.py    
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140218\tests\test_execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140630\src\rigby2d_agent\execution_controller.py    
+D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140630\tests\test_execution_controller.py           
+D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-143803\src\rigby2d_agent\execution_controller.py      
+D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-143803\tests\test_execution_controller.py             
+D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-144038\src\rigby2d_agent\execution_controller.py      
+D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-144038\tests\test_execution_controller.py             
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py                                                          
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py                                                     
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py                                                               
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py                                                        
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py                                                       
+D:\AIProjects\Rigby2D-Agent\tests\test_dynamic_planner.py                                                                 
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py                                                            
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller_escalation_session.py                                         
+D:\AIProjects\Rigby2D-Agent\tests\test_llm_client.py                                                                      
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py                                                               
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding.py                                                              
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py                                                  
+
+
+
