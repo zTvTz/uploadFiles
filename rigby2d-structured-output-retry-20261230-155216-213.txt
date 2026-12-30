@@ -1,0 +1,56 @@
+STRUCTURED OUTPUT PATCH RETRY
+Time: 2026-12-30T15:52:19.1152176+08:00
+PRECHECK OK src\rigby2d_agent\llm_client.py 978E6CC2B26DF8290C13BF1ADE706B2BD38E5A0E3AB37DA5322408425E7DD0E4
+PRECHECK OK src\rigby2d_agent\openai_compatible.py 9AF6C94FED8FD3A712B45C023F78B6FB5CB455E9816C4EE6D9BA27B86C5D8A3B
+PRECHECK OK src\rigby2d_agent\model_escalation_flow.py F7B9EC27269EA037462ED56291361980B4EFC0840BA6B478B96F8641AB2E334D
+PRECHECK OK src\rigby2d_agent\task_understanding.py C87AE2610F9179812573863B9C5EA1985D0FEDEA7DA05847B6923024624FFB57
+
+--- PROCESS: D:\杂物\uploadFiles\rigby2d-structured-compile-20261230-155216-213 ---
+EXIT CODE: 0
+STDOUT:
+
+STDERR:
+
+
+--- PROCESS: D:\杂物\uploadFiles\rigby2d-structured-targeted-20261230-155216-213 ---
+EXIT CODE: 0
+STDOUT:
+........................................................                 [100%]
+56 passed in 0.32s
+
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+
+--- PROCESS: D:\杂物\uploadFiles\rigby2d-structured-full-20261230-155216-213 ---
+EXIT CODE: 0
+STDOUT:
+........................................................................ [ 13%]
+.................................................................. [ 26%]
+........................................................................ [ 40%]
+........................................................................ [ 54%]
+........................................................................ [ 67%]
+........................................................................ [ 81%]
+..........................s............................................. [ 95%]
+........................                                                 [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:294: Directory symlink creation is unavailable: [WinError 1314] ??????????????????: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-163\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-163\\test_resolve_path_rejects_syml0\\outside-link'
+521 passed, 1 skipped, 6 subtests passed in 18.78s
+
+STDERR:
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+POST SHA256 src\rigby2d_agent\model_escalation_flow.py 144A22F155D08D46DEFCB88C06068567E18C4D773D95BA1549933F515D74E0F0
+POST SHA256 src\rigby2d_agent\openai_compatible.py 46AF68B780635AE60A488C1053197DD699DF2C0594D0F6DFA80C436547DBF5B1
+POST SHA256 src\rigby2d_agent\task_understanding.py AC7EDCA35A596EE70F43241BC48A8A44600095BA2A99512491684B1198EAFC19
+POST SHA256 src\rigby2d_agent\llm_client.py A7D7380081FB714EAAD77FB864A952AF157C76FBC93C4DA7B55C504CF75B9EE3
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\structured-output-retry-20261230-155216-213
+TARGETED LOG: D:\杂物\uploadFiles\rigby2d-structured-targeted-20261230-155216-213
+FULL LOG: D:\杂物\uploadFiles\rigby2d-structured-full-20261230-155216-213
+RESULT: PATCH AND TESTS PASSED
