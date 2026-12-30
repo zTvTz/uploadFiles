@@ -1,0 +1,75 @@
+PHASE=SOURCE_PRECHECK
+SOURCE_MATCH=src/rigby2d_agent/llm_client.py
+SOURCE_MATCH=src/rigby2d_agent/model_tier_coordinator.py
+SOURCE_MATCH=src/rigby2d_agent/model_runtime_config.py
+SOURCE_MATCH=src/rigby2d_agent/tool_execution_loop.py
+SOURCE_MATCH=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_VERIFIED=src/rigby2d_agent/llm_client.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_tier_coordinator.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_runtime_config.py
+BACKUP_VERIFIED=src/rigby2d_agent/tool_execution_loop.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_DIR=D:\AIProjects\Rigby2D-Agent\backups\dialogue-observer-v2-20261230-225416
+PHASE=PATCH_STAGING
+STAGED_FILES=src/rigby2d_agent/llm_client.py,src/rigby2d_agent/dialogue_observer.py,src/rigby2d_agent/model_tier_coordinator.py,src/rigby2d_agent/model_runtime_config.py,src/rigby2d_agent/model_escalation_flow.py,src/rigby2d_agent/tool_execution_loop.py,tests/test_dialogue_observer.py
+STAGED_COMPILE=PASS
+PHASE=WRITE
+WRITTEN=src/rigby2d_agent/llm_client.py
+WRITTEN=src/rigby2d_agent/dialogue_observer.py
+WRITTEN=src/rigby2d_agent/model_tier_coordinator.py
+WRITTEN=src/rigby2d_agent/model_runtime_config.py
+WRITTEN=src/rigby2d_agent/model_escalation_flow.py
+WRITTEN=src/rigby2d_agent/tool_execution_loop.py
+WRITTEN=tests/test_dialogue_observer.py
+SOURCE_COMPILE=PASS
+PHASE=TARGETED_TESTS
+TARGETED_EXIT_CODE=0
+TARGETED_STDOUT_BEGIN
+........................................................................ [ 55%]
+.........................................................                [100%]
+129 passed in 3.31s
+
+TARGETED_STDOUT_END
+TARGETED_STDERR_BEGIN
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+TARGETED_STDERR_END
+PHASE=FULL_TESTS
+FULL_EXIT_CODE=0
+FULL_STDOUT_BEGIN
+........................................................................ [ 13%]
+.................................................................. [ 26%]
+........................................................................ [ 39%]
+........................................................................ [ 53%]
+........................................................................ [ 67%]
+........................................................................ [ 80%]
+................................s....................................... [ 94%]
+..............................                                           [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:294: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-174\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-174\\test_resolve_path_rejects_syml0\\outside-link'
+527 passed, 1 skipped, 6 subtests passed in 17.37s
+
+FULL_STDOUT_END
+FULL_STDERR_BEGIN
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+FULL_STDERR_END
+PHASE=FINAL_VERIFICATION
+SHA256=src/rigby2d_agent/llm_client.py:319C16AE2101D404DD3D72C3EC2818B78D37E2E02CD493F01D3BFE843C56AFDB
+SHA256=src/rigby2d_agent/dialogue_observer.py:356A005E84F9758252DB94BC725C8BDAC927A3E25D0DC3793304B4DED356EC77
+SHA256=src/rigby2d_agent/model_tier_coordinator.py:E3E42EB6262CCD545C0F9A705282049631EC85FCD21FA7AB7826518BFC945D7C
+SHA256=src/rigby2d_agent/model_runtime_config.py:93F53ACC7225B569B578FAB99DB64861594C28C01D037C2404E9B3F1319F4D0E
+SHA256=src/rigby2d_agent/model_escalation_flow.py:C8B6C08AE31A43E3E83E50405A115A4B419FDD2880AAFFF61D548049F2E08680
+SHA256=src/rigby2d_agent/tool_execution_loop.py:0131F6AB91371D5B371CE34813D9655CE36788DE4D3E228E84C095CD8DEC22F3
+SHA256=tests/test_dialogue_observer.py:2F08205B45D5AA8B9C890C0243127E0EDCA71A2515A78129562018AF06FFF1AD
+PATCH_STATUS=SUCCESS
+MCP_SOURCE_MODIFIED=False
+ORIGINAL_RIGBY2D_MODIFIED=False
+MODEL_ROUTING_OR_PERMISSIONS_CHANGED=False
+BACKUP_DIR=D:\AIProjects\Rigby2D-Agent\backups\dialogue-observer-v2-20261230-225416
