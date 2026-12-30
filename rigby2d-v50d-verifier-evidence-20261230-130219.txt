@@ -1,0 +1,1764 @@
+V5.0-D READ-ONLY VERIFIER AND EVIDENCE INSPECTION
+PROJECT: D:\AIProjects\Rigby2D-Agent
+PYTHON: 3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]
+NO SOURCE MODIFICATIONS
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_verifier.py
+====================================================================================================
+SHA256: 0040ef01d957fded2e284a24206e791042c9af489447f8e39a632bc1a28656a8
+LINE_COUNT: 435
+
+--- TaskVerifier class methods ---
+__init__: lines 20-30; args=['self', 'mcp_runtime']
+_resolve_path: lines 33-52; args=['project_path']
+_task_kind: lines 55-72; args=['task']
+_read_only: lines 75-77; args=['tool']
+_extract_payload: lines 80-111; args=['result']
+_make_result: lines 114-123; args=[]
+_record: lines 125-150; args=['self', 'result', 'name', 'status', 'message', 'evidence']
+verify: lines 152-435; args=['self', 'task', 'project_path', 'acceptance_criteria', 'animation_name']
+
+--- verify() complete implementation ---
+152:     async def verify(
+153:         self,
+154:         task: str,
+155:         project_path: str,
+156:         acceptance_criteria: Mapping[str, Any] | None = None,
+157:         animation_name: str | None = None,
+158:     ) -> dict[str, Any]:
+159:         if not isinstance(task, str) or not task.strip():
+160:             raise ValueError("task must be a non-empty string.")
+161: 
+162:         if acceptance_criteria is not None and not isinstance(
+163:             acceptance_criteria, Mapping
+164:         ):
+165:             raise TypeError("acceptance_criteria must be a mapping.")
+166: 
+167:         result = self._make_result()
+168: 
+169:         try:
+170:             path = self._resolve_path(project_path)
+171:         except Exception as exc:
+172:             result["status"] = "failed"
+173:             result["errors"].append(str(exc))
+174:             return result
+175: 
+176:         if not path.is_file():
+177:             result["status"] = "failed"
+178:             result["errors"].append(
+179:                 f"Project file does not exist: {path}"
+180:             )
+181:             self._record(
+182:                 result,
+183:                 "project_file",
+184:                 "failed",
+185:                 "待验收项目文件不存在。",
+186:             )
+187:             return result
+188: 
+189:         self._record(
+190:             result,
+191:             "project_file",
+192:             "passed",
+193:             "待验收项目文件存在。",
+194:             {"path": str(path), "size": path.stat().st_size},
+195:         )
+196: 
+197:         try:
+198:             available = {
+199:                 item["name"]: item
+200:                 for item in self.runtime.list_tools()
+201:                 if isinstance(item, Mapping)
+202:                 and isinstance(item.get("name"), str)
+203:             }
+204:         except Exception as exc:
+205:             # MCP availability failures do not prove project failure.
+206:             result["status"] = "needs_review"
+207:             result["errors"].append(
+208:                 f"Unable to list MCP tools: {type(exc).__name__}: {exc}"
+209:             )
+210:             return result
+211: 
+212:         kind = self._task_kind(task)
+213: 
+214:         required = list(self.BASE_TOOLS)
+215: 
+216:         if kind == "rig":
+217:             required.extend(self.RIG_TOOLS)
+218: 
+219:         if kind == "animation":
+220:             required.extend(self.RIG_TOOLS)
+221: 
+222:             if animation_name:
+223:                 required.append("describe_animation")
+224:                 required.append("sample_pose")
+225:             else:
+226:                 result["warnings"].append(
+227:                     "动画任务未提供 animation_name，跳过指定动画时间线检查。"
+228:                 )
+229: 
+230:         required = list(dict.fromkeys(required))
+231: 
+232:         passed_validation = False
+233:         validation_explicitly_failed = False
+234:         has_inspection = False
+235:         required_evidence_complete = True
+236: 
+237:         for name in required:
+238:             try:
+239:                 tool = available.get(name)
+240: 
+241:                 if tool is None:
+242:                     result["warnings"].append(
+243:                         f"运行时没有注册验收工具：{name}"
+244:                     )
+245:                     required_evidence_complete = False
+246:                     self._record(
+247:                         result,
+248:                         name,
+249:                         "skipped",
+250:                         "工具未注册，无法执行该项验收。",
+251:                     )
+252:                     continue
+253: 
+254:                 # Always retrieve the authoritative current definition.
+255:                 tool = self.runtime.get_tool(name)
+256: 
+257:                 if not isinstance(tool, Mapping):
+258:                     raise TypeError("get_tool() did not return a mapping.")
+259: 
+260:                 if not self._read_only(tool):
+261:                     result["warnings"].append(
+262:                         f"拒绝调用本地权限名单之外的验收工具：{name}"
+263:                     )
+264:                     required_evidence_complete = False
+265:                     self._record(
+266:                         result,
+267:                         name,
+268:                         "skipped",
+269:                         "工具不在本地可信只读工具名单中。",
+270:                     )
+271:                     continue
+272: 
+273:                 schema = tool.get("inputSchema")
+274: 
+275:                 if not isinstance(schema, Mapping):
+276:                     raise ValueError("Tool has no valid inputSchema.")
+277: 
+278:                 properties = schema.get("properties", {})
+279:                 required_args = schema.get("required", [])
+280: 
+281:                 if not isinstance(properties, Mapping):
+282:                     raise ValueError("Tool schema properties is invalid.")
+283: 
+284:                 arguments = {}
+285: 
+286:                 if "path" in properties:
+287:                     arguments["path"] = str(path)
+288: 
+289:                 if name == "describe_animation":
+290:                     if not animation_name:
+291:                         required_evidence_complete = False
+292:                         self._record(
+293:                             result,
+294:                             name,
+295:                             "skipped",
+296:                             "缺少 animation_name，无法满足工具参数。",
+297:                         )
+298:                         continue
+299: 
+300:                     arguments["animation"] = animation_name
+301: 
+302:                 if name == "sample_pose":
+303:                     if animation_name and "animation" in properties:
+304:                         arguments["animation"] = animation_name
+305: 
+306:                     if "time" in properties:
+307:                         arguments["time"] = 0
+308: 
+309:                 missing = [
+310:                     arg for arg in required_args
+311:                     if arg not in arguments
+312:                 ]
+313: 
+314:                 if missing:
+315:                     required_evidence_complete = False
+316:                     result["warnings"].append(
+317:                         f"{name} 缺少无法安全推导的必需参数：{missing}"
+318:                     )
+319:                     self._record(
+320:                         result,
+321:                         name,
+322:                         "skipped",
+323:                         "无法安全构造完整的工具参数。",
+324:                     )
+325:                     continue
+326: 
+327:                 # Only arguments derived from the inspected schema are passed.
+328:                 if not isinstance(arguments, dict):
+329:                     raise TypeError("Tool arguments must be a dict.")
+330: 
+331:                 if isinstance(self.runtime, MCPRuntime):
+332:                     raw = await self.runtime.call_tool(
+333:                         name,
+334:                         arguments,
+335:                         expected_schema=schema,
+336:                     )
+337:                 else:
+338:                     raw = await self.runtime.call_tool(name, arguments)
+339: 
+340:                 if isinstance(raw, Mapping) and raw.get("isError") is True:
+341:                     raise RuntimeError("MCP returned isError=True.")
+342: 
+343:                 payload = self._extract_payload(raw)
+344: 
+345:                 if not isinstance(payload, Mapping) or not payload:
+346:                     required_evidence_complete = False
+347:                     result["warnings"].append(
+348:                         f"{name} 没有返回可识别的结构化验收证据。"
+349:                     )
+350:                     self._record(
+351:                         result,
+352:                         name,
+353:                         "unknown",
+354:                         "工具已调用，但返回结果缺少可判定的结构化证据。",
+355:                     )
+356:                     continue
+357: 
+358:                 if name == "validate_project":
+359:                     valid = payload.get("valid")
+360: 
+361:                     if valid is True:
+362:                         passed_validation = True
+363:                         self._record(
+364:                             result,
+365:                             name,
+366:                             "passed",
+367:                             "validate_project 明确返回 valid=True。",
+368:                             payload,
+369:                         )
+370:                     elif valid is False:
+371:                         validation_explicitly_failed = True
+372:                         self._record(
+373:                             result,
+374:                             name,
+375:                             "failed",
+376:                             "validate_project 明确返回 valid=False。",
+377:                             payload,
+378:                         )
+379:                         result["errors"].append(
+380:                             "Rigby2D 项目验证未通过。"
+381:                         )
+382:                     else:
+383:                         required_evidence_complete = False
+384:                         self._record(
+385:                             result,
+386:                             name,
+387:                             "unknown",
+388:                             "验证结果没有明确的 valid 布尔值。",
+389:                             payload,
+390:                         )
+391: 
+392:                 elif name == "inspect_project":
+393:                     has_inspection = True
+394:                     self._record(
+395:                         result,
+396:                         name,
+397:                         "passed",
+398:                         "已取得项目结构检查证据。",
+399:                         payload,
+400:                     )
+401: 
+402:                 else:
+403:                     self._record(
+404:                         result,
+405:                         name,
+406:                         "passed",
+407:                         "已取得只读工具返回的检查证据。",
+408:                         payload,
+409:                     )
+410: 
+411:             except Exception as exc:
+412:                 required_evidence_complete = False
+413:                 result["errors"].append(
+414:                     f"{name}: {type(exc).__name__}: {exc}"
+415:                 )
+416:                 self._record(
+417:                     result,
+418:                     name,
+419:                     "unknown",
+420:                     f"工具调用或结果处理异常，无法完成验收：{type(exc).__name__}: {exc}",
+421:                 )
+422: 
+423:         if validation_explicitly_failed:
+424:             result["status"] = "failed"
+425:         elif (
+426:             passed_validation
+427:             and has_inspection
+428:             and required_evidence_complete
+429:             and not result["failed"]
+430:         ):
+431:             result["status"] = "passed"
+432:         else:
+433:             result["status"] = "needs_review"
+434: 
+435:         return result
+
+--- Result construction and status-related code ---
+
+### _extract_payload (80-111)
+80:     def _extract_payload(result: Any) -> Any:
+81:         if not isinstance(result, Mapping):
+82:             return None
+83: 
+84:         if result.get("isError") is True:
+85:             return None
+86: 
+87:         structured = result.get("structuredContent")
+88: 
+89:         if structured is not None:
+90:             return structured
+91: 
+92:         content = result.get("content")
+93: 
+94:         if not isinstance(content, list):
+95:             return None
+96: 
+97:         for item in content:
+98:             if not isinstance(item, Mapping):
+99:                 continue
+100: 
+101:             text = item.get("text")
+102: 
+103:             if not isinstance(text, str):
+104:                 continue
+105: 
+106:             try:
+107:                 return json.loads(text)
+108:             except (json.JSONDecodeError, TypeError):
+109:                 continue
+110: 
+111:         return None
+
+
+### _make_result (114-123)
+114:     def _make_result():
+115:         return {
+116:             "status": "needs_review",
+117:             "passed": [],
+118:             "failed": [],
+119:             "checks": [],
+120:             "errors": [],
+121:             "warnings": [],
+122:             "evidence": [],
+123:         }
+
+
+### _record (125-150)
+125:     def _record(
+126:         self,
+127:         result: dict[str, Any],
+128:         name: str,
+129:         status: str,
+130:         message: str,
+131:         evidence: Any = None,
+132:     ):
+133:         check = {
+134:             "name": name,
+135:             "status": status,
+136:             "message": message,
+137:         }
+138: 
+139:         result["checks"].append(check)
+140: 
+141:         if status == "passed":
+142:             result["passed"].append(name)
+143:         elif status == "failed":
+144:             result["failed"].append(name)
+145: 
+146:         if evidence is not None:
+147:             result["evidence"].append({
+148:                 "tool": name,
+149:                 "data": evidence,
+150:             })
+
+
+### verify (152-435)
+152:     async def verify(
+153:         self,
+154:         task: str,
+155:         project_path: str,
+156:         acceptance_criteria: Mapping[str, Any] | None = None,
+157:         animation_name: str | None = None,
+158:     ) -> dict[str, Any]:
+159:         if not isinstance(task, str) or not task.strip():
+160:             raise ValueError("task must be a non-empty string.")
+161: 
+162:         if acceptance_criteria is not None and not isinstance(
+163:             acceptance_criteria, Mapping
+164:         ):
+165:             raise TypeError("acceptance_criteria must be a mapping.")
+166: 
+167:         result = self._make_result()
+168: 
+169:         try:
+170:             path = self._resolve_path(project_path)
+171:         except Exception as exc:
+172:             result["status"] = "failed"
+173:             result["errors"].append(str(exc))
+174:             return result
+175: 
+176:         if not path.is_file():
+177:             result["status"] = "failed"
+178:             result["errors"].append(
+179:                 f"Project file does not exist: {path}"
+180:             )
+181:             self._record(
+182:                 result,
+183:                 "project_file",
+184:                 "failed",
+185:                 "待验收项目文件不存在。",
+186:             )
+187:             return result
+188: 
+189:         self._record(
+190:             result,
+191:             "project_file",
+192:             "passed",
+193:             "待验收项目文件存在。",
+194:             {"path": str(path), "size": path.stat().st_size},
+195:         )
+196: 
+197:         try:
+198:             available = {
+199:                 item["name"]: item
+200:                 for item in self.runtime.list_tools()
+201:                 if isinstance(item, Mapping)
+202:                 and isinstance(item.get("name"), str)
+203:             }
+204:         except Exception as exc:
+205:             # MCP availability failures do not prove project failure.
+206:             result["status"] = "needs_review"
+207:             result["errors"].append(
+208:                 f"Unable to list MCP tools: {type(exc).__name__}: {exc}"
+209:             )
+210:             return result
+211: 
+212:         kind = self._task_kind(task)
+213: 
+214:         required = list(self.BASE_TOOLS)
+215: 
+216:         if kind == "rig":
+217:             required.extend(self.RIG_TOOLS)
+218: 
+219:         if kind == "animation":
+220:             required.extend(self.RIG_TOOLS)
+221: 
+222:             if animation_name:
+223:                 required.append("describe_animation")
+224:                 required.append("sample_pose")
+225:             else:
+226:                 result["warnings"].append(
+227:                     "动画任务未提供 animation_name，跳过指定动画时间线检查。"
+228:                 )
+229: 
+230:         required = list(dict.fromkeys(required))
+231: 
+232:         passed_validation = False
+233:         validation_explicitly_failed = False
+234:         has_inspection = False
+235:         required_evidence_complete = True
+236: 
+237:         for name in required:
+238:             try:
+239:                 tool = available.get(name)
+240: 
+241:                 if tool is None:
+242:                     result["warnings"].append(
+243:                         f"运行时没有注册验收工具：{name}"
+244:                     )
+245:                     required_evidence_complete = False
+246:                     self._record(
+247:                         result,
+248:                         name,
+249:                         "skipped",
+250:                         "工具未注册，无法执行该项验收。",
+251:                     )
+252:                     continue
+253: 
+254:                 # Always retrieve the authoritative current definition.
+255:                 tool = self.runtime.get_tool(name)
+256: 
+257:                 if not isinstance(tool, Mapping):
+258:                     raise TypeError("get_tool() did not return a mapping.")
+259: 
+260:                 if not self._read_only(tool):
+261:                     result["warnings"].append(
+262:                         f"拒绝调用本地权限名单之外的验收工具：{name}"
+263:                     )
+264:                     required_evidence_complete = False
+265:                     self._record(
+266:                         result,
+267:                         name,
+268:                         "skipped",
+269:                         "工具不在本地可信只读工具名单中。",
+270:                     )
+271:                     continue
+272: 
+273:                 schema = tool.get("inputSchema")
+274: 
+275:                 if not isinstance(schema, Mapping):
+276:                     raise ValueError("Tool has no valid inputSchema.")
+277: 
+278:                 properties = schema.get("properties", {})
+279:                 required_args = schema.get("required", [])
+280: 
+281:                 if not isinstance(properties, Mapping):
+282:                     raise ValueError("Tool schema properties is invalid.")
+283: 
+284:                 arguments = {}
+285: 
+286:                 if "path" in properties:
+287:                     arguments["path"] = str(path)
+288: 
+289:                 if name == "describe_animation":
+290:                     if not animation_name:
+291:                         required_evidence_complete = False
+292:                         self._record(
+293:                             result,
+294:                             name,
+295:                             "skipped",
+296:                             "缺少 animation_name，无法满足工具参数。",
+297:                         )
+298:                         continue
+299: 
+300:                     arguments["animation"] = animation_name
+301: 
+302:                 if name == "sample_pose":
+303:                     if animation_name and "animation" in properties:
+304:                         arguments["animation"] = animation_name
+305: 
+306:                     if "time" in properties:
+307:                         arguments["time"] = 0
+308: 
+309:                 missing = [
+310:                     arg for arg in required_args
+311:                     if arg not in arguments
+312:                 ]
+313: 
+314:                 if missing:
+315:                     required_evidence_complete = False
+316:                     result["warnings"].append(
+317:                         f"{name} 缺少无法安全推导的必需参数：{missing}"
+318:                     )
+319:                     self._record(
+320:                         result,
+321:                         name,
+322:                         "skipped",
+323:                         "无法安全构造完整的工具参数。",
+324:                     )
+325:                     continue
+326: 
+327:                 # Only arguments derived from the inspected schema are passed.
+328:                 if not isinstance(arguments, dict):
+329:                     raise TypeError("Tool arguments must be a dict.")
+330: 
+331:                 if isinstance(self.runtime, MCPRuntime):
+332:                     raw = await self.runtime.call_tool(
+333:                         name,
+334:                         arguments,
+335:                         expected_schema=schema,
+336:                     )
+337:                 else:
+338:                     raw = await self.runtime.call_tool(name, arguments)
+339: 
+340:                 if isinstance(raw, Mapping) and raw.get("isError") is True:
+341:                     raise RuntimeError("MCP returned isError=True.")
+342: 
+343:                 payload = self._extract_payload(raw)
+344: 
+345:                 if not isinstance(payload, Mapping) or not payload:
+346:                     required_evidence_complete = False
+347:                     result["warnings"].append(
+348:                         f"{name} 没有返回可识别的结构化验收证据。"
+349:                     )
+350:                     self._record(
+351:                         result,
+352:                         name,
+353:                         "unknown",
+354:                         "工具已调用，但返回结果缺少可判定的结构化证据。",
+355:                     )
+356:                     continue
+357: 
+358:                 if name == "validate_project":
+359:                     valid = payload.get("valid")
+360: 
+361:                     if valid is True:
+362:                         passed_validation = True
+363:                         self._record(
+364:                             result,
+365:                             name,
+366:                             "passed",
+367:                             "validate_project 明确返回 valid=True。",
+368:                             payload,
+369:                         )
+370:                     elif valid is False:
+371:                         validation_explicitly_failed = True
+372:                         self._record(
+373:                             result,
+374:                             name,
+375:                             "failed",
+376:                             "validate_project 明确返回 valid=False。",
+377:                             payload,
+378:                         )
+379:                         result["errors"].append(
+380:                             "Rigby2D 项目验证未通过。"
+381:                         )
+382:                     else:
+383:                         required_evidence_complete = False
+384:                         self._record(
+385:                             result,
+386:                             name,
+387:                             "unknown",
+388:                             "验证结果没有明确的 valid 布尔值。",
+389:                             payload,
+390:                         )
+391: 
+392:                 elif name == "inspect_project":
+393:                     has_inspection = True
+394:                     self._record(
+395:                         result,
+396:                         name,
+397:                         "passed",
+398:                         "已取得项目结构检查证据。",
+399:                         payload,
+400:                     )
+401: 
+402:                 else:
+403:                     self._record(
+404:                         result,
+405:                         name,
+406:                         "passed",
+407:                         "已取得只读工具返回的检查证据。",
+408:                         payload,
+409:                     )
+410: 
+411:             except Exception as exc:
+412:                 required_evidence_complete = False
+413:                 result["errors"].append(
+414:                     f"{name}: {type(exc).__name__}: {exc}"
+415:                 )
+416:                 self._record(
+417:                     result,
+418:                     name,
+419:                     "unknown",
+420:                     f"工具调用或结果处理异常，无法完成验收：{type(exc).__name__}: {exc}",
+421:                 )
+422: 
+423:         if validation_explicitly_failed:
+424:             result["status"] = "failed"
+425:         elif (
+426:             passed_validation
+427:             and has_inspection
+428:             and required_evidence_complete
+429:             and not result["failed"]
+430:         ):
+431:             result["status"] = "passed"
+432:         else:
+433:             result["status"] = "needs_review"
+434: 
+435:         return result
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+====================================================================================================
+SHA256: 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+LINE_COUNT: 1723
+
+--- TaskVerifier call sites and acceptance criteria context ---
+
+### verify call, line 1158
+1146:             errors.append("Resume ended with one or more incomplete steps.")
+1147:             if latest.status == "executing":
+1148:                 latest = self.task_state_store.transition_task(
+1149:                     task_id,
+1150:                     "blocked",
+1151:                     execution_status="resume_incomplete",
+1152:                     expected_revision=latest.revision,
+1153:                 )
+1154:             return make_resume_report("blocked", "resume_incomplete", latest)
+1155: 
+1156:         if self.task_verifier is not None and project_path is not None:
+1157:             try:
+1158:                 verification = await self.task_verifier.verify(
+1159:                     definition.original_request,
+1160:                     project_path,
+1161:                     animation_name=animation_name,
+1162:                 )
+1163:                 if not isinstance(verification, Mapping):
+1164:                     warnings.append(
+1165:                         "TaskVerifier returned a non-mapping result."
+1166:                     )
+1167:                     verification = None
+1168:             except Exception as exc:
+1169:                 warnings.append(
+1170:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+1171:                 )
+1172: 
+1173:         warnings.append(
+1174:             "Task-level acceptance remains unverified: the current "
+
+
+### verify call, line 1694
+1682:                         return make_report(
+1683:                             "blocked", "replanning_persistence_failed",
+1684:                             definition, plan, reports, verification,
+1685:                             replans, total_tool_calls, errors, warnings,
+1686:                         )
+1687: 
+1688:                 # Memory is updated only after durable persistence succeeds.
+1689:                 plan = new_plan
+1690:                 replans += 1
+1691: 
+1692:             if self.task_verifier is not None and project_path is not None:
+1693:                 try:
+1694:                     verification = await self.task_verifier.verify(
+1695:                         definition.original_request,
+1696:                         project_path,
+1697:                         animation_name=animation_name,
+1698:                     )
+1699:                     if not isinstance(verification, Mapping):
+1700:                         warnings.append("TaskVerifier returned a non-mapping result.")
+1701:                         verification = None
+1702:                 except Exception as exc:
+1703:                     warnings.append(
+1704:                         f"Task verification failed: {type(exc).__name__}: {exc}"
+1705:                     )
+1706: 
+1707:             warnings.append(
+1708:                 "Task-level acceptance remains unverified: the current "
+1709:                 "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+1710:             )
+
+
+--- TaskDefinition reconstruction / persistence references ---
+line 51: task_definition
+line 305: ExecutionReport(
+            status=status,
+            execution_status=execution_status,
+            task_definition=task.to_dict() if task is not None else None,
+            plan=plan.to_dict() if plan is not None else None,
+            steps=tuple(dict(item) for item in steps),
+            verification=verification,
+            replans=replans,
+            tool_calls=tool_calls,
+            errors=tuple(errors),
+            warnings=tuple(warnings),
+            clarification_questions=tuple(questions),
+        )
+line 707: state.task_definition
+line 715: TaskDefinition.from_dict(dict(definition_data))
+line 1173: warnings.append(
+            "Task-level acceptance remains unverified: the current "
+            "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+        )
+line 715: TaskDefinition.from_dict
+line 834: ExecutionReport(
+                status=status,
+                execution_status=execution_status,
+                task_definition=dict(latest_state.task_definition),
+                plan=dict(latest_state.plan),
+                steps=tuple(dict(item) for item in reports),
+                verification=(
+                    dict(verification)
+                    if isinstance(verification, Mapping)
+                    else None
+                ),
+                replans=latest_state.replans,
+                tool_calls=latest_state.tool_calls,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+                clarification_questions=tuple(
+                    definition.clarification_questions
+                ),
+            )
+line 1707: warnings.append(
+                "Task-level acceptance remains unverified: the current "
+                "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+            )
+line 66: dict(self.task_definition)
+line 1310: self.task_state_store.create(
+                    task_id,
+                    task_definition=self._task_dict(definition),
+                    plan=self._plan_dict(plan),
+                )
+line 67: self.task_definition
+line 66: self.task_definition
+line 837: dict(latest_state.task_definition)
+line 837: latest_state.task_definition
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py
+====================================================================================================
+SHA256: c87ae2610f9179812573863b9c5ea1985d0fedea7da05847b6923024624ffb57
+LINE_COUNT: 448
+
+--- TaskDefinition class ---
+48: class TaskDefinition:
+49:     """Immutable, validated interpretation of a user's task.
+50: 
+51:     allowed_operations records requested operation categories only.
+52:     It does not grant permission to execute those operations.
+53:     """
+54: 
+55:     schema_version: str
+56:     original_request: str
+57:     goal: str
+58:     scope: tuple[str, ...]
+59:     constraints: tuple[str, ...]
+60:     expected_artifacts: tuple[str, ...]
+61:     acceptance_criteria: tuple[str, ...]
+62:     risk_level: str
+63:     allowed_operations: tuple[str, ...]
+64:     clarification_required: bool
+65:     clarification_questions: tuple[str, ...]
+66: 
+67:     def to_dict(self) -> dict[str, Any]:
+68:         """Return a JSON-serializable representation."""
+69:         return {
+70:             "schema_version": self.schema_version,
+71:             "original_request": self.original_request,
+72:             "goal": self.goal,
+73:             "scope": list(self.scope),
+74:             "constraints": list(self.constraints),
+75:             "expected_artifacts": list(self.expected_artifacts),
+76:             "acceptance_criteria": list(self.acceptance_criteria),
+77:             "risk_level": self.risk_level,
+78:             "allowed_operations": list(self.allowed_operations),
+79:             "clarification_required": self.clarification_required,
+80:             "clarification_questions": list(self.clarification_questions),
+81:         }
+82: 
+83:     @classmethod
+84:     def from_dict(cls, value: Any) -> "TaskDefinition":
+85:         """Strictly reconstruct a previously validated task definition."""
+86:         if not isinstance(value, dict):
+87:             raise TaskUnderstandingError(
+88:                 "Task definition must be a JSON object."
+89:             )
+90: 
+91:         expected = set(_REQUIRED_FIELDS) | {"original_request"}
+92:         actual = set(value)
+93:         if actual != expected:
+94:             raise TaskUnderstandingError(
+95:                 "Task definition fields mismatch; "
+96:                 f"missing={sorted(expected - actual)}, "
+97:                 f"unknown={sorted(actual - expected)}"
+98:             )
+99: 
+100:         original_request = _require_string(
+101:             value["original_request"], "original_request"
+102:         )
+103:         payload = {
+104:             key: item
+105:             for key, item in value.items()
+106:             if key != "original_request"
+107:         }
+108:         return _build_task_definition(payload, original_request)
+
+
+--- acceptance_criteria references ---
+
+### line 35
+30:     "schema_version",
+31:     "goal",
+32:     "scope",
+33:     "constraints",
+34:     "expected_artifacts",
+35:     "acceptance_criteria",
+36:     "risk_level",
+37:     "allowed_operations",
+38:     "clarification_required",
+39:     "clarification_questions",
+40: })
+41: 
+42: 
+43: class TaskUnderstandingError(ValueError):
+
+
+### line 61
+56:     original_request: str
+57:     goal: str
+58:     scope: tuple[str, ...]
+59:     constraints: tuple[str, ...]
+60:     expected_artifacts: tuple[str, ...]
+61:     acceptance_criteria: tuple[str, ...]
+62:     risk_level: str
+63:     allowed_operations: tuple[str, ...]
+64:     clarification_required: bool
+65:     clarification_questions: tuple[str, ...]
+66: 
+67:     def to_dict(self) -> dict[str, Any]:
+68:         """Return a JSON-serializable representation."""
+69:         return {
+
+
+### line 76
+71:             "original_request": self.original_request,
+72:             "goal": self.goal,
+73:             "scope": list(self.scope),
+74:             "constraints": list(self.constraints),
+75:             "expected_artifacts": list(self.expected_artifacts),
+76:             "acceptance_criteria": list(self.acceptance_criteria),
+77:             "risk_level": self.risk_level,
+78:             "allowed_operations": list(self.allowed_operations),
+79:             "clarification_required": self.clarification_required,
+80:             "clarification_questions": list(self.clarification_questions),
+81:         }
+82: 
+83:     @classmethod
+84:     def from_dict(cls, value: Any) -> "TaskDefinition":
+
+
+### line 128
+123:   "schema_version": "1.0",
+124:   "goal": "A concise description of the desired outcome",
+125:   "scope": ["Included work areas"],
+126:   "constraints": ["Explicit or strongly implied constraints"],
+127:   "expected_artifacts": ["Expected files or other deliverables"],
+128:   "acceptance_criteria": ["Observable conditions for success"],
+129:   "risk_level": "low | medium | high | critical",
+130:   "allowed_operations": [
+131:     "inspect | create | modify | delete | export | render"
+132:   ],
+133:   "clarification_required": false,
+134:   "clarification_questions": []
+135: }
+136: 
+
+
+### line 282
+277:         payload["constraints"], "constraints"
+278:     )
+279:     expected_artifacts = _require_string_list(
+280:         payload["expected_artifacts"], "expected_artifacts"
+281:     )
+282:     acceptance_criteria = _require_string_list(
+283:         payload["acceptance_criteria"], "acceptance_criteria"
+284:     )
+285: 
+286:     risk_level = _require_string(
+287:         payload["risk_level"], "risk_level"
+288:     ).lower()
+289: 
+290:     if risk_level not in RISK_LEVELS:
+
+
+### line 283
+278:     )
+279:     expected_artifacts = _require_string_list(
+280:         payload["expected_artifacts"], "expected_artifacts"
+281:     )
+282:     acceptance_criteria = _require_string_list(
+283:         payload["acceptance_criteria"], "acceptance_criteria"
+284:     )
+285: 
+286:     risk_level = _require_string(
+287:         payload["risk_level"], "risk_level"
+288:     ).lower()
+289: 
+290:     if risk_level not in RISK_LEVELS:
+291:         raise TaskUnderstandingError(
+
+
+### line 338
+333:         original_request=original_request,
+334:         goal=goal,
+335:         scope=scope,
+336:         constraints=constraints,
+337:         expected_artifacts=expected_artifacts,
+338:         acceptance_criteria=acceptance_criteria,
+339:         risk_level=risk_level,
+340:         allowed_operations=operations,
+341:         clarification_required=clarification_required,
+342:         clarification_questions=clarification_questions,
+343:     )
+344: 
+345: 
+346: class TaskUnderstanding:
+
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_task_verifier.py
+====================================================================================================
+SHA256: a318533054ba789febf66f2439ff702e7ef27329d5b2aa0eee673abe9263dfa4
+LINE_COUNT: 289
+
+--- Test functions mentioning verifier / acceptance / evidence ---
+
+### _use_tmp_path_as_workspace (6-11)
+6: def _use_tmp_path_as_workspace(tmp_path, monkeypatch):
+7:     monkeypatch.setattr(
+8:         task_verifier_module,
+9:         "WORKSPACE",
+10:         tmp_path,
+11:     )
+
+
+### FakeRuntime (33-81)
+33: class FakeRuntime:
+34:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+35:         self.project_result = project_result or {
+36:             "valid": True,
+37:             "bones": 3,
+38:         }
+39:         self.annotations = annotations or {}
+40:         self.error = error
+41:         self.list_error = list_error
+42:         self.calls = []
+43: 
+44:         self.tools = {
+45:             name: {
+46:                 "name": name,
+47:                 "description": name,
+48:                 "inputSchema": SCHEMA,
+49:                 "annotations": self.annotations.get(name, READ_ONLY),
+50:             }
+51:             for name in (
+52:                 "inspect_project",
+53:                 "validate_project",
+54:                 "describe_rig",
+55:             )
+56:         }
+57: 
+58:     def list_tools(self):
+59:         if self.list_error:
+60:             raise self.list_error
+61:         return list(self.tools.values())
+62: 
+63:     def get_tool(self, name):
+64:         return self.tools[name]
+65: 
+66:     async def call_tool(self, name, arguments):
+67:         self.calls.append((name, arguments))
+68: 
+69:         if self.error:
+70:             raise self.error
+71: 
+72:         if name == "validate_project":
+73:             payload = self.project_result
+74:         else:
+75:             payload = {"summary": "inspection evidence"}
+76: 
+77:         return {
+78:             "isError": False,
+79:             "structuredContent": payload,
+80:             "content": [],
+81:         }
+
+
+### test_success_requires_validation_and_inspection (85-100)
+85: async def test_success_requires_validation_and_inspection(tmp_path):
+86:     project = tmp_path / "Character.rigby"
+87:     project.write_text("test", encoding="utf-8")
+88: 
+89:     runtime = FakeRuntime()
+90:     verifier = TaskVerifier(runtime)
+91: 
+92:     result = await verifier.verify(
+93:         "Inspect project structure",
+94:         str(project),
+95:     )
+96: 
+97:     assert result["status"] == "passed"
+98:     assert "validate_project" in result["passed"]
+99:     assert "inspect_project" in result["passed"]
+100:     assert len(runtime.calls) == 2
+
+
+### test_validation_failure_is_failed (104-115)
+104: async def test_validation_failure_is_failed(tmp_path):
+105:     project = tmp_path / "Character.rigby"
+106:     project.write_text("test", encoding="utf-8")
+107: 
+108:     runtime = FakeRuntime(project_result={"valid": False})
+109:     result = await TaskVerifier(runtime).verify(
+110:         "Inspect project",
+111:         str(project),
+112:     )
+113: 
+114:     assert result["status"] == "failed"
+115:     assert result["failed"]
+
+
+### test_missing_project_file_fails_without_tool_calls (119-129)
+119: async def test_missing_project_file_fails_without_tool_calls(tmp_path):
+120:     runtime = FakeRuntime()
+121:     missing = tmp_path / "missing.rigby"
+122: 
+123:     result = await TaskVerifier(runtime).verify(
+124:         "Inspect project",
+125:         str(missing),
+126:     )
+127: 
+128:     assert result["status"] == "failed"
+129:     assert runtime.calls == []
+
+
+### test_annotations_cannot_deny_trusted_read_only_tools (133-153)
+133: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+134:     project = tmp_path / "Character.rigby"
+135:     project.write_text("test", encoding="utf-8")
+136: 
+137:     runtime = FakeRuntime(
+138:         annotations={
+139:             "validate_project": {},
+140:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+141:         }
+142:     )
+143: 
+144:     result = await TaskVerifier(runtime).verify(
+145:         "Inspect project",
+146:         str(project),
+147:     )
+148: 
+149:     assert result["status"] == "passed"
+150:     assert {name for name, _ in runtime.calls} == {
+151:         "validate_project",
+152:         "inspect_project",
+153:     }
+
+
+### test_task_verifier_uses_local_tool_names_not_annotations (156-170)
+156: def test_task_verifier_uses_local_tool_names_not_annotations():
+157:     assert TaskVerifier._read_only({
+158:         "name": "inspect_project",
+159:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+160:     }) is True
+161: 
+162:     assert TaskVerifier._read_only({
+163:         "name": "add_bone",
+164:         "annotations": READ_ONLY,
+165:     }) is False
+166: 
+167:     assert TaskVerifier._read_only({
+168:         "name": "unregistered_tool",
+169:         "annotations": READ_ONLY,
+170:     }) is False
+
+
+### test_tool_exception_does_not_report_success (173-186)
+173: async def test_tool_exception_does_not_report_success(tmp_path):
+174:     project = tmp_path / "Character.rigby"
+175:     project.write_text("test", encoding="utf-8")
+176: 
+177:     runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+178: 
+179:     result = await TaskVerifier(runtime).verify(
+180:         "Inspect project",
+181:         str(project),
+182:     )
+183: 
+184:     assert result["status"] == "needs_review"
+185:     assert result["errors"]
+186:     assert result["status"] != "passed"
+
+
+### test_list_tools_exception_needs_review (190-196)
+190: async def test_list_tools_exception_needs_review(tmp_path):
+191:     project = tmp_path / "Character.rigby"
+192:     project.write_text("test", encoding="utf-8")
+193:     runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+194:     result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+195:     assert result["status"] == "needs_review"
+196:     assert "Unable to list MCP tools" in result["errors"][0]
+
+
+### test_missing_validation_tool_needs_review (200-212)
+200: async def test_missing_validation_tool_needs_review(tmp_path):
+201:     project = tmp_path / "Character.rigby"
+202:     project.write_text("test", encoding="utf-8")
+203: 
+204:     runtime = FakeRuntime()
+205:     runtime.tools.pop("validate_project")
+206: 
+207:     result = await TaskVerifier(runtime).verify(
+208:         "Inspect project",
+209:         str(project),
+210:     )
+211: 
+212:     assert result["status"] == "needs_review"
+
+
+### test_task_verifier_passes_expected_schema_to_mcp_runtime (215-242)
+215: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+216:     from rigby2d_agent.mcp_runtime import MCPRuntime
+217: 
+218:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+219:         def __init__(self):
+220:             FakeRuntime.__init__(self)
+221:             self.expected_schemas = []
+222: 
+223:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+224:             self.expected_schemas.append((name, expected_schema))
+225:             return await FakeRuntime.call_tool(self, name, arguments)
+226: 
+227:     project = tmp_path / "Character.rigby"
+228:     project.write_text("test", encoding="utf-8")
+229: 
+230:     runtime = GuardedRuntime()
+231:     result = await TaskVerifier(runtime).verify(
+232:         "Inspect project",
+233:         str(project),
+234:     )
+235: 
+236:     assert result["status"] == "passed"
+237:     assert len(runtime.expected_schemas) == 2
+238:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+239:     assert {name for name, _ in runtime.expected_schemas} == {
+240:         "validate_project",
+241:         "inspect_project",
+242:     }
+
+
+### test_verify_rejects_unknown_runtime_tool_name_without_calling_it (246-264)
+246: async def test_verify_rejects_unknown_runtime_tool_name_without_calling_it(tmp_path):
+247:     project = tmp_path / "Character.rigby"
+248:     project.write_text("test", encoding="utf-8")
+249: 
+250:     class UnknownNameRuntime(FakeRuntime):
+251:         def get_tool(self, name):
+252:             tool = dict(self.tools[name])
+253:             tool["name"] = "future_unregistered_tool"
+254:             return tool
+255: 
+256:     runtime = UnknownNameRuntime()
+257:     result = await TaskVerifier(runtime).verify(
+258:         "Inspect project",
+259:         str(project),
+260:     )
+261: 
+262:     assert runtime.calls == []
+263:     assert result["status"] != "passed"
+264:     assert result["errors"] or result["warnings"]
+
+
+====================================================================================================
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py
+====================================================================================================
+SHA256: 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+LINE_COUNT: 1371
+
+--- Test functions mentioning verifier / acceptance / evidence ---
+
+### make_task (15-30)
+15: def make_task(**overrides):
+16:     values = {
+17:         "schema_version": "1.0",
+18:         "original_request": "Inspect the project.",
+19:         "goal": "Inspect the project.",
+20:         "scope": ("Project structure",),
+21:         "constraints": ("Do not modify project files.",),
+22:         "expected_artifacts": ("Inspection report",),
+23:         "acceptance_criteria": ("Report structure.",),
+24:         "risk_level": "low",
+25:         "allowed_operations": ("inspect",),
+26:         "clarification_required": False,
+27:         "clarification_questions": (),
+28:     }
+29:     values.update(overrides)
+30:     return TaskDefinition(**values)
+
+
+### make_step (33-41)
+33: def make_step(step_id="inspect", depends_on=(), objective=None):
+34:     return PlanStep(
+35:         step_id=step_id,
+36:         objective=objective or f"Inspect {step_id}.",
+37:         depends_on=tuple(depends_on),
+38:         expected_outputs=("Inspection result",),
+39:         verification_criteria=("Tool evidence is present.",),
+40:         risk_notes=(),
+41:     )
+
+
+### controller (152-181)
+152: def controller(
+153:     *,
+154:     plan=None,
+155:     result=None,
+156:     retriever=None,
+157:     planner=None,
+158:     understanding=None,
+159:     verifier=None,
+160:     factory=None,
+161:     **kwargs,
+162: ):
+163:     loops = []
+164: 
+165:     def default_factory(**options):
+166:         loop = FakeLoop(result or FakeResult())
+167:         loop.options = options
+168:         loops.append(loop)
+169:         return loop
+170: 
+171:     instance = ExecutionController(
+172:         llm_client=FakeLLM(),
+173:         mcp_runtime=FakeRuntime(),
+174:         tool_retriever=retriever or FakeRetriever(),
+175:         task_understanding=understanding or FakeUnderstanding(),
+176:         dynamic_planner=planner or FakePlanner(plan=plan),
+177:         task_verifier=verifier,
+178:         execution_loop_factory=factory or default_factory,
+179:         **kwargs,
+180:     )
+181:     return instance, loops
+
+
+### test_executes_plan_step_and_returns_needs_review (188-199)
+188: def test_executes_plan_step_and_returns_needs_review():
+189:     instance, loops = controller()
+190:     report = run(instance.run(make_task()))
+191: 
+192:     assert report.status == "needs_review", report.errors
+193:     assert report.execution_status == "execution_completed"
+194:     assert report.steps[0]["status"] == "completed"
+195:     assert report.tool_calls == 1
+196:     assert len(loops) == 1
+197:     assert loops[0].options["allow_project_edits"] is False
+198:     assert loops[0].options["allow_destructive_actions"] is False
+199:     assert "acceptance_criteria" in report.to_dict()["task_definition"]
+
+
+### test_verifier_result_is_reported_but_acceptance_is_not_claimed (365-375)
+365: def test_verifier_result_is_reported_but_acceptance_is_not_claimed():
+366:     class Verifier:
+367:         async def verify(self, task, project_path, animation_name=None):
+368:             return {"status": "passed", "passed": ["structure"]}
+369: 
+370:     instance, _ = controller(verifier=Verifier())
+371:     report = run(instance.run(make_task(), project_path="TestCharacter"))
+372: 
+373:     assert report.verification["status"] == "passed"
+374:     assert report.status == "needs_review", report.errors
+375:     assert any("acceptance" in item.lower() for item in report.warnings)
+
+
+### test_report_to_dict_returns_json_compatible_data (383-391)
+383: def test_report_to_dict_returns_json_compatible_data():
+384:     instance, _ = controller()
+385:     report = run(instance.run(make_task()))
+386:     exported = report.to_dict()
+387: 
+388:     import json
+389:     encoded = json.dumps(exported, ensure_ascii=False)
+390:     assert '"needs_review"' in encoded
+391:     assert isinstance(exported["steps"], list)
+
+
+### _make_interrupted_resume_task (399-473)
+399: def _make_interrupted_resume_task(tmp_path):
+400:     task = make_task()
+401:     plan = make_plan([
+402:         make_step("first"),
+403:         make_step("second", ("first",)),
+404:     ])
+405:     store = TaskStateStore(tmp_path)
+406:     task_id = "resume-controller-test"
+407: 
+408:     state = store.create(
+409:         task_id,
+410:         task_definition=task.to_dict(),
+411:         plan=plan.to_dict(),
+412:     )
+413:     state = store.transition_task(
+414:         task_id, "planning", execution_status="planning",
+415:         expected_revision=state.revision,
+416:     )
+417:     state = store.transition_task(
+418:         task_id, "executing", execution_status="executing",
+419:         expected_revision=state.revision,
+420:     )
+421: 
+422:     # First step completed before interruption.
+423:     state = store.transition_step(
+424:         task_id, "first", "ready", expected_revision=state.revision,
+425:     )
+426:     state = store.transition_step(
+427:         task_id, "first", "running", expected_revision=state.revision,
+428:     )
+429:     state = store.record_step_progress(
+430:         task_id, "first", "started", expected_revision=state.revision,
+431:     )
+432:     state = store.record_step_progress(
+433:         task_id, "first", "succeeded", expected_revision=state.revision,
+434:     )
+435:     state = store.transition_step(
+436:         task_id,
+437:         "first",
+438:         "completed",
+439:         evidence={
+440:             "tool_calls": 1,
+441:             "tool_calls_succeeded": 1,
+442:             "tool_calls_failed": 0,
+443:         },
+444:         final_message="First step completed.",
+445:         tool_calls=1,
+446:         tool_calls_succeeded=1,
+447:         tool_calls_failed=0,
+448:         expected_revision=state.revision,
+449:     )
+450: 
+451:     # Second step was running when the process stopped. Its tool outcome
+452:     # remains unknown and must not be converted into a failure.
+453:     state = store.transition_step(
+454:         task_id, "second", "ready", expected_revision=state.revision,
+455:     )
+456:     state = store.transition_step(
+457:         task_id, "second", "running", expected_revision=state.revision,
+458:     )
+459:     state = store.record_step_progress(
+460:         task_id, "second", "started", expected_revision=state.revision,
+461:     )
+462: 
+463:     state = store.recover_interrupted(task_id)
+464: 
+465:     state = store.authorize_interrupted_step_retry(
+466:         task_id,
+467:         "second",
+468:         expected_revision=state.revision,
+469:         reviewer_rationale="Reviewed the uncertain external side effect.",
+470:         acknowledge_possible_duplicate_side_effects=True,
+471:     )
+472: 
+473:     return task, plan, store, task_id, state
+
+
+### test_resume_preserves_completed_steps_and_cumulative_unknown_calls (518-544)
+518: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+519:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+520:     state = _authorize_resume(store, task_id, state)
+521: 
+522:     instance, loops = _resume_controller(store, FakeResult())
+523:     report = run(instance.resume(task_id))
+524: 
+525:     persisted = store.load(task_id)
+526:     first = next(item for item in persisted.steps if item["step_id"] == "first")
+527:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+528: 
+529:     assert report.status == "needs_review", report.errors
+530:     assert report.execution_status == "execution_completed"
+531:     assert persisted.status == "needs_review"
+532:     assert first["status"] == "completed"
+533:     assert first["tool_calls"] == 1
+534:     assert second["status"] == "completed"
+535: 
+536:     # One old call is still unknown; one new call succeeded.
+537:     assert second["tool_calls"] == 2
+538:     assert second["tool_calls_succeeded"] == 1
+539:     assert second["tool_calls_failed"] == 0
+540:     assert persisted.tool_calls == 3
+541:     assert len(loops) == 1
+542:     assert len(report.steps) == 2
+543:     assert report.steps[0]["step_id"] == "first"
+544:     assert report.steps[0]["status"] == "completed"
+
+
+### test_concurrent_resume_is_rejected_without_corrupting_active_resume (592-667)
+592: def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+593:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+594:     state = _authorize_resume(store, task_id, state)
+595: 
+596:     entered = asyncio.Event()
+597:     release = asyncio.Event()
+598:     loops = []
+599: 
+600:     class BlockingResumeLoop:
+601:         def __init__(self, options):
+602:             self.options = options
+603: 
+604:         async def run(self, task, system_prompt):
+605:             callback = self.options["event_callback"]
+606:             marker = object()
+607: 
+608:             await callback("started", marker)
+609:             entered.set()
+610: 
+611:             await release.wait()
+612: 
+613:             await callback("succeeded", marker)
+614:             return FakeResult()
+615: 
+616:     def factory(**options):
+617:         loop = BlockingResumeLoop(options)
+618:         loops.append(loop)
+619:         return loop
+620: 
+621:     instance, _ = controller(
+622:         factory=factory,
+623:         task_state_store=store,
+624:     )
+625: 
+626:     async def exercise():
+627:         first_resume = asyncio.create_task(instance.resume(task_id))
+628: 
+629:         try:
+630:             await asyncio.wait_for(entered.wait(), timeout=5)
+631: 
+632:             with pytest.raises(
+633:                 ExecutionControllerError,
+634:                 match="already active",
+635:             ):
+636:                 await instance.resume(task_id)
+637: 
+638:             persisted = store.load(task_id)
+639: 
+640:             assert persisted.status == "executing"
+641:             assert persisted.execution_status == "manual_resume_authorized"
+642: 
+643:             second = next(
+644:                 item for item in persisted.steps
+645:                 if item["step_id"] == "second"
+646:             )
+647: 
+648:             assert second["status"] == "running"
+649:             assert len(loops) == 1
+650: 
+651:         finally:
+652:             release.set()
+653: 
+654:         return await asyncio.wait_for(first_resume, timeout=10)
+655: 
+656:     report = run(exercise())
+657: 
+658:     persisted = store.load(task_id)
+659:     second = next(
+660:         item for item in persisted.steps
+661:         if item["step_id"] == "second"
+662:     )
+663: 
+664:     assert report.status == "needs_review", report.errors
+665:     assert persisted.status == "needs_review"
+666:     assert second["status"] == "completed"
+667:     assert len(loops) == 1
+
+
+### test_resume_claims_pending_handoff_and_injects_context_after_authorization (905-994)
+905: def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+906:     tmp_path,
+907: ):
+908:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+909:     from rigby2d_agent.model_escalation_handoff import (
+910:         ModelEscalationHandoffStore,
+911:     )
+912: 
+913:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+914:     state = _authorize_resume(store, task_id, state)
+915: 
+916:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+917:     request = ModelEscalationRequest(
+918:         reason="Local model cannot resolve the remaining dependency.",
+919:         unresolved_problem="The resumed step needs a cloud continuation.",
+920:         attempted_approaches=("Inspected the local dependency graph.",),
+921:         remaining_objective="Complete the second step.",
+922:         context_summary="The first step is already complete; do not replay it.",
+923:     )
+924:     handoff_store.create(
+925:         task_id=task_id,
+926:         step_id="second",
+927:         plan_revision=plan.revision,
+928:         source_task_revision=state.revision,
+929:         request=request,
+930:         phase="execution",
+931:     )
+932: 
+933:     class RestorableSession:
+934:         def __init__(self):
+935:             self.escalated = False
+936:             self.request = None
+937: 
+938:         def validate_escalation_restore(self):
+939:             return True
+940: 
+941:         def restore_escalation(
+942:             self, request, *, phase, task_id=None, request_id=None
+943:         ):
+944:             self.escalated = True
+945:             self.request = request
+946:             self.phase = phase
+947:             self.task_id = task_id
+948:             self.request_id = request_id
+949:             return True
+950: 
+951:     session = RestorableSession()
+952:     prompts = []
+953: 
+954:     class CapturingLoop:
+955:         def __init__(self, options):
+956:             self.options = options
+957: 
+958:         async def run(self, task, system_prompt):
+959:             prompts.append(system_prompt)
+960:             callback = self.options["event_callback"]
+961:             marker = object()
+962:             await callback("started", marker)
+963:             await callback("succeeded", marker)
+964:             return FakeResult()
+965: 
+966:     def factory(**options):
+967:         return CapturingLoop(options)
+968: 
+969:     instance, _ = controller(
+970:         factory=factory,
+971:         task_state_store=store,
+972:         handoff_store=handoff_store,
+973:     )
+974:     instance._create_escalation_session = lambda: session
+975: 
+976:     report = run(instance.resume(task_id))
+977: 
+978:     claimed = handoff_store.load(
+979:         task_id=task_id,
+980:         step_id="second",
+981:         plan_revision=plan.revision,
+982:     )
+983: 
+984:     assert report.status == "needs_review", report.errors
+985:     assert claimed.status == "completed"
+986:     assert claimed.claim_id
+987:     assert claimed.fencing_token == 1
+988:     assert session.escalated is True
+989:     assert session.request == request
+990:     assert session.phase == "execution"
+991:     assert len(prompts) == 1
+992:     assert "Persisted model-escalation handoff context" in prompts[0]
+993:     assert "The resumed step needs a cloud continuation." in prompts[0]
+994:     assert "do not replay it" in prompts[0]
+
+
+### test_c3_resume_renews_long_running_handoff_and_completes_it (1115-1169)
+1115: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+1116:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1117:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1118: 
+1119:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1120:     state = _authorize_resume(store, task_id, state)
+1121: 
+1122:     handoffs = ModelEscalationHandoffStore(
+1123:         tmp_path / "handoffs", lease_seconds=5
+1124:     )
+1125:     request = ModelEscalationRequest(
+1126:         reason="Local execution requires cloud continuation.",
+1127:         unresolved_problem="The resumed operation is still running.",
+1128:         attempted_approaches=("Local inspection was attempted.",),
+1129:         remaining_objective="Complete the second step.",
+1130:         context_summary="The first step is already complete.",
+1131:     )
+1132:     handoffs.create(
+1133:         task_id=task_id,
+1134:         step_id="second",
+1135:         plan_revision=plan.revision,
+1136:         source_task_revision=state.revision,
+1137:         request=request,
+1138:         phase="execution",
+1139:     )
+1140: 
+1141:     class BlockingLoop:
+1142:         def __init__(self, options):
+1143:             self.options = options
+1144: 
+1145:         async def run(self, task, system_prompt):
+1146:             callback = self.options["event_callback"]
+1147:             marker = object()
+1148:             await callback("started", marker)
+1149:             await asyncio.sleep(2.0)
+1150:             await callback("succeeded", marker)
+1151:             return FakeResult()
+1152: 
+1153:     instance, _ = controller(
+1154:         factory=lambda **options: BlockingLoop(options),
+1155:         task_state_store=store,
+1156:         handoff_store=handoffs,
+1157:     )
+1158:     session = _install_c3_restorable_session(instance)
+1159: 
+1160:     report = run(instance.resume(task_id))
+1161:     persisted = handoffs.load(
+1162:         task_id=task_id, step_id="second", plan_revision=plan.revision
+1163:     )
+1164: 
+1165:     assert report.status == "needs_review"
+1166:     assert session.escalated is True
+1167:     assert persisted.status == "completed"
+1168:     assert persisted.revision >= 3
+1169:     assert persisted.fencing_token == 1
+
+
+### test_v33d_completed_step_handoff_is_reconciled_without_replay (1310-1371)
+1310: def test_v33d_completed_step_handoff_is_reconciled_without_replay(tmp_path):
+1311:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+1312:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+1313: 
+1314:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+1315:     state = _authorize_resume(store, task_id, state)
+1316: 
+1317:     handoffs = ModelEscalationHandoffStore(
+1318:         tmp_path / "handoffs", lease_seconds=5
+1319:     )
+1320:     request = ModelEscalationRequest(
+1321:         reason="A completed step has an unfinished handoff record.",
+1322:         unresolved_problem="The prior process stopped after TaskState persistence.",
+1323:         attempted_approaches=("The step completion was durably recorded.",),
+1324:         remaining_objective="Continue with the next incomplete step.",
+1325:         context_summary="The first step must not be replayed.",
+1326:     )
+1327:     handoffs.create(
+1328:         task_id=task_id,
+1329:         step_id="first",
+1330:         plan_revision=plan.revision,
+1331:         source_task_revision=state.revision,
+1332:         request=request,
+1333:         phase="execution",
+1334:     )
+1335: 
+1336:     loop_calls = []
+1337: 
+1338:     class CountingLoop:
+1339:         def __init__(self, options):
+1340:             self.options = options
+1341: 
+1342:         async def run(self, task, system_prompt):
+1343:             loop_calls.append(system_prompt)
+1344:             marker = object()
+1345:             await self.options["event_callback"]("started", marker)
+1346:             await self.options["event_callback"]("succeeded", marker)
+1347:             return FakeResult()
+1348: 
+1349:     instance, _ = controller(
+1350:         factory=lambda **options: CountingLoop(options),
+1351:         task_state_store=store,
+1352:         handoff_store=handoffs,
+1353:     )
+1354:     session = _install_c3_restorable_session(instance)
+1355: 
+1356:     report = run(instance.resume(task_id))
+1357:     persisted_handoff = handoffs.load(
+1358:         task_id=task_id, step_id="first", plan_revision=plan.revision
+1359:     )
+1360: 
+1361:     assert report.status == "needs_review"
+1362:     assert persisted_handoff.status == "completed"
+1363:     assert persisted_handoff.fencing_token == 1
+1364:     assert session.escalated is False
+1365: 
+1366:     # Exactly one loop invocation is expected: the second, incomplete step.
+1367:     # The completed first step is reconciled without a loop invocation.
+1368:     assert len(loop_calls) == 1
+1369:     final_state = store.load(task_id)
+1370:     first = next(item for item in final_state.steps if item["step_id"] == "first")
+1371:     assert first["status"] == "completed"
+
+
+====================================================================================================
+INSPECTION COMPLETE
