@@ -1,0 +1,14 @@
+PHASE=PRECHECK
+PRECHECK_OK=src/rigby2d_agent/model_tier_coordinator.py
+PRECHECK_OK=src/rigby2d_agent/model_runtime_config.py
+PRECHECK_OK=src/rigby2d_agent/tool_execution_loop.py
+PRECHECK_OK=src/rigby2d_agent/llm_client.py
+PRECHECK_OK=src/rigby2d_agent/dynamic_planner.py
+PRECHECK_OK=src/rigby2d_agent/task_understanding.py
+PATCH_STATUS=FAILED
+ERROR=RuntimeError('Verified backup mismatch for src/rigby2d_agent/model_escalation_flow.py: matching backups=0')
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-dialogue-observer-patcher-20261230-223648.py", line 66, in main
+    raise RuntimeError(
+RuntimeError: Verified backup mismatch for src/rigby2d_agent/model_escalation_flow.py: matching backups=0
+
