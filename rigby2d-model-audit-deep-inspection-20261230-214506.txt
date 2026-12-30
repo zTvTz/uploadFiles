@@ -1,0 +1,2278 @@
+﻿RIGBY2D MODEL AUDIT DEEP INSPECTION
+GENERATED=2026-12-30 21:45:06
+PROJECT=D:\AIProjects\Rigby2D-Agent
+READ_ONLY=True
+
+========== FILE: src\rigby2d_agent\model_audit.py ==========
+SHA256=17D29316C579D03626B8123766F5C3B58A065A04F8F6B525B193161BDDC6D4B5
+LINE_COUNT=39
+CONTENT_BEGIN
+     1: """Append-only JSONL persistence for model-tier audit events."""
+     2: 
+     3: import json
+     4: import threading
+     5: from pathlib import Path
+     6: 
+     7: from rigby2d_agent.model_tier_coordinator import ModelTierEvent
+     8: 
+     9: 
+    10: class JsonlModelAuditSink:
+    11:     """Thread-safe, append-only JSONL audit writer."""
+    12: 
+    13:     def __init__(self, path: str | Path):
+    14:         if not isinstance(path, (str, Path)):
+    15:             raise TypeError("path must be a string or Path.")
+    16:         if not str(path).strip():
+    17:             raise ValueError("path must not be empty.")
+    18: 
+    19:         self.path = Path(path)
+    20:         if self.path.exists() and self.path.is_dir():
+    21:             raise ValueError("audit path must identify a file.")
+    22: 
+    23:         self._lock = threading.Lock()
+    24: 
+    25:     def __call__(self, event: ModelTierEvent) -> None:
+    26:         if not isinstance(event, ModelTierEvent):
+    27:             raise TypeError("event must be a ModelTierEvent.")
+    28: 
+    29:         record = json.dumps(
+    30:             event.to_dict(),
+    31:             ensure_ascii=False,
+    32:             sort_keys=True,
+    33:             separators=(",", ":"),
+    34:         )
+    35: 
+    36:         with self._lock:
+    37:             with self.path.open("a", encoding="utf-8") as stream:
+    38:                 stream.write(record + "\n")
+    39:                 stream.flush()
+CONTENT_END
+
+========== FILE: src\rigby2d_agent\llm_client.py ==========
+SHA256=A7D7380081FB714EAAD77FB864A952AF157C76FBC93C4DA7B55C504CF75B9EE3
+LINE_COUNT=139
+CONTENT_BEGIN
+     1: """Platform-independent LLM request and response contracts."""
+     2: 
+     3: from collections.abc import Mapping
+     4: from dataclasses import dataclass
+     5: from typing import Any, Literal, Protocol, runtime_checkable
+     6: 
+     7: 
+     8: MessageRole = Literal["system", "user", "assistant", "tool"]
+     9: 
+    10: 
+    11: @dataclass(frozen=True, slots=True)
+    12: class ToolCall:
+    13:     """A normalized model-generated tool call."""
+    14: 
+    15:     id: str
+    16:     name: str
+    17:     arguments: Mapping[str, Any]
+    18: 
+    19:     def __post_init__(self) -> None:
+    20:         if not self.id.strip():
+    21:             raise ValueError("Tool call id must not be empty.")
+    22: 
+    23:         if not self.name.strip():
+    24:             raise ValueError("Tool call name must not be empty.")
+    25: 
+    26:         if not isinstance(self.arguments, Mapping):
+    27:             raise TypeError("Tool call arguments must be a mapping.")
+    28: 
+    29: 
+    30: @dataclass(frozen=True, slots=True)
+    31: class LLMMessage:
+    32:     """A normalized conversation message."""
+    33: 
+    34:     role: MessageRole
+    35:     content: str | None = None
+    36:     tool_calls: tuple[ToolCall, ...] = ()
+    37:     tool_call_id: str | None = None
+    38:     name: str | None = None
+    39: 
+    40:     def __post_init__(self) -> None:
+    41:         allowed_roles = {"system", "user", "assistant", "tool"}
+    42: 
+    43:         if self.role not in allowed_roles:
+    44:             raise ValueError(f"Unsupported message role: {self.role}")
+    45: 
+    46:         if self.content is not None and not isinstance(self.content, str):
+    47:             raise TypeError("Message content must be a string or None.")
+    48: 
+    49:         if self.role != "assistant" and self.tool_calls:
+    50:             raise ValueError("Only assistant messages may contain tool calls.")
+    51: 
+    52:         if self.role == "tool":
+    53:             if not self.tool_call_id or not self.tool_call_id.strip():
+    54:                 raise ValueError("Tool messages require a tool_call_id.")
+    55:         elif self.tool_call_id is not None:
+    56:             raise ValueError("tool_call_id is only valid for tool messages.")
+    57: 
+    58:         if self.role == "assistant":
+    59:             if self.content is None and not self.tool_calls:
+    60:                 raise ValueError(
+    61:                     "Assistant messages require content or tool calls."
+    62:                 )
+    63: 
+    64: 
+    65: @dataclass(frozen=True, slots=True)
+    66: class ToolSpec:
+    67:     """A platform-independent tool definition."""
+    68: 
+    69:     name: str
+    70:     description: str
+    71:     input_schema: Mapping[str, Any]
+    72: 
+    73:     def __post_init__(self) -> None:
+    74:         if not self.name.strip():
+    75:             raise ValueError("Tool name must not be empty.")
+    76: 
+    77:         if not isinstance(self.input_schema, Mapping):
+    78:             raise TypeError("Tool input_schema must be a mapping.")
+    79: 
+    80: 
+    81: @dataclass(frozen=True, slots=True)
+    82: class LLMRequest:
+    83:     """A normalized request sent to an LLM client."""
+    84: 
+    85:     messages: tuple[LLMMessage, ...]
+    86:     tools: tuple[ToolSpec, ...] = ()
+    87:     temperature: float | None = None
+    88:     max_output_tokens: int | None = None
+    89:     response_format: Mapping[str, Any] | None = None
+    90: 
+    91:     def __post_init__(self) -> None:
+    92:         if not self.messages:
+    93:             raise ValueError("LLM request must contain at least one message.")
+    94: 
+    95:         if not all(isinstance(item, LLMMessage) for item in self.messages):
+    96:             raise TypeError("All messages must be LLMMessage instances.")
+    97: 
+    98:         if not all(isinstance(item, ToolSpec) for item in self.tools):
+    99:             raise TypeError("All tools must be ToolSpec instances.")
+   100: 
+   101:         tool_names = [tool.name for tool in self.tools]
+   102: 
+   103:         if len(tool_names) != len(set(tool_names)):
+   104:             raise ValueError("Tool names in a request must be unique.")
+   105: 
+   106:         if self.response_format is not None and not isinstance(self.response_format, Mapping):
+   107:             raise TypeError("response_format must be a mapping or None.")
+   108: 
+   109:         if self.max_output_tokens is not None:
+   110:             if self.max_output_tokens <= 0:
+   111:                 raise ValueError("max_output_tokens must be positive.")
+   112: 
+   113: 
+   114: @dataclass(frozen=True, slots=True)
+   115: class LLMResponse:
+   116:     """A normalized response returned by an LLM client."""
+   117: 
+   118:     message: LLMMessage
+   119:     finish_reason: str | None = None
+   120:     usage: Mapping[str, Any] | None = None
+   121: 
+   122:     def __post_init__(self) -> None:
+   123:         if not isinstance(self.message, LLMMessage):
+   124:             raise TypeError("Response message must be an LLMMessage.")
+   125: 
+   126:         if self.message.role != "assistant":
+   127:             raise ValueError("LLM response message must have assistant role.")
+   128: 
+   129:         if self.usage is not None and not isinstance(self.usage, Mapping):
+   130:             raise TypeError("Response usage must be a mapping or None.")
+   131: 
+   132: 
+   133: @runtime_checkable
+   134: class LLMClient(Protocol):
+   135:     """Async interface implemented by model-provider clients."""
+   136: 
+   137:     async def complete(self, request: LLMRequest) -> LLMResponse:
+   138:         """Generate one response for the supplied conversation."""
+   139:         ...
+CONTENT_END
+
+========== FILE: src\rigby2d_agent\openai_compatible.py ==========
+SHA256=46AF68B780635AE60A488C1053197DD699DF2C0594D0F6DFA80C436547DBF5B1
+LINE_COUNT=318
+CONTENT_BEGIN
+     1: """OpenAI-compatible asynchronous chat completion adapter."""
+     2: 
+     3: import asyncio
+     4: import json
+     5: import socket
+     6: import urllib.error
+     7: import urllib.request
+     8: from collections.abc import Mapping
+     9: from typing import Any
+    10: 
+    11: from rigby2d_agent.llm_client import (
+    12:     LLMMessage,
+    13:     LLMRequest,
+    14:     LLMResponse,
+    15:     ToolCall,
+    16: )
+    17: from rigby2d_agent.model_router import ModelProviderError
+    18: 
+    19: 
+    20: class OpenAICompatibleClient:
+    21:     """Adapter for OpenAI-compatible chat completion APIs."""
+    22: 
+    23:     def __init__(
+    24:         self,
+    25:         *,
+    26:         provider: str,
+    27:         api_model_id: str,
+    28:         canonical_model_id: str,
+    29:         api_key: str | None,
+    30:         base_url: str,
+    31:         timeout: float = 120.0,
+    32:     ):
+    33:         values = {
+    34:             "provider": provider,
+    35:             "api_model_id": api_model_id,
+    36:             "canonical_model_id": canonical_model_id,
+    37:             "base_url": base_url,
+    38:         }
+    39: 
+    40:         for name, value in values.items():
+    41:             if not isinstance(value, str) or not value.strip():
+    42:                 raise ValueError(f"{name} must be a non-empty string.")
+    43: 
+    44:         if api_key is not None:
+    45:             if not isinstance(api_key, str) or not api_key.strip():
+    46:                 raise ValueError(
+    47:                     "api_key must be None or a non-empty string."
+    48:                 )
+    49: 
+    50:         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool):
+    51:             raise TypeError("timeout must be a number.")
+    52: 
+    53:         if timeout <= 0:
+    54:             raise ValueError("timeout must be positive.")
+    55: 
+    56:         self.provider = provider.strip()
+    57:         self.api_model_id = api_model_id.strip()
+    58:         self.canonical_model_id = canonical_model_id.strip()
+    59:         self.api_key = api_key.strip() if api_key is not None else None
+    60:         self.base_url = base_url.rstrip("/")
+    61:         self.timeout = float(timeout)
+    62: 
+    63:     @staticmethod
+    64:     def _serialize_message(message: LLMMessage) -> dict[str, Any]:
+    65:         result = {"role": message.role}
+    66: 
+    67:         if message.content is not None:
+    68:             result["content"] = message.content
+    69: 
+    70:         if message.name is not None:
+    71:             result["name"] = message.name
+    72: 
+    73:         if message.tool_call_id is not None:
+    74:             result["tool_call_id"] = message.tool_call_id
+    75: 
+    76:         if message.tool_calls:
+    77:             result["tool_calls"] = [
+    78:                 {
+    79:                     "id": item.id,
+    80:                     "type": "function",
+    81:                     "function": {
+    82:                         "name": item.name,
+    83:                         "arguments": json.dumps(
+    84:                             dict(item.arguments),
+    85:                             ensure_ascii=False,
+    86:                             separators=(",", ":"),
+    87:                             allow_nan=False,
+    88:                         ),
+    89:                     },
+    90:                 }
+    91:                 for item in message.tool_calls
+    92:             ]
+    93: 
+    94:         return result
+    95: 
+    96:     @staticmethod
+    97:     def _serialize_tool(tool) -> dict[str, Any]:
+    98:         return {
+    99:             "type": "function",
+   100:             "function": {
+   101:                 "name": tool.name,
+   102:                 "description": tool.description,
+   103:                 "parameters": dict(tool.input_schema),
+   104:             },
+   105:         }
+   106: 
+   107:     def _build_payload(self, request: LLMRequest) -> dict[str, Any]:
+   108:         payload = {
+   109:             "model": self.api_model_id,
+   110:             "messages": [
+   111:                 self._serialize_message(message)
+   112:                 for message in request.messages
+   113:             ],
+   114:         }
+   115: 
+   116:         if request.tools:
+   117:             payload["tools"] = [
+   118:                 self._serialize_tool(tool)
+   119:                 for tool in request.tools
+   120:             ]
+   121: 
+   122:         if request.temperature is not None:
+   123:             payload["temperature"] = request.temperature
+   124: 
+   125:         if request.max_output_tokens is not None:
+   126:             payload["max_tokens"] = request.max_output_tokens
+   127: 
+   128:         if request.response_format is not None:
+   129:             payload["response_format"] = dict(request.response_format)
+   130: 
+   131:         return payload
+   132: 
+   133:     def _provider_error(
+   134:         self,
+   135:         message: str,
+   136:         status_code: int,
+   137:     ) -> ModelProviderError:
+   138:         return ModelProviderError(
+   139:             message,
+   140:             provider=self.provider,
+   141:             model_id=self.canonical_model_id,
+   142:             status_code=status_code,
+   143:         )
+   144: 
+   145:     def _post_sync(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+   146:         body = json.dumps(
+   147:             payload,
+   148:             ensure_ascii=False,
+   149:             separators=(",", ":"),
+   150:             allow_nan=False,
+   151:         ).encode("utf-8")
+   152: 
+   153:         headers = {
+   154:             "Content-Type": "application/json",
+   155:             "Accept": "application/json",
+   156:         }
+   157: 
+   158:         if self.api_key is not None:
+   159:             headers["Authorization"] = f"Bearer {self.api_key}"
+   160: 
+   161:         request = urllib.request.Request(
+   162:             url=f"{self.base_url}/chat/completions",
+   163:             data=body,
+   164:             headers=headers,
+   165:             method="POST",
+   166:         )
+   167: 
+   168:         try:
+   169:             with urllib.request.urlopen(
+   170:                 request,
+   171:                 timeout=self.timeout,
+   172:             ) as response:
+   173:                 raw = response.read()
+   174: 
+   175:         except urllib.error.HTTPError as exc:
+   176:             try:
+   177:                 detail = exc.read().decode("utf-8", errors="replace")
+   178:             except Exception:
+   179:                 detail = str(exc)
+   180: 
+   181:             raise self._provider_error(
+   182:                 f"HTTP {exc.code}: {detail[:2000]}",
+   183:                 exc.code,
+   184:             ) from exc
+   185: 
+   186:         except urllib.error.URLError as exc:
+   187:             reason = exc.reason
+   188: 
+   189:             if isinstance(reason, (TimeoutError, socket.timeout)):
+   190:                 raise TimeoutError(
+   191:                     f"{self.provider} request timed out: {reason}"
+   192:                 ) from exc
+   193: 
+   194:             raise ConnectionError(
+   195:                 f"{self.provider} connection failed: {reason}"
+   196:             ) from exc
+   197: 
+   198:         except socket.timeout as exc:
+   199:             raise TimeoutError(
+   200:                 f"{self.provider} request timed out."
+   201:             ) from exc
+   202: 
+   203:         try:
+   204:             data = json.loads(raw.decode("utf-8"))
+   205:         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+   206:             raise ValueError(
+   207:                 f"{self.provider} returned invalid JSON."
+   208:             ) from exc
+   209: 
+   210:         if not isinstance(data, dict):
+   211:             raise ValueError(
+   212:                 f"{self.provider} response must be a JSON object."
+   213:             )
+   214: 
+   215:         return data
+   216: 
+   217:     def _parse_response(self, data: Mapping[str, Any]) -> LLMResponse:
+   218:         choices = data.get("choices")
+   219: 
+   220:         if not isinstance(choices, list) or not choices:
+   221:             raise ValueError(
+   222:                 f"{self.provider} response has no choices."
+   223:             )
+   224: 
+   225:         choice = choices[0]
+   226: 
+   227:         if not isinstance(choice, Mapping):
+   228:             raise ValueError("Response choice must be an object.")
+   229: 
+   230:         raw_message = choice.get("message")
+   231: 
+   232:         if not isinstance(raw_message, Mapping):
+   233:             raise ValueError("Response message must be an object.")
+   234: 
+   235:         content = raw_message.get("content")
+   236: 
+   237:         if content is not None and not isinstance(content, str):
+   238:             raise ValueError(
+   239:                 "Only text or null assistant content is supported."
+   240:             )
+   241: 
+   242:         raw_calls = raw_message.get("tool_calls", [])
+   243:         if raw_calls is None:
+   244:             raw_calls = []
+   245: 
+   246:         if not isinstance(raw_calls, list):
+   247:             raise ValueError("tool_calls must be a list.")
+   248: 
+   249:         tool_calls = []
+   250: 
+   251:         for raw_call in raw_calls:
+   252:             if not isinstance(raw_call, Mapping):
+   253:                 raise ValueError("Tool call must be an object.")
+   254: 
+   255:             function = raw_call.get("function")
+   256:             if not isinstance(function, Mapping):
+   257:                 raise ValueError("Tool call function must be an object.")
+   258: 
+   259:             call_id = raw_call.get("id")
+   260:             name = function.get("name")
+   261:             arguments = function.get("arguments")
+   262: 
+   263:             if not isinstance(call_id, str) or not call_id.strip():
+   264:                 raise ValueError("Tool call ID is missing.")
+   265: 
+   266:             if not isinstance(name, str) or not name.strip():
+   267:                 raise ValueError("Tool function name is missing.")
+   268: 
+   269:             if isinstance(arguments, str):
+   270:                 try:
+   271:                     arguments = json.loads(arguments)
+   272:                 except json.JSONDecodeError as exc:
+   273:                     raise ValueError(
+   274:                         f"Invalid JSON arguments for tool {name!r}."
+   275:                     ) from exc
+   276: 
+   277:             if not isinstance(arguments, Mapping):
+   278:                 raise ValueError(
+   279:                     f"Arguments for tool {name!r} must be a JSON object."
+   280:                 )
+   281: 
+   282:             tool_calls.append(
+   283:                 ToolCall(
+   284:                     id=call_id,
+   285:                     name=name,
+   286:                     arguments=dict(arguments),
+   287:                 )
+   288:             )
+   289: 
+   290:         message = LLMMessage(
+   291:             role="assistant",
+   292:             content=content,
+   293:             tool_calls=tuple(tool_calls),
+   294:         )
+   295: 
+   296:         finish_reason = choice.get("finish_reason")
+   297:         if finish_reason is not None and not isinstance(
+   298:             finish_reason, str
+   299:         ):
+   300:             raise ValueError("finish_reason must be a string or None.")
+   301: 
+   302:         usage = data.get("usage")
+   303:         if usage is not None and not isinstance(usage, Mapping):
+   304:             usage = None
+   305: 
+   306:         return LLMResponse(
+   307:             message=message,
+   308:             finish_reason=finish_reason,
+   309:             usage=dict(usage) if usage is not None else None,
+   310:         )
+   311: 
+   312:     async def complete(self, request: LLMRequest) -> LLMResponse:
+   313:         if not isinstance(request, LLMRequest):
+   314:             raise TypeError("request must be an LLMRequest.")
+   315: 
+   316:         payload = self._build_payload(request)
+   317:         data = await asyncio.to_thread(self._post_sync, payload)
+   318:         return self._parse_response(data)
+CONTENT_END
+
+========== FILE: src\rigby2d_agent\tool_execution_loop.py ==========
+SHA256=3D9EB7C20F87E6DD819C64B9B7F087476B2700BFA1050758977CCFB5B199AE21
+LINE_COUNT=546
+CONTENT_BEGIN
+     1: """Multi-round execution loop for Rigby2D MCP tools."""
+     2: 
+     3: import json
+     4: import inspect
+     5: from collections.abc import Mapping
+     6: from dataclasses import dataclass
+     7: from typing import Any, Callable
+     8: 
+     9: from rigby2d_agent.llm_client import (
+    10:     LLMMessage,
+    11:     LLMRequest,
+    12:     LLMResponse,
+    13:     ToolSpec,
+    14: )
+    15: from rigby2d_agent.tool_permissions import is_tool_permitted
+    16: from rigby2d_agent.mcp_runtime import MCPRuntime, MCPRuntimeError
+    17: from rigby2d_agent.tool_validator import (
+    18:     ToolValidationError,
+    19:     ToolValidator,
+    20: )
+    21: from .model_escalation import (MODEL_ESCALATION_TOOL_NAME, ModelEscalationRequest, model_escalation_tool_spec)
+    22: from .model_escalation_session import ModelEscalationSession
+    23: 
+    24: 
+    25: class ToolExecutionError(Exception):
+    26:     """Raised when the execution loop receives an invalid response."""
+    27: 
+    28: 
+    29: class ToolPermissionError(ToolExecutionError):
+    30:     """Raised when a tool is blocked by the execution permission policy."""
+    31: 
+    32: 
+    33: @dataclass(frozen=True, slots=True)
+    34: class ToolExecutionResult:
+    35:     """Final state of one execution-loop run."""
+    36: 
+    37:     status: str
+    38:     final_message: str | None
+    39:     messages: tuple[LLMMessage, ...]
+    40:     rounds: int
+    41:     tool_calls: int
+    42:     tool_calls_succeeded: int
+    43:     tool_calls_failed: int
+    44:     finish_reason: str | None = None
+    45: 
+    46:     @property
+    47:     def acceptance_required(self) -> bool:
+    48:         """Task-level verification is performed by a separate component."""
+    49:         return self.status == "model_completed"
+    50: 
+    51: 
+    52: class ToolExecutionLoop:
+    53:     """Run model responses and authorized MCP tools in sequential rounds."""
+    54: 
+    55:     def __init__(
+    56:         self,
+    57:         llm_client,
+    58:         mcp_runtime,
+    59:         retrieval: Mapping[str, Any],
+    60:         *,
+    61:         max_rounds: int = 8,
+    62:         max_tool_calls: int = 32,
+    63:         temperature: float | None = None,
+    64:         max_output_tokens: int | None = None,
+    65:         allow_project_edits: bool = False,
+    66:         allow_destructive_actions: bool = False,
+    67:         event_callback: Callable[..., Any] | None = None,
+    68:         escalation_session: ModelEscalationSession | None = None,
+    69:         task_id: str | None = None,
+    70:         escalation_before_accept: Callable[[ModelEscalationRequest, str], None] | None = None,
+    71:     ):
+    72:         if not callable(getattr(llm_client, "complete", None)):
+    73:             raise TypeError("llm_client must implement complete().")
+    74: 
+    75:         if not callable(getattr(mcp_runtime, "call_tool", None)):
+    76:             raise TypeError("mcp_runtime must implement call_tool().")
+    77: 
+    78:         if not callable(getattr(mcp_runtime, "get_tool", None)):
+    79:             raise TypeError("mcp_runtime must implement get_tool().")
+    80: 
+    81:         if not isinstance(allow_project_edits, bool):
+    82:             raise TypeError("allow_project_edits must be a bool.")
+    83: 
+    84:         if not isinstance(allow_destructive_actions, bool):
+    85:             raise TypeError("allow_destructive_actions must be a bool.")
+    86: 
+    87:         if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+    88:             raise TypeError("max_rounds must be an integer.")
+    89: 
+    90:         if isinstance(max_tool_calls, bool) or not isinstance(max_tool_calls, int):
+    91:             raise TypeError("max_tool_calls must be an integer.")
+    92: 
+    93:         if max_rounds <= 0:
+    94:             raise ValueError("max_rounds must be positive.")
+    95: 
+    96:         if max_tool_calls <= 0:
+    97:             raise ValueError("max_tool_calls must be positive.")
+    98: 
+    99:         self.llm_client = llm_client
+   100:         self.mcp_runtime = mcp_runtime
+   101:         self.validator = ToolValidator(retrieval)
+   102: 
+   103:         self.max_rounds = max_rounds
+   104:         self.max_tool_calls = max_tool_calls
+   105:         self.temperature = temperature
+   106:         self.max_output_tokens = max_output_tokens
+   107:         self.allow_project_edits = allow_project_edits
+   108:         self.allow_destructive_actions = allow_destructive_actions
+   109:         if event_callback is not None and not callable(event_callback):
+   110:             raise TypeError("event_callback must be callable.")
+   111:         self.event_callback = event_callback
+   112:         if escalation_session is not None and not (callable(getattr(escalation_session, 'complete', None)) and callable(getattr(escalation_session, 'request_escalation', None)) and isinstance(getattr(escalation_session, 'escalated', None), bool)):
+   113:             raise TypeError('escalation_session must be a ModelEscalationSession or None.')
+   114:         if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
+   115:             raise ValueError('task_id must be a non-empty string or None.')
+   116:         if escalation_before_accept is not None and not callable(escalation_before_accept):
+   117:             raise TypeError("escalation_before_accept must be callable or None.")
+   118:         self.escalation_session = escalation_session
+   119:         self.task_id = task_id
+   120:         self.escalation_before_accept = escalation_before_accept
+   121: 
+   122:         self.tools = tuple(
+   123:             ToolSpec(
+   124:                 name=item["name"],
+   125:                 description=item.get("description", ""),
+   126:                 input_schema=item["inputSchema"],
+   127:             )
+   128:             for item in retrieval["selected"]
+   129:         )
+   130:         self._schemas_by_name = {
+   131:             item.name: item.input_schema for item in self.tools
+   132:         }
+   133: 
+   134:     @staticmethod
+   135:     def _permission_allowed(
+   136:         tool: Mapping[str, Any],
+   137:         *,
+   138:         allow_project_edits: bool,
+   139:         allow_destructive_actions: bool,
+   140:     ) -> bool:
+   141:         """Authorize from the trusted local tool inventory, not MCP annotations."""
+   142:         return is_tool_permitted(
+   143:             tool.get("name"),
+   144:             allow_project_edits=allow_project_edits,
+   145:             allow_destructive_actions=allow_destructive_actions,
+   146:         )
+   147: 
+   148:     @staticmethod
+   149:     def _fingerprint(tool_name: str, arguments: Any) -> str:
+   150:         """Build a stable key for detecting repeated failed calls."""
+   151:         try:
+   152:             encoded = json.dumps(
+   153:                 arguments,
+   154:                 ensure_ascii=False,
+   155:                 sort_keys=True,
+   156:                 separators=(",", ":"),
+   157:                 allow_nan=False,
+   158:             )
+   159:         except (TypeError, ValueError):
+   160:             encoded = repr(arguments)
+   161: 
+   162:         return f"{tool_name}:{encoded}"
+   163: 
+   164:     @staticmethod
+   165:     def _serialize(value: Any) -> str:
+   166:         return json.dumps(
+   167:             value,
+   168:             ensure_ascii=False,
+   169:             default=str,
+   170:             separators=(",", ":"),
+   171:         )
+   172: 
+   173:     @staticmethod
+   174:     def _tool_message(tool_call, payload: Mapping[str, Any]) -> LLMMessage:
+   175:         return LLMMessage(
+   176:             role="tool",
+   177:             name=tool_call.name,
+   178:             tool_call_id=tool_call.id,
+   179:             content=ToolExecutionLoop._serialize(payload),
+   180:         )
+   181: 
+   182:     @staticmethod
+   183:     def _error_payload(
+   184:         error_type: str,
+   185:         message: str,
+   186:         *,
+   187:         repeated: bool = False,
+   188:     ) -> dict[str, Any]:
+   189:         return {
+   190:             "ok": False,
+   191:             "error_type": error_type,
+   192:             "message": message,
+   193:             "repeated_failure_blocked": repeated,
+   194:         }
+   195: 
+   196:     def _result(
+   197:         self,
+   198:         status: str,
+   199:         messages: list[LLMMessage],
+   200:         rounds: int,
+   201:         calls: int,
+   202:         succeeded: int,
+   203:         failed: int,
+   204:         final_message: str | None = None,
+   205:         finish_reason: str | None = None,
+   206:     ) -> ToolExecutionResult:
+   207:         return ToolExecutionResult(
+   208:             status=status,
+   209:             final_message=final_message,
+   210:             messages=tuple(messages),
+   211:             rounds=rounds,
+   212:             tool_calls=calls,
+   213:             tool_calls_succeeded=succeeded,
+   214:             tool_calls_failed=failed,
+   215:             finish_reason=finish_reason,
+   216:         )
+   217: 
+   218:     async def _emit_event(self, event: str, tool_call) -> None:
+   219:         if self.event_callback is None:
+   220:             return
+   221: 
+   222:         result = self.event_callback(event, tool_call)
+   223:         if inspect.isawaitable(result):
+   224:             await result
+   225: 
+   226:     async def run(
+   227:         self,
+   228:         task: str,
+   229:         system_prompt: str,
+   230:     ) -> ToolExecutionResult:
+   231:         if not isinstance(task, str) or not task.strip():
+   232:             raise ValueError("task must be a non-empty string.")
+   233: 
+   234:         if not isinstance(system_prompt, str) or not system_prompt.strip():
+   235:             raise ValueError("system_prompt must be a non-empty string.")
+   236: 
+   237:         messages = [
+   238:             LLMMessage(role="system", content=system_prompt),
+   239:             LLMMessage(role="user", content=task),
+   240:         ]
+   241: 
+   242:         rounds = 0
+   243:         calls = 0
+   244:         succeeded = 0
+   245:         failed = 0
+   246: 
+   247:         seen_ids = set()
+   248:         failed_fingerprints = set()
+   249:         escalation_attempted = False
+   250: 
+   251:         for _ in range(self.max_rounds):
+   252:             request_tools = self.tools
+   253:             if (self.escalation_session is not None
+   254:                     and not escalation_attempted
+   255:                     and not self.escalation_session.escalated):
+   256:                 request_tools = self.tools + (model_escalation_tool_spec(),)
+   257:             request = LLMRequest(
+   258:                 messages=tuple(messages),
+   259:                 tools=request_tools,
+   260:                 temperature=self.temperature,
+   261:                 max_output_tokens=self.max_output_tokens,
+   262:             )
+   263: 
+   264:             if self.escalation_session is None:
+   265:                 response = await self.llm_client.complete(request)
+   266:             else:
+   267:                 response = await self.escalation_session.complete(request)
+   268:             rounds += 1
+   269: 
+   270:             if not isinstance(response, LLMResponse):
+   271:                 raise ToolExecutionError(
+   272:                     "LLM client must return an LLMResponse."
+   273:                 )
+   274: 
+   275:             assistant_message = response.message
+   276: 
+   277:             if assistant_message.role != "assistant":
+   278:                 raise ToolExecutionError(
+   279:                     "LLM response must contain an assistant message."
+   280:                 )
+   281: 
+   282:             messages.append(assistant_message)
+   283: 
+   284:             tool_calls = assistant_message.tool_calls
+   285: 
+   286:             if not tool_calls:
+   287:                 if response.finish_reason == "length":
+   288:                     return self._result(
+   289:                         "incomplete",
+   290:                         messages,
+   291:                         rounds,
+   292:                         calls,
+   293:                         succeeded,
+   294:                         failed,
+   295:                         assistant_message.content,
+   296:                         response.finish_reason,
+   297:                     )
+   298: 
+   299:                 return self._result(
+   300:                     "model_completed",
+   301:                     messages,
+   302:                     rounds,
+   303:                     calls,
+   304:                     succeeded,
+   305:                     failed,
+   306:                     assistant_message.content,
+   307:                     response.finish_reason,
+   308:                 )
+   309: 
+   310:             current_ids = set()
+   311: 
+   312:             for tool_call in tool_calls:
+   313:                 if tool_call.id in seen_ids or tool_call.id in current_ids:
+   314:                     raise ToolExecutionError(
+   315:                         f"Duplicate tool call ID: {tool_call.id}"
+   316:                     )
+   317:                 current_ids.add(tool_call.id)
+   318: 
+   319:             seen_ids.update(current_ids)
+   320: 
+   321:             escalation_calls = [
+   322:                 item for item in tool_calls
+   323:                 if item.name == MODEL_ESCALATION_TOOL_NAME
+   324:             ]
+   325:             if escalation_calls:
+   326:                 if self.escalation_session is None:
+   327:                     raise ToolExecutionError(
+   328:                         'Model escalation is unavailable without a task session.'
+   329:                     )
+   330:                 if len(tool_calls) != 1:
+   331:                     raise ToolExecutionError(
+   332:                         'Escalation must be the only call in its response batch.'
+   333:                     )
+   334:                 if escalation_attempted:
+   335:                     raise ToolExecutionError(
+   336:                         'Only one escalation request is allowed per execution loop.'
+   337:                     )
+   338:                 escalation_call = escalation_calls[0]
+   339:                 try:
+   340:                     escalation_request = ModelEscalationRequest.from_tool_call(
+   341:                         escalation_call
+   342:                     )
+   343:                     escalation_options = {
+   344:                         'phase': 'execution',
+   345:                         'task_id': self.task_id,
+   346:                     }
+   347:                     if self.escalation_before_accept is not None:
+   348:                         escalation_options['before_accept'] = self.escalation_before_accept
+   349:                     accepted = self.escalation_session.request_escalation(
+   350:                         escalation_request,
+   351:                         **escalation_options,
+   352:                     )
+   353:                 except Exception as exc:
+   354:                     raise ToolExecutionError(
+   355:                         f'Invalid model escalation request: {type(exc).__name__}: {exc}'
+   356:                     ) from exc
+   357:                 messages.append(
+   358:                     self._tool_message(
+   359:                         escalation_call,
+   360:                         {
+   361:                             'ok': bool(accepted),
+   362:                             'status': 'accepted' if accepted else 'rejected',
+   363:                             'continue': True,
+   364:                         },
+   365:                     )
+   366:                 )
+   367:                 escalation_attempted = True
+   368:                 continue
+   369: 
+   370:             for index, tool_call in enumerate(tool_calls):
+   371:                 if calls >= self.max_tool_calls:
+   372:                     for remaining in tool_calls[index:]:
+   373:                         messages.append(
+   374:                             self._tool_message(
+   375:                                 remaining,
+   376:                                 self._error_payload(
+   377:                                     "tool_call_limit",
+   378:                                     "Maximum tool call count reached. "
+   379:                                     "This call was not executed.",
+   380:                                 ),
+   381:                             )
+   382:                         )
+   383: 
+   384:                     return self._result(
+   385:                         "max_tool_calls",
+   386:                         messages,
+   387:                         rounds,
+   388:                         calls,
+   389:                         succeeded,
+   390:                         failed,
+   391:                     )
+   392: 
+   393:                 calls += 1
+   394:                 await self._emit_event("started", tool_call)
+   395:                 fingerprint = self._fingerprint(
+   396:                     tool_call.name,
+   397:                     tool_call.arguments,
+   398:                 )
+   399: 
+   400:                 if fingerprint in failed_fingerprints:
+   401:                     failed += 1
+   402:                     await self._emit_event("failed", tool_call)
+   403:                     messages.append(
+   404:                         self._tool_message(
+   405:                             tool_call,
+   406:                             self._error_payload(
+   407:                                 "repeated_failure",
+   408:                                 "The same tool and arguments have already "
+   409:                                 "failed. Repeating this call is blocked. "
+   410:                                 "Change the arguments or choose another "
+   411:                                 "recovery strategy.",
+   412:                                 repeated=True,
+   413:                             ),
+   414:                         )
+   415:                     )
+   416:                     continue
+   417: 
+   418:                 try:
+   419:                     self.validator.validate_call(tool_call)
+   420: 
+   421:                     # Use the authoritative current runtime definition.
+   422:                     try:
+   423:                         runtime_tool = self.mcp_runtime.get_tool(tool_call.name)
+   424:                     except Exception as exc:
+   425:                         raise ToolPermissionError(
+   426:                             f"Unable to verify permissions for {tool_call.name!r}: "
+   427:                             f"{type(exc).__name__}: {exc}"
+   428:                         ) from exc
+   429: 
+   430:                     if not isinstance(runtime_tool, Mapping):
+   431:                         raise ToolPermissionError("Runtime tool definition is not a mapping.")
+   432:                     if runtime_tool.get("name") != tool_call.name:
+   433:                         raise ToolPermissionError("Runtime tool definition name mismatch.")
+   434: 
+   435:                     expected_schema = self._schemas_by_name.get(tool_call.name)
+   436:                     runtime_schema = runtime_tool.get("inputSchema")
+   437:                     if (
+   438:                         not isinstance(expected_schema, Mapping)
+   439:                         or not isinstance(runtime_schema, Mapping)
+   440:                         or runtime_schema != expected_schema
+   441:                     ):
+   442:                         raise ToolExecutionError(
+   443:                             f"Runtime schema missing or drift detected for "
+   444:                             f"{tool_call.name!r}; tool execution was blocked."
+   445:                         )
+   446: 
+   447:                     if not self._permission_allowed(
+   448:                         runtime_tool,
+   449:                         allow_project_edits=self.allow_project_edits,
+   450:                         allow_destructive_actions=self.allow_destructive_actions,
+   451:                     ):
+   452:                         raise ToolPermissionError(
+   453:                             f"Permission denied for tool {tool_call.name!r}: "
+   454:                             "tool is not trusted by the local permission policy or required permissions are disabled."
+   455:                         )
+   456: 
+   457:                     if isinstance(self.mcp_runtime, MCPRuntime):
+   458:                         result = await self.mcp_runtime.call_tool(
+   459:                             tool_call.name,
+   460:                             dict(tool_call.arguments),
+   461:                             expected_schema=expected_schema,
+   462:                         )
+   463:                     else:
+   464:                         result = await self.mcp_runtime.call_tool(
+   465:                             tool_call.name,
+   466:                             dict(tool_call.arguments),
+   467:                         )
+   468: 
+   469:                     if not isinstance(result, Mapping):
+   470:                         raise ToolExecutionError(
+   471:                             "MCP call_tool() must return a mapping."
+   472:                         )
+   473: 
+   474:                     if result.get("isError"):
+   475:                         raise MCPRuntimeError(
+   476:                             self._serialize(result)
+   477:                         )
+   478: 
+   479:                     payload = {
+   480:                         "ok": True,
+   481:                         "result": result,
+   482:                     }
+   483: 
+   484:                     messages.append(
+   485:                         self._tool_message(tool_call, payload)
+   486:                     )
+   487:                     succeeded += 1
+   488: 
+   489:                 except ToolPermissionError as exc:
+   490:                     failed_fingerprints.add(fingerprint)
+   491:                     failed += 1
+   492:                     await self._emit_event("failed", tool_call)
+   493:                     messages.append(
+   494:                         self._tool_message(
+   495:                             tool_call,
+   496:                             self._error_payload("permission_denied", str(exc)),
+   497:                         )
+   498:                     )
+   499: 
+   500:                 except ToolValidationError as exc:
+   501:                     failed_fingerprints.add(fingerprint)
+   502:                     failed += 1
+   503:                     await self._emit_event("failed", tool_call)
+   504: 
+   505:                     messages.append(
+   506:                         self._tool_message(
+   507:                             tool_call,
+   508:                             self._error_payload(
+   509:                                 "validation_error",
+   510:                                 str(exc),
+   511:                             ),
+   512:                         )
+   513:                     )
+   514: 
+   515:                 except Exception as exc:
+   516:                     failed_fingerprints.add(fingerprint)
+   517:                     failed += 1
+   518:                     await self._emit_event("failed", tool_call)
+   519: 
+   520:                     error_type = (
+   521:                         "mcp_error"
+   522:                         if isinstance(exc, MCPRuntimeError)
+   523:                         else "execution_error"
+   524:                     )
+   525: 
+   526:                     messages.append(
+   527:                         self._tool_message(
+   528:                             tool_call,
+   529:                             self._error_payload(
+   530:                                 error_type,
+   531:                                 f"{type(exc).__name__}: {exc}",
+   532:                             ),
+   533:                         )
+   534:                     )
+   535: 
+   536:                 else:
+   537:                     await self._emit_event("succeeded", tool_call)
+   538: 
+   539:         return self._result(
+   540:             "max_rounds",
+   541:             messages,
+   542:             rounds,
+   543:             calls,
+   544:             succeeded,
+   545:             failed,
+   546:         )
+CONTENT_END
+
+========== FILE: tests\test_model_audit.py ==========
+STATUS=NOT_FOUND
+
+========== FILE: tests\test_tool_execution_loop.py ==========
+SHA256=E9856681D57A4F656C681917CF002C3127C50B3848BC9E2550CC7BF8BF6A61E5
+LINE_COUNT=624
+CONTENT_BEGIN
+     1: import pytest
+     2: 
+     3: from rigby2d_agent.llm_client import (
+     4:     LLMMessage,
+     5:     LLMResponse,
+     6:     ToolCall,
+     7: )
+     8: from rigby2d_agent.tool_execution_loop import (
+     9:     ToolExecutionError,
+    10:     ToolExecutionLoop,
+    11: )
+    12: 
+    13: 
+    14: READ_ONLY = {
+    15:     "readOnlyHint": True,
+    16:     "destructiveHint": False,
+    17: }
+    18: 
+    19: 
+    20: def retrieval(name="inspect_project", annotations=READ_ONLY):
+    21:     return {
+    22:         "selected": [
+    23:             {
+    24:                 "name": name,
+    25:                 "description": "Inspect project.",
+    26:                 "annotations": annotations,
+    27:                 "inputSchema": {
+    28:                     "type": "object",
+    29:                     "properties": {
+    30:                         "path": {"type": "string"},
+    31:                     },
+    32:                     "required": ["path"],
+    33:                     "additionalProperties": False,
+    34:                 },
+    35:             }
+    36:         ]
+    37:     }
+    38: 
+    39: 
+    40: def call(call_id="call_1", path="Character.psd", name="inspect_project"):
+    41:     return ToolCall(
+    42:         id=call_id,
+    43:         name=name,
+    44:         arguments={"path": path},
+    45:     )
+    46: 
+    47: 
+    48: class FakeLLM:
+    49:     def __init__(self, responses):
+    50:         self.responses = list(responses)
+    51:         self.requests = []
+    52: 
+    53:     async def complete(self, request):
+    54:         self.requests.append(request)
+    55:         if not self.responses:
+    56:             raise AssertionError("Unexpected additional LLM request.")
+    57:         return self.responses.pop(0)
+    58: 
+    59: 
+    60: class FakeMCP:
+    61:     def __init__(self, error=None, annotations=READ_ONLY):
+    62:         self.calls = []
+    63:         self.error = error
+    64:         self.annotations = annotations
+    65: 
+    66:     def get_tool(self, name):
+    67:         return {
+    68:             "name": name,
+    69:             "inputSchema": retrieval(name=name)["selected"][0]["inputSchema"],
+    70:             "annotations": self.annotations,
+    71:         }
+    72: 
+    73:     async def call_tool(self, name, arguments):
+    74:         self.calls.append((name, arguments))
+    75:         if self.error:
+    76:             raise self.error
+    77:         return {
+    78:             "tool": name,
+    79:             "isError": False,
+    80:             "content": [{"type": "text", "text": "Inspection complete"}],
+    81:             "structuredContent": {"valid": True},
+    82:         }
+    83: 
+    84: 
+    85: def assistant_tool(*tool_calls):
+    86:     return LLMResponse(
+    87:         message=LLMMessage(
+    88:             role="assistant",
+    89:             content=None,
+    90:             tool_calls=tuple(tool_calls),
+    91:         ),
+    92:         finish_reason="tool_calls",
+    93:     )
+    94: 
+    95: 
+    96: def assistant_final(content="Finished"):
+    97:     return LLMResponse(
+    98:         message=LLMMessage(role="assistant", content=content),
+    99:         finish_reason="stop",
+   100:     )
+   101: 
+   102: 
+   103: @pytest.mark.asyncio
+   104: async def test_multi_round_tool_execution_and_final_answer():
+   105:     llm = FakeLLM([
+   106:         assistant_tool(call()),
+   107:         assistant_final("Project inspected."),
+   108:     ])
+   109:     mcp = FakeMCP()
+   110: 
+   111:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   112:     result = await loop.run("Inspect the PSD.", "You are an expert.")
+   113: 
+   114:     assert result.status == "model_completed"
+   115:     assert result.final_message == "Project inspected."
+   116:     assert result.rounds == 2
+   117:     assert result.tool_calls == 1
+   118:     assert result.tool_calls_succeeded == 1
+   119:     assert result.tool_calls_failed == 0
+   120:     assert result.acceptance_required is True
+   121: 
+   122:     assert len(mcp.calls) == 1
+   123:     assert mcp.calls[0][0] == "inspect_project"
+   124: 
+   125:     tool_messages = [
+   126:         item for item in result.messages if item.role == "tool"
+   127:     ]
+   128:     assert len(tool_messages) == 1
+   129:     assert tool_messages[0].tool_call_id == "call_1"
+   130:     assert '"ok":true' in tool_messages[0].content
+   131: 
+   132:     assert len(llm.requests[1].messages) == 4
+   133:     assert llm.requests[1].messages[-1].tool_call_id == "call_1"
+   134: 
+   135: 
+   136: @pytest.mark.asyncio
+   137: async def test_invalid_arguments_are_returned_to_model():
+   138:     invalid_call = ToolCall(
+   139:         id="call_bad",
+   140:         name="inspect_project",
+   141:         arguments={},
+   142:     )
+   143: 
+   144:     llm = FakeLLM([
+   145:         assistant_tool(invalid_call),
+   146:         assistant_final("Corrected."),
+   147:     ])
+   148:     mcp = FakeMCP()
+   149: 
+   150:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   151:     result = await loop.run("Inspect.", "Expert.")
+   152: 
+   153:     assert result.status == "model_completed"
+   154:     assert result.tool_calls_failed == 1
+   155:     assert mcp.calls == []
+   156: 
+   157:     tool_message = [
+   158:         item for item in result.messages if item.role == "tool"
+   159:     ][0]
+   160: 
+   161:     assert tool_message.tool_call_id == "call_bad"
+   162:     assert "validation_error" in tool_message.content
+   163: 
+   164: 
+   165: @pytest.mark.asyncio
+   166: async def test_mcp_failure_is_reported_and_same_call_is_blocked():
+   167:     llm = FakeLLM([
+   168:         assistant_tool(call("call_1")),
+   169:         assistant_tool(call("call_2")),
+   170:         assistant_final("Recovered."),
+   171:     ])
+   172:     mcp = FakeMCP(error=RuntimeError("simulated failure"))
+   173: 
+   174:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   175:     result = await loop.run("Inspect.", "Expert.")
+   176: 
+   177:     assert result.status == "model_completed"
+   178:     assert len(mcp.calls) == 1
+   179:     assert result.tool_calls == 2
+   180:     assert result.tool_calls_failed == 2
+   181: 
+   182:     tool_messages = [
+   183:         item for item in result.messages if item.role == "tool"
+   184:     ]
+   185: 
+   186:     assert "execution_error" in tool_messages[0].content
+   187:     assert "repeated_failure" in tool_messages[1].content
+   188:     assert "true" in tool_messages[1].content
+   189: 
+   190: 
+   191: @pytest.mark.asyncio
+   192: async def test_changed_arguments_can_be_retried():
+   193:     llm = FakeLLM([
+   194:         assistant_tool(call("call_1", "bad.psd")),
+   195:         assistant_tool(call("call_2", "good.psd")),
+   196:         assistant_final(),
+   197:     ])
+   198:     mcp = FakeMCP(error=None)
+   199: 
+   200:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   201:     result = await loop.run("Inspect.", "Expert.")
+   202: 
+   203:     assert result.status == "model_completed"
+   204:     assert len(mcp.calls) == 2
+   205:     assert result.tool_calls_succeeded == 2
+   206: 
+   207: 
+   208: @pytest.mark.asyncio
+   209: async def test_max_rounds_stops_execution():
+   210:     llm = FakeLLM([
+   211:         assistant_tool(call("call_1")),
+   212:         assistant_tool(call("call_2")),
+   213:     ])
+   214:     mcp = FakeMCP()
+   215: 
+   216:     loop = ToolExecutionLoop(
+   217:         llm,
+   218:         mcp,
+   219:         retrieval(),
+   220:         max_rounds=2,
+   221:     )
+   222: 
+   223:     result = await loop.run("Inspect.", "Expert.")
+   224: 
+   225:     assert result.status == "max_rounds"
+   226:     assert result.rounds == 2
+   227:     assert result.tool_calls == 2
+   228: 
+   229: 
+   230: @pytest.mark.asyncio
+   231: async def test_max_tool_calls_stops_remaining_calls():
+   232:     llm = FakeLLM([
+   233:         assistant_tool(
+   234:             call("call_1"),
+   235:             call("call_2"),
+   236:         )
+   237:     ])
+   238:     mcp = FakeMCP()
+   239: 
+   240:     loop = ToolExecutionLoop(
+   241:         llm,
+   242:         mcp,
+   243:         retrieval(),
+   244:         max_tool_calls=1,
+   245:     )
+   246: 
+   247:     result = await loop.run("Inspect.", "Expert.")
+   248: 
+   249:     assert result.status == "max_tool_calls"
+   250:     assert len(mcp.calls) == 1
+   251:     assert result.tool_calls == 1
+   252: 
+   253:     tool_messages = [
+   254:         item for item in result.messages if item.role == "tool"
+   255:     ]
+   256: 
+   257:     assert len(tool_messages) == 2
+   258:     assert tool_messages[1].tool_call_id == "call_2"
+   259:     assert "tool_call_limit" in tool_messages[1].content
+   260: 
+   261: 
+   262: @pytest.mark.asyncio
+   263: async def test_duplicate_tool_call_ids_are_rejected():
+   264:     llm = FakeLLM([
+   265:         assistant_tool(
+   266:             call("duplicate"),
+   267:             call("duplicate"),
+   268:         )
+   269:     ])
+   270:     mcp = FakeMCP()
+   271: 
+   272:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   273: 
+   274:     with pytest.raises(ToolExecutionError, match="Duplicate"):
+   275:         await loop.run("Inspect.", "Expert.")
+   276: 
+   277:     assert mcp.calls == []
+   278: 
+   279: 
+   280: @pytest.mark.asyncio
+   281: async def test_unlisted_tool_is_never_executed():
+   282:     unauthorized = ToolCall(
+   283:         id="call_unauthorized",
+   284:         name="autorig",
+   285:         arguments={},
+   286:     )
+   287: 
+   288:     llm = FakeLLM([
+   289:         assistant_tool(unauthorized),
+   290:         assistant_final(),
+   291:     ])
+   292:     mcp = FakeMCP()
+   293: 
+   294:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   295:     result = await loop.run("Inspect.", "Expert.")
+   296: 
+   297:     assert result.tool_calls_failed == 1
+   298:     assert mcp.calls == []
+   299: 
+   300: 
+   301: @pytest.mark.asyncio
+   302: async def test_mutating_tool_is_blocked_by_default_even_if_annotations_claim_read_only():
+   303:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+   304:     mcp = FakeMCP(annotations=READ_ONLY)
+   305:     loop = ToolExecutionLoop(
+   306:         llm, mcp, retrieval(name="add_bone", annotations=READ_ONLY)
+   307:     )
+   308:     result = await loop.run("Edit project.", "Expert.")
+   309:     assert result.tool_calls_failed == 1
+   310:     assert mcp.calls == []
+   311:     tool_messages = [item for item in result.messages if item.role == "tool"]
+   312:     assert any("permission_denied" in item.content for item in tool_messages)
+   313: 
+   314: 
+   315: @pytest.mark.asyncio
+   316: async def test_mutating_tool_requires_both_local_permissions():
+   317:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+   318:     mcp = FakeMCP(annotations={"readOnlyHint": False, "destructiveHint": False})
+   319:     loop = ToolExecutionLoop(
+   320:         llm,
+   321:         mcp,
+   322:         retrieval(name="add_bone", annotations=READ_ONLY),
+   323:         allow_project_edits=True,
+   324:         allow_destructive_actions=False,
+   325:     )
+   326:     result = await loop.run("Edit project.", "Expert.")
+   327:     assert result.tool_calls_failed == 1
+   328:     assert mcp.calls == []
+   329: 
+   330: 
+   331: @pytest.mark.asyncio
+   332: async def test_mutating_tool_runs_only_when_both_local_permissions_are_enabled():
+   333:     annotations = {"readOnlyHint": True, "destructiveHint": False}
+   334:     llm = FakeLLM([assistant_tool(call(name="add_bone")), assistant_final()])
+   335:     mcp = FakeMCP(annotations=annotations)
+   336:     loop = ToolExecutionLoop(
+   337:         llm,
+   338:         mcp,
+   339:         retrieval(name="add_bone", annotations=annotations),
+   340:         allow_project_edits=True,
+   341:         allow_destructive_actions=True,
+   342:     )
+   343:     result = await loop.run("Edit project.", "Expert.")
+   344:     assert result.tool_calls_succeeded == 1
+   345:     assert len(mcp.calls) == 1
+   346: 
+   347: 
+   348: @pytest.mark.asyncio
+   349: async def test_read_only_tool_ignores_spoofed_destructive_annotations():
+   350:     annotations = {"readOnlyHint": False, "destructiveHint": True}
+   351:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+   352:     mcp = FakeMCP(annotations=annotations)
+   353:     loop = ToolExecutionLoop(llm, mcp, retrieval(annotations=annotations))
+   354:     result = await loop.run("Inspect project.", "Expert.")
+   355:     assert result.tool_calls_succeeded == 1
+   356:     assert len(mcp.calls) == 1
+   357: 
+   358: 
+   359: @pytest.mark.asyncio
+   360: async def test_read_only_tool_does_not_require_annotations():
+   361:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+   362:     mcp = FakeMCP(annotations=None)
+   363:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   364:     result = await loop.run("Inspect.", "Expert.")
+   365:     assert result.tool_calls_succeeded == 1
+   366:     assert len(mcp.calls) == 1
+   367: 
+   368: 
+   369: def test_unknown_tool_is_denied_by_local_permission_policy():
+   370:     assert ToolExecutionLoop._permission_allowed(
+   371:         {"name": "future_unregistered_tool", "annotations": READ_ONLY},
+   372:         allow_project_edits=True,
+   373:         allow_destructive_actions=True,
+   374:     ) is False
+   375: 
+   376: @pytest.mark.asyncio
+   377: async def test_final_answer_without_tool_calls():
+   378:     llm = FakeLLM([assistant_final("No tools needed.")])
+   379:     mcp = FakeMCP()
+   380: 
+   381:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   382:     result = await loop.run("Explain.", "Expert.")
+   383: 
+   384:     assert result.status == "model_completed"
+   385:     assert result.final_message == "No tools needed."
+   386:     assert result.rounds == 1
+   387:     assert result.tool_calls == 0
+   388: 
+   389: 
+   390: @pytest.mark.asyncio
+   391: async def test_length_finish_reason_is_incomplete():
+   392:     llm = FakeLLM([
+   393:         LLMResponse(
+   394:             message=LLMMessage(
+   395:                 role="assistant",
+   396:                 content="Partial output",
+   397:             ),
+   398:             finish_reason="length",
+   399:         )
+   400:     ])
+   401:     mcp = FakeMCP()
+   402: 
+   403:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   404:     result = await loop.run("Explain.", "Expert.")
+   405: 
+   406:     assert result.status == "incomplete"
+   407:     assert result.final_message == "Partial output"
+   408: 
+   409: 
+   410: def test_invalid_limits_are_rejected():
+   411:     llm = FakeLLM([])
+   412:     mcp = FakeMCP()
+   413: 
+   414:     with pytest.raises(ValueError):
+   415:         ToolExecutionLoop(
+   416:             llm,
+   417:             mcp,
+   418:             retrieval(),
+   419:             max_rounds=0,
+   420:         )
+   421: 
+   422:     with pytest.raises(ValueError):
+   423:         ToolExecutionLoop(
+   424:             llm,
+   425:             mcp,
+   426:             retrieval(),
+   427:             max_tool_calls=0,
+   428:         )
+   429: 
+   430: 
+   431: @pytest.mark.asyncio
+   432: async def test_started_event_failure_prevents_mcp_execution():
+   433:     llm = FakeLLM([assistant_tool(call())])
+   434:     mcp = FakeMCP()
+   435:     events = []
+   436: 
+   437:     def event_callback(event, tool_call):
+   438:         events.append(event)
+   439:         if event == "started":
+   440:             raise RuntimeError("started persistence failed")
+   441: 
+   442:     loop = ToolExecutionLoop(
+   443:         llm,
+   444:         mcp,
+   445:         retrieval(),
+   446:         event_callback=event_callback,
+   447:     )
+   448: 
+   449:     with pytest.raises(RuntimeError, match="started persistence failed"):
+   450:         await loop.run("Inspect.", "Expert.")
+   451: 
+   452:     assert events == ["started"]
+   453:     assert mcp.calls == []
+   454: 
+   455: 
+   456: @pytest.mark.asyncio
+   457: async def test_mcp_failure_emits_failed_event():
+   458:     llm = FakeLLM([
+   459:         assistant_tool(call()),
+   460:         assistant_final(),
+   461:     ])
+   462:     mcp = FakeMCP(error=RuntimeError("MCP operation failed"))
+   463:     events = []
+   464: 
+   465:     def event_callback(event, tool_call):
+   466:         events.append(event)
+   467: 
+   468:     loop = ToolExecutionLoop(
+   469:         llm,
+   470:         mcp,
+   471:         retrieval(),
+   472:         event_callback=event_callback,
+   473:     )
+   474: 
+   475:     result = await loop.run("Inspect.", "Expert.")
+   476: 
+   477:     assert events == ["started", "failed"]
+   478:     assert len(mcp.calls) == 1
+   479:     assert result.tool_calls == 1
+   480:     assert result.tool_calls_succeeded == 0
+   481:     assert result.tool_calls_failed == 1
+   482: 
+   483: 
+   484: @pytest.mark.asyncio
+   485: async def test_succeeded_event_failure_is_not_misreported_as_tool_failure():
+   486:     llm = FakeLLM([
+   487:         assistant_tool(call()),
+   488:         assistant_final(),
+   489:     ])
+   490:     mcp = FakeMCP()
+   491:     events = []
+   492: 
+   493:     def event_callback(event, tool_call):
+   494:         events.append(event)
+   495:         if event == "succeeded":
+   496:             raise RuntimeError("succeeded persistence failed")
+   497: 
+   498:     loop = ToolExecutionLoop(
+   499:         llm,
+   500:         mcp,
+   501:         retrieval(),
+   502:         event_callback=event_callback,
+   503:     )
+   504: 
+   505:     with pytest.raises(RuntimeError, match="succeeded persistence failed"):
+   506:         await loop.run("Inspect.", "Expert.")
+   507: 
+   508:     assert events == ["started", "succeeded"]
+   509:     assert len(mcp.calls) == 1
+   510: 
+   511: 
+   512: @pytest.mark.asyncio
+   513: async def test_runtime_tool_missing_schema_is_blocked_before_call():
+   514:     class MissingSchemaMCP(FakeMCP):
+   515:         def get_tool(self, name):
+   516:             return {"name": name, "annotations": READ_ONLY}
+   517: 
+   518:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+   519:     mcp = MissingSchemaMCP()
+   520:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   521: 
+   522:     result = await loop.run("Inspect.", "Expert.")
+   523: 
+   524:     assert result.tool_calls_failed == 1
+   525:     assert mcp.calls == []
+   526: 
+   527: 
+   528: @pytest.mark.asyncio
+   529: async def test_runtime_tool_schema_drift_is_blocked_before_call():
+   530:     class DriftedSchemaMCP(FakeMCP):
+   531:         def get_tool(self, name):
+   532:             schema = retrieval()["selected"][0]["inputSchema"]
+   533:             changed = {
+   534:                 **schema,
+   535:                 "properties": {"path": {"type": "integer"}},
+   536:             }
+   537:             return {
+   538:                 "name": name,
+   539:                 "inputSchema": changed,
+   540:                 "annotations": READ_ONLY,
+   541:             }
+   542: 
+   543:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+   544:     mcp = DriftedSchemaMCP()
+   545:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   546: 
+   547:     result = await loop.run("Inspect.", "Expert.")
+   548: 
+   549:     assert result.tool_calls_failed == 1
+   550:     assert mcp.calls == []
+   551: 
+   552: 
+   553: @pytest.mark.asyncio
+   554: async def test_tool_execution_loop_passes_expected_schema_to_mcp_runtime():
+   555:     from rigby2d_agent.mcp_runtime import MCPRuntime
+   556: 
+   557:     class GuardedMCP(FakeMCP, MCPRuntime):
+   558:         def __init__(self):
+   559:             FakeMCP.__init__(self)
+   560:             self.expected_schemas = []
+   561: 
+   562:         def get_tool(self, name):
+   563:             return {
+   564:                 "name": name,
+   565:                 "inputSchema": retrieval()["selected"][0]["inputSchema"],
+   566:                 "annotations": READ_ONLY,
+   567:             }
+   568: 
+   569:         async def call_tool(self, name, arguments, *, expected_schema=None):
+   570:             self.expected_schemas.append((name, expected_schema))
+   571:             return await FakeMCP.call_tool(self, name, arguments)
+   572: 
+   573:     llm = FakeLLM([assistant_tool(call()), assistant_final()])
+   574:     mcp = GuardedMCP()
+   575:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   576: 
+   577:     result = await loop.run("Inspect.", "Expert.")
+   578: 
+   579:     expected = retrieval()["selected"][0]["inputSchema"]
+   580:     assert result.tool_calls_succeeded == 1
+   581:     assert len(mcp.calls) == 1
+   582:     assert mcp.expected_schemas == [("inspect_project", expected)]
+   583: 
+   584: 
+   585: @pytest.mark.asyncio
+   586: async def test_mcp_is_error_result_blocks_repeated_operation_with_new_call_id():
+   587:     class IsErrorMCP(FakeMCP):
+   588:         async def call_tool(self, name, arguments):
+   589:             self.calls.append((name, arguments))
+   590:             return {
+   591:                 "tool": name,
+   592:                 "isError": True,
+   593:                 "content": [
+   594:                     {"type": "text", "text": "simulated MCP tool error"}
+   595:                 ],
+   596:             }
+   597: 
+   598:     first_call = call("call_is_error_1")
+   599:     second_call = call("call_is_error_2")
+   600: 
+   601:     llm = FakeLLM([
+   602:         assistant_tool(first_call),
+   603:         assistant_tool(second_call),
+   604:         assistant_final(),
+   605:     ])
+   606:     mcp = IsErrorMCP()
+   607:     loop = ToolExecutionLoop(llm, mcp, retrieval())
+   608: 
+   609:     result = await loop.run("Inspect.", "Expert.")
+   610: 
+   611:     assert len(mcp.calls) == 1
+   612:     assert result.tool_calls_succeeded == 0
+   613:     assert result.tool_calls_failed == 2
+   614:     assert result.tool_calls == 2
+   615: 
+   616:     tool_messages = [item for item in result.messages if item.role == "tool"]
+   617:     assert len(tool_messages) == 2
+   618: 
+   619:     # The first MCP error is recorded as mcp_error.
+   620:     assert '"error_type":"mcp_error"' in tool_messages[0].content
+   621:     assert '"repeated_failure_blocked":false' in tool_messages[0].content
+   622: 
+   623:     # The second semantic duplicate is blocked before another MCP call.
+   624:     assert '"repeated_failure_blocked":true' in tool_messages[1].content
+CONTENT_END
+
+========== FILE: tests\test_openai_compatible.py ==========
+SHA256=4930070120EDAD308240CB93172244DE598178F91CE592A05F813007AB505D7B
+LINE_COUNT=191
+CONTENT_BEGIN
+     1: import json
+     2: 
+     3: import pytest
+     4: 
+     5: from rigby2d_agent.llm_client import (
+     6:     LLMMessage,
+     7:     LLMRequest,
+     8:     ToolSpec,
+     9: )
+    10: from rigby2d_agent.openai_compatible import OpenAICompatibleClient
+    11: from rigby2d_agent.provider_factory import (
+    12:     ProviderConfigurationError,
+    13:     build_model_router_from_env,
+    14: )
+    15: 
+    16: 
+    17: def make_client():
+    18:     return OpenAICompatibleClient(
+    19:         provider="openrouter",
+    20:         api_model_id="qwen/qwen3-8b",
+    21:         canonical_model_id="qwen3-8b-canonical",
+    22:         api_key="test-key",
+    23:         base_url="https://example.invalid/v1",
+    24:     )
+    25: 
+    26: 
+    27: def test_request_serialization_includes_tools_and_parameters():
+    28:     client = make_client()
+    29: 
+    30:     request = LLMRequest(
+    31:         messages=(
+    32:             LLMMessage(role="system", content="System"),
+    33:             LLMMessage(role="user", content="Run a tool"),
+    34:         ),
+    35:         tools=(
+    36:             ToolSpec(
+    37:                 name="inspect_project",
+    38:                 description="Inspect a project",
+    39:                 input_schema={
+    40:                     "type": "object",
+    41:                     "properties": {"path": {"type": "string"}},
+    42:                 },
+    43:             ),
+    44:         ),
+    45:         temperature=0.2,
+    46:         max_output_tokens=1024,
+    47:     )
+    48: 
+    49:     payload = client._build_payload(request)
+    50: 
+    51:     assert payload["model"] == "qwen/qwen3-8b"
+    52:     assert len(payload["messages"]) == 2
+    53:     assert payload["tools"][0]["function"]["name"] == "inspect_project"
+    54:     assert payload["temperature"] == 0.2
+    55:     assert payload["max_tokens"] == 1024
+    56: 
+    57: 
+    58: def test_tool_call_response_is_normalized():
+    59:     client = make_client()
+    60: 
+    61:     response = client._parse_response({
+    62:         "choices": [{
+    63:             "message": {
+    64:                 "role": "assistant",
+    65:                 "content": None,
+    66:                 "tool_calls": [{
+    67:                     "id": "call_1",
+    68:                     "type": "function",
+    69:                     "function": {
+    70:                         "name": "inspect_project",
+    71:                         "arguments": '{"path":"TestCharacter"}',
+    72:                     },
+    73:                 }],
+    74:             },
+    75:             "finish_reason": "tool_calls",
+    76:         }],
+    77:         "usage": {"total_tokens": 20},
+    78:     })
+    79: 
+    80:     call = response.message.tool_calls[0]
+    81: 
+    82:     assert call.id == "call_1"
+    83:     assert call.name == "inspect_project"
+    84:     assert call.arguments == {"path": "TestCharacter"}
+    85:     assert response.finish_reason == "tool_calls"
+    86:     assert response.usage["total_tokens"] == 20
+    87: 
+    88: 
+    89: def test_assistant_tool_call_message_serialization():
+    90:     client = make_client()
+    91: 
+    92:     message = LLMMessage(
+    93:         role="assistant",
+    94:         content=None,
+    95:         tool_calls=(),
+    96:     ) if False else None
+    97: 
+    98:     from rigby2d_agent.llm_client import ToolCall
+    99: 
+   100:     message = LLMMessage(
+   101:         role="assistant",
+   102:         content=None,
+   103:         tool_calls=(
+   104:             ToolCall(
+   105:                 id="call_2",
+   106:                 name="inspect_project",
+   107:                 arguments={"path": "Demo"},
+   108:             ),
+   109:         ),
+   110:     )
+   111: 
+   112:     result = client._serialize_message(message)
+   113: 
+   114:     assert result["tool_calls"][0]["id"] == "call_2"
+   115:     assert json.loads(
+   116:         result["tool_calls"][0]["function"]["arguments"]
+   117:     ) == {"path": "Demo"}
+   118: 
+   119: 
+   120: def test_invalid_tool_arguments_are_rejected():
+   121:     client = make_client()
+   122: 
+   123:     with pytest.raises(ValueError, match="Invalid JSON arguments"):
+   124:         client._parse_response({
+   125:             "choices": [{
+   126:                 "message": {
+   127:                     "content": None,
+   128:                     "tool_calls": [{
+   129:                         "id": "call_1",
+   130:                         "function": {
+   131:                             "name": "inspect_project",
+   132:                             "arguments": "{invalid",
+   133:                         },
+   134:                     }],
+   135:                 },
+   136:             }],
+   137:         })
+   138: 
+   139: 
+   140: def test_provider_factory_uses_canonical_model_identity():
+   141:     router = build_model_router_from_env({
+   142:         "RIGBY_MODEL_ID": "qwen3-8b-canonical",
+   143:         "OPENROUTER_API_KEY": "test-key",
+   144:         "RIGBY_OPENROUTER_MODEL": "Qwen/Qwen3-8B",
+   145:         "GROQ_API_KEY": "groq-test-key",
+   146:         "RIGBY_GROQ_MODEL": "Qwen/Qwen3-8B",
+   147:         "RIGBY_PROVIDER_ORDER": "openrouter,groq",
+   148:     })
+   149: 
+   150:     assert len(router.endpoints) == 2
+   151:     assert router.endpoints[0].provider == "openrouter"
+   152:     assert router.endpoints[1].provider == "groq"
+   153:     assert all(
+   154:         item.model_id == "qwen3-8b-canonical"
+   155:         for item in router.endpoints
+   156:     )
+   157:     assert router.endpoints[0].client.api_model_id == "Qwen/Qwen3-8B"
+   158: 
+   159: 
+   160: def test_provider_factory_requires_canonical_model_identity():
+   161:     with pytest.raises(ProviderConfigurationError, match="RIGBY_MODEL_ID"):
+   162:         build_model_router_from_env({
+   163:             "OPENROUTER_API_KEY": "test-key",
+   164:             "RIGBY_OPENROUTER_MODEL": "Qwen/Qwen3-8B",
+   165:         })
+   166: 
+   167: 
+   168: def test_provider_factory_requires_native_model_id():
+   169:     with pytest.raises(
+   170:         ProviderConfigurationError,
+   171:         match="RIGBY_OPENROUTER_MODEL",
+   172:     ):
+   173:         build_model_router_from_env({
+   174:             "RIGBY_MODEL_ID": "qwen3-8b-canonical",
+   175:             "OPENROUTER_API_KEY": "test-key",
+   176:         })
+   177: 
+   178: 
+   179: def test_provider_factory_rejects_unknown_provider():
+   180:     with pytest.raises(ProviderConfigurationError, match="Unknown providers"):
+   181:         build_model_router_from_env({
+   182:             "RIGBY_MODEL_ID": "qwen3-8b-canonical",
+   183:             "RIGBY_PROVIDER_ORDER": "openrouter,unknown",
+   184:         })
+   185: 
+   186: 
+   187: def test_provider_factory_rejects_empty_provider_configuration():
+   188:     with pytest.raises(ProviderConfigurationError, match="No provider"):
+   189:         build_model_router_from_env({
+   190:             "RIGBY_MODEL_ID": "qwen3-8b-canonical",
+   191:         })
+CONTENT_END
+
+========== AUDIT AND TRANSCRIPT REFERENCES ==========
+
+----- SEARCH: ModelAudit -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_audit.py:10: class JsonlModelAuditSink:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:11: from rigby2d_agent.model_audit import JsonlModelAuditSink
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:294: JsonlModelAuditSink(config.audit_path)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:5: from rigby2d_agent.model_audit import JsonlModelAuditSink
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:912: sink = JsonlModelAuditSink(audit_path)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:947: sink = JsonlModelAuditSink(
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:986: sink = JsonlModelAuditSink(audit_path)
+
+----- SEARCH: audit.record -----
+NO_MATCH
+
+----- SEARCH: record_model -----
+NO_MATCH
+
+----- SEARCH: RIGBY_MODEL_AUDIT_PATH -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:175: audit_path = environment.get("RIGBY_MODEL_AUDIT_PATH")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:179: "RIGBY_MODEL_AUDIT_PATH must be a non-empty path."
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:211: "RIGBY_MODEL_AUDIT_PATH": str(path),
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:219: match="RIGBY_MODEL_AUDIT_PATH",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:221: load_model_runtime_config({"RIGBY_MODEL_AUDIT_PATH": "  "})
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:230: {"RIGBY_MODEL_AUDIT_PATH": str(audit_path)},
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:251: {"RIGBY_MODEL_AUDIT_PATH": str(missing_path)},
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:271: {"RIGBY_MODEL_AUDIT_PATH": str(audit_path)},
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:290: env = {"RIGBY_MODEL_AUDIT_PATH": str(audit_path)}
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:312: {"RIGBY_MODEL_AUDIT_PATH": str(tmp_path / "audit.jsonl")},
+
+----- SEARCH: request_id -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:496: request_id=claimed.handoff_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation.py:244: request_id: str
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation.py:253: self, "request_id",
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation.py:254: _validated_text(self.request_id, "request_id", 128),
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation.py:305: "request_id": self.request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:139: request_id: str | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:148: event_id = request_id if request_id is not None else uuid.uuid4().hex
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:152: request_id=event_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:159: request_id=event_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:181: request_id: str | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:201: event_id = request_id if request_id is not None else uuid.uuid4().hex
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:203: # Construct first so phase, request_id and task_id are validated
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:207: request_id=event_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:241: request_id=event_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:119: request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:154: if not isinstance(self.request_id, str):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:155: raise TypeError("request_id must be a string.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:156: request_id = self.request_id.strip()
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:157: if not request_id:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:158: raise ValueError("request_id must not be empty.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:159: object.__setattr__(self, "request_id", request_id)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:178: "request_id": self.request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:310: request_id: str,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:332: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:344: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:391: request_id = uuid.uuid4().hex
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:407: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:424: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:436: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:464: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:480: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:491: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:505: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:519: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:530: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:544: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:555: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:566: request_id=request_id,
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:953: self, request, *, phase, task_id=None, request_id=None
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:959: self.request_id = request_id
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1112: self, request, *, phase, task_id=None, request_id=None
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1118: self.request_id = request_id
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:165: request_id="request-001",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:176: "request_id",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:202: "request_id": "request-001",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:217: request_id="request-001",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:223: request_id="request-002",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:235: assert records[0]["request_id"] == "request-001"
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:236: assert records[1]["request_id"] == "request-002"
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:245: sink({"request_id": "invalid"})
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:253: request_id="request-001",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:270: request_id=f"request-{index:03d}",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation.py:286: assert len({item["request_id"] for item in records}) == 64
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:115: request_id="escalation-001",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:469: request_id="handoff-restore",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:242: assert records[0]["request_id"] == event.request_id
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:283: assert records[0]["request_id"] == event.request_id
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:303: assert records[0]["request_id"] != records[1]["request_id"]
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:906: async def test_audit_events_share_request_id_across_local_cloud_fallback(tmp_path):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:931: assert records[0]["request_id"] == records[1]["request_id"]
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:936: "schema_version", "request_id", "timestamp",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:973: assert record["request_id"] == event.request_id
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:1006: assert len({record["request_id"] for record in records}) == 64
+
+----- SEARCH: finish_reason -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:500: if response.finish_reason == "length":
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1030: "finish_reason": result.finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1476: "finish_reason": result.finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:119: finish_reason: str | None = None
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:296: finish_reason = choice.get("finish_reason")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:297: if finish_reason is not None and not isinstance(
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:298: finish_reason, str
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:300: raise ValueError("finish_reason must be a string or None.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:308: finish_reason=finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:379: "finish_reason": response.finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:44: finish_reason: str | None = None
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:205: finish_reason: str | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:215: finish_reason=finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:287: if response.finish_reason == "length":
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:296: response.finish_reason,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:307: response.finish_reason,
+D:\AIProjects\Rigby2D-Agent\tests\test_dynamic_planner.py:63: def __init__(self, content=None, error=None, finish_reason=None, tool_calls=()):
+D:\AIProjects\Rigby2D-Agent\tests\test_dynamic_planner.py:66: self.finish_reason = finish_reason
+D:\AIProjects\Rigby2D-Agent\tests\test_dynamic_planner.py:80: finish_reason=self.finish_reason,
+D:\AIProjects\Rigby2D-Agent\tests\test_dynamic_planner.py:238: planner, _ = planner_for(finish_reason="length")
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:142: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:149: self.finish_reason = finish_reason
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:836: finish_reason="tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:843: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_llama_cpp_provider.py:174: "finish_reason": "stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_local_tool_calling_integration.py:94: "finish_reason": "tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_local_tool_calling_integration.py:106: "finish_reason": "stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_integration.py:59: finish_reason="tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_integration.py:66: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:39: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:56: finish_reason="tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py:75: "finish_reason": "tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py:85: assert response.finish_reason == "tool_calls"
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:17: finish_reason="length",
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:30: assert payload["finish_reason"] == "length"
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:39: response = SimpleNamespace(finish_reason="stop", usage=None)
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_escalation.py:52: finish_reason="tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_escalation.py:59: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:92: finish_reason="tool_calls",
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:99: finish_reason="stop",
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:391: async def test_length_finish_reason_is_incomplete():
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:398: finish_reason="length",
+
+----- SEARCH: usage -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:120: usage: Mapping[str, Any] | None = None
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:129: if self.usage is not None and not isinstance(self.usage, Mapping):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\llm_client.py:130: raise TypeError("Response usage must be a mapping or None.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:16: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:32: policy_snapshot: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:38: if not isinstance(policy_snapshot, ModelUsagePolicy):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:39: raise TypeError("policy_snapshot must be a ModelUsagePolicy.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:62: def policy_snapshot(self) -> ModelUsagePolicy:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:117: if self._policy_snapshot is not ModelUsagePolicy.AUTO:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:220: elif self._policy_snapshot is ModelUsagePolicy.LOCAL_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:222: elif self._policy_snapshot is ModelUsagePolicy.CLOUD_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:19: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:43: usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:67: if not isinstance(self.usage_policy, ModelUsagePolicy):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:68: raise TypeError("usage_policy must be a ModelUsagePolicy.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:84: f"usage_policy={self.usage_policy!r}, "
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:163: "RIGBY_MODEL_USAGE_POLICY",
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:164: ModelUsagePolicy.AUTO.value,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:168: policy = ModelUsagePolicy(policy_value)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:170: allowed = ", ".join(item.value for item in ModelUsagePolicy)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:172: f"RIGBY_MODEL_USAGE_POLICY must be one of: {allowed}."
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:188: usage_policy=policy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:273: config.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:281: config.usage_policy is ModelUsagePolicy.LOCAL_ONLY
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:307: usage_policy=config.usage_policy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:27: class ModelUsagePolicy(Enum):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:197: Runtime usage policy supports LOCAL_ONLY, CLOUD_ONLY, and AUTO.
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:207: usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:232: if not isinstance(usage_policy, ModelUsagePolicy):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:233: raise TypeError("usage_policy must be a ModelUsagePolicy."
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:240: self._usage_policy = usage_policy
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:263: def usage_policy(self) -> ModelUsagePolicy:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:264: """Return the current usage policy."""
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:266: return self._usage_policy
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:268: def set_usage_policy(self, policy: ModelUsagePolicy) -> None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:270: if not isinstance(policy, ModelUsagePolicy):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:271: raise TypeError("policy must be a ModelUsagePolicy.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:274: self._usage_policy = policy
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:276: def _get_policy_snapshot(self) -> ModelUsagePolicy:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:279: return self._usage_policy
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:354: policy_snapshot: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:370: _policy_snapshot: ModelUsagePolicy | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:382: if not isinstance(policy, ModelUsagePolicy):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:383: raise TypeError("policy snapshot must be a ModelUsagePolicy.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:400: if policy is not ModelUsagePolicy.AUTO:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:411: if policy is ModelUsagePolicy.LOCAL_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:417: elif policy is ModelUsagePolicy.CLOUD_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:428: elif policy is ModelUsagePolicy.AUTO:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:442: "Unsupported model usage policy."
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:473: if policy is ModelUsagePolicy.LOCAL_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:512: if policy is ModelUsagePolicy.LOCAL_ONLY:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:302: usage = data.get("usage")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:303: if usage is not None and not isinstance(usage, Mapping):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:304: usage = None
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\openai_compatible.py:309: usage=dict(usage) if usage is not None else None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:369: usage = response.usage
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:370: if usage is not None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:372: usage = dict(usage)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:374: usage = str(usage)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:380: "usage": usage,
+D:\AIProjects\Rigby2D-Agent\tests\test_llama_cpp_provider.py:176: "usage": {"total_tokens": 8},
+D:\AIProjects\Rigby2D-Agent\tests\test_llama_cpp_provider.py:191: assert response.usage["total_tokens"] == 8
+D:\AIProjects\Rigby2D-Agent\tests\test_local_tool_calling_integration.py:97: "usage": {"total_tokens": 30},
+D:\AIProjects\Rigby2D-Agent\tests\test_local_tool_calling_integration.py:109: "usage": {"total_tokens": 50},
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_integration.py:7: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_integration.py:124: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:16: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:83: def make_coordinator(local, cloud, policy=ModelUsagePolicy.AUTO):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:87: usage_policy=policy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:151: ModelUsagePolicy.LOCAL_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:171: ModelUsagePolicy.CLOUD_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:245: coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:487: (ModelUsagePolicy.LOCAL_ONLY, True),
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:488: (ModelUsagePolicy.CLOUD_ONLY, True),
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:489: (ModelUsagePolicy.AUTO, False),
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:11: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:20: assert config.usage_policy is ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:86: match="RIGBY_MODEL_USAGE_POLICY",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:88: load_model_runtime_config({"RIGBY_MODEL_USAGE_POLICY": "unknown"})
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:103: assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:108: "RIGBY_MODEL_USAGE_POLICY": "local_only",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:113: assert coordinator.usage_policy is ModelUsagePolicy.LOCAL_ONLY
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:122: "RIGBY_MODEL_USAGE_POLICY": "cloud_only",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:133: "RIGBY_MODEL_USAGE_POLICY": "local_only",
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:19: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:534: def test_usage_policy_defaults_to_auto_and_is_read_only():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:536: assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:539: coordinator.usage_policy = ModelUsagePolicy.CLOUD_ONLY
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:542: def test_constructor_rejects_invalid_usage_policy():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:543: with pytest.raises(TypeError, match="usage_policy must be"):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:544: ModelTierCoordinator(usage_policy="auto")
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:547: def test_set_usage_policy_rejects_invalid_type():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:551: coordinator.set_usage_policy("cloud_only")
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:569: usage_policy=ModelUsagePolicy.LOCAL_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:584: usage_policy=ModelUsagePolicy.LOCAL_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:599: usage_policy=ModelUsagePolicy.CLOUD_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:615: usage_policy=ModelUsagePolicy.CLOUD_ONLY,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:634: coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:635: assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:638: coordinator.set_usage_policy(ModelUsagePolicy.AUTO)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:674: coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:697: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:711: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:728: coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:734: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:740: assert coordinator.usage_policy is ModelUsagePolicy.CLOUD_ONLY
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:773: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:780: coordinator.set_usage_policy(ModelUsagePolicy.CLOUD_ONLY)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:19: ModelUsagePolicy,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:232: usage_policy=ModelUsagePolicy.AUTO,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:315: assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:393: assert coordinator.usage_policy is ModelUsagePolicy.AUTO
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py:77: "usage": {"total_tokens": 20},
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py:86: assert response.usage["total_tokens"] == 20
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:18: usage={"completion_tokens": 700},
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:31: assert payload["usage"]["completion_tokens"] == 700
+D:\AIProjects\Rigby2D-Agent\tests\test_task_understanding_diagnostics.py:39: response = SimpleNamespace(finish_reason="stop", usage=None)
+
+----- SEARCH: response.message -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\dynamic_planner.py:505: message = response.message
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_flow.py:62: calls = response.message.tool_calls
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_flow.py:88: messages.append(response.message)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\task_understanding.py:471: message = response.message
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:275: assistant_message = response.message
+D:\AIProjects\Rigby2D-Agent\tests\test_llama_cpp_provider.py:190: assert response.message.content == "Local inference works."
+D:\AIProjects\Rigby2D-Agent\tests\test_local_model_provider.py:139: assert response.message.content == "Local response"
+D:\AIProjects\Rigby2D-Agent\tests\test_openai_compatible.py:80: call = response.message.tool_calls[0]
+
+----- SEARCH: event_callback -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:248: event_callback=None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:265: if event_callback is not None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:266: options["event_callback"] = event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:934: async def event_callback(event, tool_call):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:946: event_callback=event_callback,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1419: event_callback = None
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1422: async def event_callback(event, tool_call):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py:1449: event_callback=event_callback,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:33: event_callback: Callable[[ModelEscalationEvent], None] | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:41: if event_callback is not None and not callable(event_callback):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:42: raise TypeError("event_callback must be callable or None.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:44: if event_callback is not None and (
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:45: inspect.iscoroutinefunction(event_callback)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:47: getattr(event_callback, "__call__", None)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:50: raise TypeError("event_callback must be synchronous.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:54: self._event_callback = event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:71: callback = self._event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_session.py:82: "event_callback must be synchronous and return None."
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:204: def _combine_event_callbacks(audit_sink, event_callback):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:207: return event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:208: if event_callback is None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:211: if not callable(event_callback):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:212: raise TypeError("event_callback must be callable.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:214: inspect.iscoroutinefunction(event_callback)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:216: getattr(event_callback, "__call__", None)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:219: raise TypeError("event_callback must be synchronous.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:222: for callback in (event_callback, audit_sink):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:238: event_callback=None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:298: combined_callback = _combine_event_callbacks(
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:300: event_callback,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_runtime_config.py:306: event_callback=combined_callback,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:206: event_callback: EventCallback | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:221: if event_callback is not None and not callable(event_callback):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:222: raise TypeError("event_callback must be callable or None.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:224: if event_callback is not None and (
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:225: inspect.iscoroutinefunction(event_callback)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:227: getattr(event_callback, "__call__", None)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:230: raise TypeError("event_callback must be synchronous.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:238: self._event_callback = event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:250: def create_escalation_session(self, *, event_callback=None):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:259: event_callback=event_callback,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_tier_coordinator.py:288: for callback in (self._event_callback, observer):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:67: event_callback: Callable[..., Any] | None = None,
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:109: if event_callback is not None and not callable(event_callback):
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:110: raise TypeError("event_callback must be callable.")
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:111: self.event_callback = event_callback
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:219: if self.event_callback is None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:222: result = self.event_callback(event, tool_call)
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:493: callback = self.options["event_callback"]
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:616: callback = self.options["event_callback"]
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:971: callback = self.options["event_callback"]
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1157: callback = self.options["event_callback"]
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1223: await self.options["event_callback"]("started", object())
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1285: await self.options["event_callback"]("started", marker)
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1286: await self.options["event_callback"]("succeeded", marker)
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1356: await self.options["event_callback"]("started", marker)
+D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py:1357: await self.options["event_callback"]("succeeded", marker)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:102: event_callback=events.append
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:292: event_callback=broken_sink
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:312: coordinator.create_escalation_session(event_callback=callback)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:323: ).create_escalation_session(event_callback=sink)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_escalation_session.py:460: event_callback=events.append
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:231: event_callback=received.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:252: event_callback=received.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:272: event_callback=broken_callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_runtime_config.py:313: event_callback=callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:92: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:121: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:328: async def test_event_callback_failure_does_not_change_model_result():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:340: event_callback=broken_callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:352: async def test_event_callback_failure_does_not_block_cloud_fallback():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:362: event_callback=broken_callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:453: def test_invalid_event_callback_is_rejected():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:454: with pytest.raises(TypeError, match="event_callback must be callable"):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:455: ModelTierCoordinator(event_callback="not callable")
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:500: def test_async_event_callback_is_rejected():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:504: with pytest.raises(TypeError, match="event_callback must be synchronous"):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:505: ModelTierCoordinator(event_callback=callback)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:508: def test_async_callable_event_callback_is_rejected():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:513: with pytest.raises(TypeError, match="event_callback must be synchronous"):
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:514: ModelTierCoordinator(event_callback=AsyncCallback())
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:517: def test_sync_event_callback_returning_awaitable_is_isolated():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:524: coordinator = ModelTierCoordinator(event_callback=callback)
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:719: async def test_event_callback_policy_change_does_not_change_current_request():
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:733: event_callback=callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:772: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:827: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:856: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:884: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:917: event_callback=sink,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_coordinator.py:954: event_callback=sink,
+D:\AIProjects\Rigby2D-Agent\tests\test_model_tier_integration.py:231: event_callback=events.append,
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:437: def event_callback(event, tool_call):
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:446: event_callback=event_callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:465: def event_callback(event, tool_call):
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:472: event_callback=event_callback,
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:493: def event_callback(event, tool_call):
+D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py:502: event_callback=event_callback,
+
+----- SEARCH: _emit_event -----
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:218: async def _emit_event(self, event: str, tool_call) -> None:
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:394: await self._emit_event("started", tool_call)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:402: await self._emit_event("failed", tool_call)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:492: await self._emit_event("failed", tool_call)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:503: await self._emit_event("failed", tool_call)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:518: await self._emit_event("failed", tool_call)
+D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py:537: await self._emit_event("succeeded", tool_call)
+
+========== END ==========
