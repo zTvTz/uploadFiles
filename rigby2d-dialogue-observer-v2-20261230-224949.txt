@@ -1,0 +1,23 @@
+PHASE=SOURCE_PRECHECK
+SOURCE_MATCH=src/rigby2d_agent/llm_client.py
+SOURCE_MATCH=src/rigby2d_agent/model_tier_coordinator.py
+SOURCE_MATCH=src/rigby2d_agent/model_runtime_config.py
+SOURCE_MATCH=src/rigby2d_agent/tool_execution_loop.py
+SOURCE_MATCH=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_VERIFIED=src/rigby2d_agent/llm_client.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_tier_coordinator.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_runtime_config.py
+BACKUP_VERIFIED=src/rigby2d_agent/tool_execution_loop.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_DIR=D:\AIProjects\Rigby2D-Agent\backups\dialogue-observer-v2-20261230-224957
+PHASE=PATCH_STAGING
+PATCH_STATUS=FAILED
+ERROR=RuntimeError('coordinator time import: expected exactly one anchor, found 0')
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-dialogue-observer-v2-20261230-224949.py", line 321, in main
+    source = replace_once(
+             ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-dialogue-observer-v2-20261230-224949.py", line 32, in replace_once
+    raise RuntimeError(
+RuntimeError: coordinator time import: expected exactly one anchor, found 0
+
