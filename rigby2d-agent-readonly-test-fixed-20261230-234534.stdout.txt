@@ -1,0 +1,18 @@
+[1/6] 初始化本地模型协调器
+[2/6] 连接 MCP
+[MCP] 协议初始化成功：2025-06-18
+[MCP] 工具缓存完成：70 个
+[MCP] 工具数量： 70
+[3/6] 构造只读任务定义
+[4/6] 初始化规划器和工具检索器
+[5/6] 启动 Agent，只读权限
+[ERROR] ExecutionControllerError('max_replans must be a positive integer.')
+
+========== FINAL RESULT ==========
+STATUS: exception
+AGENT_STATUS: None
+TOOL_CALLS: None
+FILES_UNCHANGED: True
+REPORT: D:\杂物\uploadFiles\rigby2d-agent-readonly-test-fixed-20261230-234534.result.json
+DIALOGUE: D:\杂物\uploadFiles\rigby-dialogue-session-fixed-20261230-234534.jsonl
+MODEL_AUDIT: D:\杂物\uploadFiles\rigby-model-audit-fixed-20261230-234534.jsonl
