@@ -1,0 +1,388 @@
+﻿STRUCTURED OUTPUT CURRENT SOURCE STATE
+Timestamp: 2026-12-30T19:42:52.8605449+08:00
+
+FILE: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\model_escalation_flow.py
+SHA256: 144A22F155D08D46DEFCB88C06068567E18C4D773D95BA1549933F515D74E0F0
+LINE COUNT: 98
+
+--- Lines 4-21 ---
+    4: 
+    5: from .llm_client import LLMMessage, LLMRequest, LLMResponse
+    6: from .model_escalation import (
+    7:     MODEL_ESCALATION_TOOL_NAME,
+    8:     ModelEscalationRequest,
+    9:     model_escalation_tool_spec,
+   10: )
+   11: 
+   12: 
+   13: class ModelEscalationProtocolError(RuntimeError):
+   14:     """Raised when a model violates the internal escalation protocol."""
+   15: 
+   16: 
+   17: async def complete_with_model_escalation(
+   18:     llm_client,
+   19:     request: LLMRequest,
+   20:     *,
+   21:     session=None,
+
+--- Lines 33-50 ---
+   33: 
+   34:     if not isinstance(request, LLMRequest):
+   35:         raise TypeError("request must be an LLMRequest")
+   36: 
+   37:     messages = list(request.messages)
+   38:     escalation_attempted = False
+   39: 
+   40:     while True:
+   41:         tools = (
+   42:             ()
+   43:             if escalation_attempted or session.escalated
+   44:             else (model_escalation_tool_spec(),)
+   45:         )
+   46:         current = LLMRequest(
+   47:             messages=tuple(messages),
+   48:             tools=tools,
+   49:             temperature=request.temperature,
+   50:             max_output_tokens=request.max_output_tokens,
+
+--- Lines 36-53 ---
+   36: 
+   37:     messages = list(request.messages)
+   38:     escalation_attempted = False
+   39: 
+   40:     while True:
+   41:         tools = (
+   42:             ()
+   43:             if escalation_attempted or session.escalated
+   44:             else (model_escalation_tool_spec(),)
+   45:         )
+   46:         current = LLMRequest(
+   47:             messages=tuple(messages),
+   48:             tools=tools,
+   49:             temperature=request.temperature,
+   50:             max_output_tokens=request.max_output_tokens,
+   51:             response_format=request.response_format,
+   52:         )
+   53:         response = await session.complete(current)
+
+--- Lines 38-55 ---
+   38:     escalation_attempted = False
+   39: 
+   40:     while True:
+   41:         tools = (
+   42:             ()
+   43:             if escalation_attempted or session.escalated
+   44:             else (model_escalation_tool_spec(),)
+   45:         )
+   46:         current = LLMRequest(
+   47:             messages=tuple(messages),
+   48:             tools=tools,
+   49:             temperature=request.temperature,
+   50:             max_output_tokens=request.max_output_tokens,
+   51:             response_format=request.response_format,
+   52:         )
+   53:         response = await session.complete(current)
+   54: 
+   55:         if not isinstance(response, LLMResponse):
+
+--- Lines 39-56 ---
+   39: 
+   40:     while True:
+   41:         tools = (
+   42:             ()
+   43:             if escalation_attempted or session.escalated
+   44:             else (model_escalation_tool_spec(),)
+   45:         )
+   46:         current = LLMRequest(
+   47:             messages=tuple(messages),
+   48:             tools=tools,
+   49:             temperature=request.temperature,
+   50:             max_output_tokens=request.max_output_tokens,
+   51:             response_format=request.response_format,
+   52:         )
+   53:         response = await session.complete(current)
+   54: 
+   55:         if not isinstance(response, LLMResponse):
+   56:             return response
+
+--- Lines 66-83 ---
+   66:         ):
+   67:             raise ModelEscalationProtocolError(
+   68:                 "Only one isolated model-escalation control call is allowed"
+   69:             )
+   70: 
+   71:         if escalation_attempted:
+   72:             raise ModelEscalationProtocolError(
+   73:                 "Only one escalation request is allowed per phase request"
+   74:             )
+   75: 
+   76:         call = calls[0]
+   77:         escalation = ModelEscalationRequest.from_tool_call(call)
+   78:         accepted = session.request_escalation(
+   79:             escalation,
+   80:             phase=phase,
+   81:             task_id=task_id,
+   82:         )
+   83: 
+
+--- Lines 93-98 ---
+   93:                     },
+   94:                     separators=(",", ":"),
+   95:                 ),
+   96:             )
+   97:         )
+   98:         escalation_attempted = True
+
+FILE: D:\AIProjects\Rigby2D-Agent\tests\test_structured_output_request.py
+SHA256: 8A2F166EFD7CF85B232A6C73B3615DA268C23E1F1304954B6A6F79A295FCA488
+LINE COUNT: 134
+
+--- Lines 27-44 ---
+   27:         api_key=None,
+   28:         base_url="http://127.0.0.1:8080/v1",
+   29:     )
+   30: 
+   31: 
+   32: def test_response_format_is_optional():
+   33:     payload = make_client()._build_payload(make_request())
+   34:     assert "response_format" not in payload
+   35: 
+   36: 
+   37: def test_response_format_is_forwarded_generically():
+   38:     value = {"type": "json_object"}
+   39:     payload = make_client()._build_payload(
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+
+--- Lines 29-46 ---
+   29:     )
+   30: 
+   31: 
+   32: def test_response_format_is_optional():
+   33:     payload = make_client()._build_payload(make_request())
+   34:     assert "response_format" not in payload
+   35: 
+   36: 
+   37: def test_response_format_is_forwarded_generically():
+   38:     value = {"type": "json_object"}
+   39:     payload = make_client()._build_payload(
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+
+--- Lines 32-49 ---
+   32: def test_response_format_is_optional():
+   33:     payload = make_client()._build_payload(make_request())
+   34:     assert "response_format" not in payload
+   35: 
+   36: 
+   37: def test_response_format_is_forwarded_generically():
+   38:     value = {"type": "json_object"}
+   39:     payload = make_client()._build_payload(
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+
+--- Lines 35-52 ---
+   35: 
+   36: 
+   37: def test_response_format_is_forwarded_generically():
+   38:     value = {"type": "json_object"}
+   39:     payload = make_client()._build_payload(
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+   50: class CaptureClient:
+   51:     def __init__(self, content):
+   52:         self.content = content
+
+--- Lines 37-54 ---
+   37: def test_response_format_is_forwarded_generically():
+   38:     value = {"type": "json_object"}
+   39:     payload = make_client()._build_payload(
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+   50: class CaptureClient:
+   51:     def __init__(self, content):
+   52:         self.content = content
+   53:         self.requests = []
+   54: 
+
+--- Lines 40-57 ---
+   40:         make_request(response_format=value)
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+   50: class CaptureClient:
+   51:     def __init__(self, content):
+   52:         self.content = content
+   53:         self.requests = []
+   54: 
+   55:     async def complete(self, request):
+   56:         self.requests.append(request)
+   57:         return LLMResponse(
+
+--- Lines 41-58 ---
+   41:     )
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+   50: class CaptureClient:
+   51:     def __init__(self, content):
+   52:         self.content = content
+   53:         self.requests = []
+   54: 
+   55:     async def complete(self, request):
+   56:         self.requests.append(request)
+   57:         return LLMResponse(
+   58:             message=LLMMessage(role="assistant", content=self.content)
+
+--- Lines 42-59 ---
+   42:     assert payload["response_format"] == value
+   43: 
+   44: 
+   45: def test_invalid_response_format_is_rejected():
+   46:     with pytest.raises(TypeError, match="response_format"):
+   47:         make_request(response_format="json_object")
+   48: 
+   49: 
+   50: class CaptureClient:
+   51:     def __init__(self, content):
+   52:         self.content = content
+   53:         self.requests = []
+   54: 
+   55:     async def complete(self, request):
+   56:         self.requests.append(request)
+   57:         return LLMResponse(
+   58:             message=LLMMessage(role="assistant", content=self.content)
+   59:         )
+
+--- Lines 75-92 ---
+   75: 
+   76: 
+   77: def test_task_understanding_requests_json_object():
+   78:     client = CaptureClient(valid_task_json())
+   79:     asyncio.run(TaskUnderstanding(client).understand("Inspect project"))
+   80:     assert client.requests[0].response_format == {"type": "json_object"}
+   81: 
+   82: 
+   83: class EscalationSession:
+   84:     def __init__(self):
+   85:         self.requests = []
+   86:         self.escalated = False
+   87: 
+   88:     async def complete(self, request):
+   89:         self.requests.append(request)
+   90: 
+   91:         if len(self.requests) == 1:
+   92:             call = ToolCall(
+
+--- Lines 78-95 ---
+   78:     client = CaptureClient(valid_task_json())
+   79:     asyncio.run(TaskUnderstanding(client).understand("Inspect project"))
+   80:     assert client.requests[0].response_format == {"type": "json_object"}
+   81: 
+   82: 
+   83: class EscalationSession:
+   84:     def __init__(self):
+   85:         self.requests = []
+   86:         self.escalated = False
+   87: 
+   88:     async def complete(self, request):
+   89:         self.requests.append(request)
+   90: 
+   91:         if len(self.requests) == 1:
+   92:             call = ToolCall(
+   93:                 id="escalate-1",
+   94:                 name=MODEL_ESCALATION_TOOL_NAME,
+   95:                 arguments={
+
+--- Lines 114-131 ---
+  114:     def request_escalation(self, request, *, phase, task_id=None):
+  115:         self.escalated = True
+  116:         return True
+  117: 
+  118: 
+  119: def test_escalation_preserves_response_format():
+  120:     session = EscalationSession()
+  121:     request = make_request(response_format={"type": "json_object"})
+  122: 
+  123:     result = asyncio.run(
+  124:         complete_with_model_escalation(
+  125:             object(),
+  126:             request,
+  127:             session=session,
+  128:             phase="task_understanding",
+  129:         )
+  130:     )
+  131: 
+
+--- Lines 116-133 ---
+  116:         return True
+  117: 
+  118: 
+  119: def test_escalation_preserves_response_format():
+  120:     session = EscalationSession()
+  121:     request = make_request(response_format={"type": "json_object"})
+  122: 
+  123:     result = asyncio.run(
+  124:         complete_with_model_escalation(
+  125:             object(),
+  126:             request,
+  127:             session=session,
+  128:             phase="task_understanding",
+  129:         )
+  130:     )
+  131: 
+  132:     assert result.message.content == '{"ok":true}'
+  133:     assert len(session.requests) == 2
+
+--- Lines 129-134 ---
+  129:         )
+  130:     )
+  131: 
+  132:     assert result.message.content == '{"ok":true}'
+  133:     assert len(session.requests) == 2
+  134:     assert session.requests[1].response_format == {"type": "json_object"}
+
+READ ONLY: NO SOURCE FILES MODIFIED
