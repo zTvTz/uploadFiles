@@ -1,0 +1,885 @@
+
+========================================================================================
+FILE: src\rigby2d_agent\dynamic_planner.py
+SHA256: 66e95950a19a7b8f4f740326e542d30ca228344ddba524768dabdaaab4e9706b
+
+--- from_dict, lines 50-129 ---
+   50: 
+   51:     def to_dict(self) -> dict[str, Any]:
+   52:         return {
+   53:             "schema_version": self.schema_version,
+   54:             "task_goal": self.task_goal,
+   55:             "rationale": self.rationale,
+   56:             "steps": [item.to_dict() for item in self.steps],
+   57:             "replan_rationale": self.replan_rationale,
+   58:             "revision": self.revision,
+   59:         }
+   60: 
+   61:     @classmethod
+   62:     def from_dict(
+   63:         cls,
+   64:         value: Any,
+   65:         *,
+   66:         expected_goal: str,
+   67:     ) -> "ExecutionPlan":
+   68:         """Strictly reconstruct and revalidate a persisted execution plan."""
+   69:         if not isinstance(value, dict):
+   70:             raise PlanningError("Persisted plan must be a JSON object.")
+   71: 
+   72:         expected_fields = {
+   73:             "schema_version",
+   74:             "task_goal",
+   75:             "rationale",
+   76:             "steps",
+   77:             "replan_rationale",
+   78:             "revision",
+   79:         }
+   80:         actual_fields = set(value)
+   81:         if actual_fields != expected_fields:
+   82:             raise PlanningError(
+   83:                 "Persisted plan fields mismatch; "
+   84:                 f"missing={sorted(expected_fields - actual_fields)}, "
+   85:                 f"unknown={sorted(actual_fields - expected_fields)}"
+   86:             )
+   87: 
+   88:         revision = value["revision"]
+   89:         if (
+   90:             isinstance(revision, bool)
+   91:             or not isinstance(revision, int)
+   92:             or revision < 1
+   93:         ):
+   94:             raise PlanningError(
+   95:                 "Persisted plan revision must be a positive integer."
+   96:             )
+   97: 
+   98:         if not isinstance(expected_goal, str) or not expected_goal.strip():
+   99:             raise PlanningError("expected_goal must be a non-empty string.")
+  100: 
+  101:         payload = {
+  102:             key: item
+  103:             for key, item in value.items()
+  104:             if key != "revision"
+  105:         }
+  106:         return _validate_plan(
+  107:             payload,
+  108:             revision=revision,
+  109:             expected_goal=expected_goal,
+  110:             is_replan=revision > 1,
+  111:         )
+  112: 
+  113: 
+  114: _SYSTEM_PROMPT = """
+  115: You are the dynamic planning component of an autonomous software agent.
+  116: 
+  117: Your task is to produce a structured plan for the supplied task definition.
+  118: You must plan dynamically from the task. Do not assume a fixed workflow.
+  119: 
+  120: You do not execute tasks, call tools, select MCP tool names, or grant
+  121: permissions. A plan describes objectives only. It never authorizes execution.
+  122: 
+  123: Return exactly one raw JSON object. Do not use Markdown or code fences.
+  124: 
+  125: The object must contain exactly these fields:
+  126: {
+  127:   "schema_version": "1.0",
+  128:   "task_goal": "The goal from the task definition",
+  129:   "rationale": "Why this sequence is appropriate",
+
+========================================================================================
+FILE: src\rigby2d_agent\execution_controller.py
+SHA256: 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+
+--- acceptance_criteria reference, lines 1163-1193 ---
+ 1163:                 if not isinstance(verification, Mapping):
+ 1164:                     warnings.append(
+ 1165:                         "TaskVerifier returned a non-mapping result."
+ 1166:                     )
+ 1167:                     verification = None
+ 1168:             except Exception as exc:
+ 1169:                 warnings.append(
+ 1170:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1171:                 )
+ 1172: 
+ 1173:         warnings.append(
+ 1174:             "Task-level acceptance remains unverified: the current "
+ 1175:             "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1176:         )
+ 1177: 
+ 1178:         latest = self.task_state_store.transition_task(
+ 1179:             task_id,
+ 1180:             "needs_review",
+ 1181:             execution_status="execution_completed",
+ 1182:             expected_revision=latest.revision,
+ 1183:         )
+ 1184: 
+ 1185:         return make_resume_report("needs_review", "execution_completed", latest)
+ 1186: 
+ 1187: 
+ 1188:     async def resume(self, task_id: str, *, project_path=None, animation_name=None):
+ 1189:         if self.task_state_store is None:
+ 1190:             raise ExecutionControllerError("TaskStateStore is required to resume a task.")
+ 1191:         if not isinstance(task_id, str) or not task_id.strip():
+ 1192:             raise ExecutionControllerError("task_id must be a non-empty string.")
+ 1193:         lock = _resume_lock_for(self.task_state_store, task_id)
+
+--- acceptance_criteria reference, lines 1697-1723 ---
+ 1697:                         animation_name=animation_name,
+ 1698:                     )
+ 1699:                     if not isinstance(verification, Mapping):
+ 1700:                         warnings.append("TaskVerifier returned a non-mapping result.")
+ 1701:                         verification = None
+ 1702:                 except Exception as exc:
+ 1703:                     warnings.append(
+ 1704:                         f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1705:                     )
+ 1706: 
+ 1707:             warnings.append(
+ 1708:                 "Task-level acceptance remains unverified: the current "
+ 1709:                 "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1710:             )
+ 1711:             return make_report(
+ 1712:                 "needs_review", "execution_completed", definition, plan,
+ 1713:                 reports, verification, replans, total_tool_calls,
+ 1714:                 errors, warnings,
+ 1715:             )
+ 1716: 
+ 1717:         except Exception as exc:
+ 1718:             errors.append(f"{type(exc).__name__}: {exc}")
+ 1719:             return make_report(
+ 1720:                 "failed", "not_completed", None, None,
+ 1721:                 reports, verification, replans, total_tool_calls,
+ 1722:                 errors, warnings,
+ 1723:             )
+
+========================================================================================
+FILE: src\rigby2d_agent\model_escalation_handoff.py
+SHA256: cf6ff232dab93872e9556caded6c93d4e3f79b77410728af41c8ed35634b91e1
+
+--- from_dict, lines 152-243 ---
+  152:             "revision": self.revision,
+  153:             "status": self.status,
+  154:             "claim_id": self.claim_id,
+  155:             "created_at": self.created_at,
+  156:             "updated_at": self.updated_at,
+  157:         }
+  158:         if self.schema_version == "1.1":
+  159:             data["claim_expires_at"] = self.claim_expires_at
+  160:             data["fencing_token"] = self.fencing_token
+  161:         return data
+  162: 
+  163:     @classmethod
+  164:     def from_dict(cls, data: Mapping[str, Any]):
+  165:         if not isinstance(data, Mapping):
+  166:             raise ModelEscalationHandoffError("Record must be a mapping.")
+  167: 
+  168:         schema = data.get("schema_version")
+  169:         common = {
+  170:             "schema_version", "handoff_id", "task_id", "step_id",
+  171:             "plan_revision", "source_task_revision", "phase", "request",
+  172:             "revision", "status", "claim_id", "created_at", "updated_at",
+  173:         }
+  174: 
+  175:         if schema == "1.0":
+  176:             expected = common
+  177:             lease_expiry = None
+  178:             fencing_token = 0
+  179:         elif schema == "1.1":
+  180:             expected = common | {"claim_expires_at", "fencing_token"}
+  181:             lease_expiry = data.get("claim_expires_at")
+  182:             fencing_token = data.get("fencing_token")
+  183:         else:
+  184:             raise ModelEscalationHandoffError("Unsupported schema version.")
+  185: 
+  186:         if set(data) != expected:
+  187:             raise ModelEscalationHandoffError("Invalid handoff record fields.")
+  188: 
+  189:         request_data = data["request"]
+  190:         request_fields = {
+  191:             "reason", "unresolved_problem", "attempted_approaches",
+  192:             "remaining_objective", "context_summary",
+  193:         }
+  194:         if not isinstance(request_data, dict) or set(request_data) != request_fields:
+  195:             raise ModelEscalationHandoffError("Invalid request fields.")
+  196: 
+  197:         approaches = request_data["attempted_approaches"]
+  198:         if not isinstance(approaches, list):
+  199:             raise ModelEscalationHandoffError("Invalid attempted_approaches.")
+  200: 
+  201:         request = ModelEscalationRequest(
+  202:             reason=request_data["reason"],
+  203:             unresolved_problem=request_data["unresolved_problem"],
+  204:             attempted_approaches=tuple(approaches),
+  205:             remaining_objective=request_data["remaining_objective"],
+  206:             context_summary=request_data["context_summary"],
+  207:         )
+  208: 
+  209:         return cls(
+  210:             handoff_id=data["handoff_id"],
+  211:             task_id=data["task_id"],
+  212:             step_id=data["step_id"],
+  213:             plan_revision=data["plan_revision"],
+  214:             source_task_revision=data["source_task_revision"],
+  215:             phase=data["phase"],
+  216:             request=request,
+  217:             revision=data["revision"],
+  218:             status=data["status"],
+  219:             claim_id=data["claim_id"],
+  220:             claim_expires_at=lease_expiry,
+  221:             fencing_token=fencing_token,
+  222:             schema_version=schema,
+  223:             created_at=_timestamp(data["created_at"], "created_at"),
+  224:             updated_at=_timestamp(data["updated_at"], "updated_at"),
+  225:         )
+  226: 
+  227: 
+  228: 
+  229: @contextmanager
+  230: def _file_lock(path: Path):
+  231:     key = str(path.resolve())
+  232:     with _LOCKS_GUARD:
+  233:         lock = _LOCKS.setdefault(key, threading.RLock())
+  234: 
+  235:     with lock:
+  236:         lock_path = path.with_suffix(path.suffix + ".lock")
+  237:         lock_path.parent.mkdir(parents=True, exist_ok=True)
+  238:         with lock_path.open("a+b") as stream:
+  239:             stream.seek(0, os.SEEK_END)
+  240:             if stream.tell() == 0:
+  241:                 stream.write(b"0")
+  242:                 stream.flush()
+  243:             stream.seek(0)
+
+========================================================================================
+FILE: src\rigby2d_agent\task_state.py
+SHA256: 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+
+--- from_dict, lines 267-434 ---
+  267:             "task_definition": _json_copy(self.task_definition, "task_definition"),
+  268:             "plan": _json_copy(self.plan, "plan"),
+  269:             "steps": [_json_copy(item, "step") for item in self.steps],
+  270:             "replans": self.replans,
+  271:             "tool_calls": self.tool_calls,
+  272:             "errors": list(self.errors),
+  273:             "warnings": list(self.warnings),
+  274:             "created_at": self.created_at,
+  275:             "updated_at": self.updated_at,
+  276:         }
+  277: 
+  278:     @classmethod
+  279:     def from_dict(cls, data: Mapping[str, Any]) -> "TaskState":
+  280:         if not isinstance(data, Mapping):
+  281:             raise TaskStateError("Task state must be a mapping.")
+  282: 
+  283:         expected = {
+  284:             "schema_version", "task_id", "revision", "status",
+  285:             "execution_status", "task_definition", "plan", "steps",
+  286:             "replans", "tool_calls", "errors", "warnings",
+  287:             "created_at", "updated_at",
+  288:         }
+  289:         if set(data) != expected:
+  290:             missing = sorted(expected - set(data))
+  291:             extra = sorted(set(data) - expected)
+  292:             raise TaskStateError(
+  293:                 f"Invalid state fields; missing={missing}, extra={extra}"
+  294:             )
+  295: 
+  296:         if data["schema_version"] != SCHEMA_VERSION:
+  297:             raise TaskStateError(
+  298:                 f"Unsupported schema version: {data['schema_version']}"
+  299:             )
+  300: 
+  301:         task_id = data["task_id"]
+  302:         if not isinstance(task_id, str) or not re.fullmatch(
+  303:             r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", task_id
+  304:         ):
+  305:             raise TaskStateError("Invalid task_id.")
+  306: 
+  307:         for name in ("revision", "replans", "tool_calls"):
+  308:             value = data[name]
+  309:             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+  310:                 raise TaskStateError(f"{name} must be a non-negative integer.")
+  311: 
+  312:         if data["status"] not in TASK_STATUSES:
+  313:             raise TaskStateError("Invalid task status.")
+  314: 
+  315:         if not isinstance(data["execution_status"], str):
+  316:             raise TaskStateError("execution_status must be a string.")
+  317: 
+  318:         for name in ("task_definition", "plan"):
+  319:             if data[name] is not None and not isinstance(data[name], dict):
+  320:                 raise TaskStateError(f"{name} must be a mapping or None.")
+  321:             _json_copy(data[name], name)
+  322: 
+  323:         if not isinstance(data["steps"], list):
+  324:             raise TaskStateError("steps must be a list.")
+  325: 
+  326:         steps = []
+  327:         seen = set()
+  328:         for item in data["steps"]:
+  329:             if not isinstance(item, dict):
+  330:                 raise TaskStateError("Every step must be a mapping.")
+  331:             required = {
+  332:                 "step_id", "objective", "depends_on", "status",
+  333:                 "tool_calls", "tool_calls_succeeded",
+  334:                 "tool_calls_failed", "final_message", "evidence", "error",
+  335:             }
+  336:             if set(item) != required:
+  337:                 raise TaskStateError("Invalid step fields.")
+  338: 
+  339:             step_id = item["step_id"]
+  340:             if not isinstance(step_id, str) or not step_id.strip():
+  341:                 raise TaskStateError("Invalid step_id.")
+  342:             if step_id in seen:
+  343:                 raise TaskStateError(f"Duplicate step_id: {step_id}")
+  344:             seen.add(step_id)
+  345: 
+  346:             if not isinstance(item["objective"], str):
+  347:                 raise TaskStateError("Step objective must be a string.")
+  348:             if item["status"] not in STEP_STATUSES:
+  349:                 raise TaskStateError("Invalid step status.")
+  350: 
+  351:             dependencies = item["depends_on"]
+  352:             if (
+  353:                 not isinstance(dependencies, list)
+  354:                 or any(not isinstance(x, str) or not x for x in dependencies)
+  355:                 or len(set(dependencies)) != len(dependencies)
+  356:             ):
+  357:                 raise TaskStateError("Invalid step dependencies.")
+  358: 
+  359:             for name in (
+  360:                 "tool_calls", "tool_calls_succeeded", "tool_calls_failed"
+  361:             ):
+  362:                 value = item[name]
+  363:                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+  364:                     raise TaskStateError(f"Invalid step counter: {name}.")
+  365: 
+  366:             if not isinstance(item["final_message"], str):
+  367:                 raise TaskStateError("final_message must be a string.")
+  368:             if item["evidence"] is not None and not isinstance(item["evidence"], dict):
+  369:                 raise TaskStateError("evidence must be a mapping or None.")
+  370:             if item["error"] is not None and not isinstance(item["error"], str):
+  371:                 raise TaskStateError("error must be a string or None.")
+  372: 
+  373:             steps.append(_json_copy(item, "step"))
+  374: 
+  375:         ids = {item["step_id"] for item in steps}
+  376:         for item in steps:
+  377:             if item["step_id"] in item["depends_on"]:
+  378:                 raise TaskStateError("A step cannot depend on itself.")
+  379:             unknown = set(item["depends_on"]) - ids
+  380:             if unknown:
+  381:                 raise TaskStateError(
+  382:                     f"Unknown dependencies for {item['step_id']}: {sorted(unknown)}"
+  383:                 )
+  384: 
+  385:         for name in ("errors", "warnings"):
+  386:             if (
+  387:                 not isinstance(data[name], list)
+  388:                 or any(not isinstance(x, str) for x in data[name])
+  389:             ):
+  390:                 raise TaskStateError(f"{name} must be a list of strings.")
+  391: 
+  392:         for name in ("created_at", "updated_at"):
+  393:             if not isinstance(data[name], str) or not data[name]:
+  394:                 raise TaskStateError(f"{name} must be a non-empty string.")
+  395:             try:
+  396:                 datetime.fromisoformat(data[name])
+  397:             except ValueError as exc:
+  398:                 raise TaskStateError(f"Invalid timestamp: {name}") from exc
+  399: 
+  400:         _validate_state_integrity(data['plan'], steps, data['tool_calls'])
+  401:         return cls(
+  402:             schema_version=SCHEMA_VERSION,
+  403:             task_id=task_id,
+  404:             revision=data["revision"],
+  405:             status=data["status"],
+  406:             execution_status=data["execution_status"],
+  407:             task_definition=_json_copy(data["task_definition"], "task_definition"),
+  408:             plan=_json_copy(data["plan"], "plan"),
+  409:             steps=tuple(steps),
+  410:             replans=data["replans"],
+  411:             tool_calls=data["tool_calls"],
+  412:             errors=tuple(data["errors"]),
+  413:             warnings=tuple(data["warnings"]),
+  414:             created_at=data["created_at"],
+  415:             updated_at=data["updated_at"],
+  416:         )
+  417: 
+  418: 
+  419: class TaskStateStore:
+  420:     """Atomic JSON state store with optimistic revision checks."""
+  421: 
+  422:     def __init__(self, directory: str | Path):
+  423:         self.directory = Path(directory).expanduser().resolve()
+  424:         self.directory.mkdir(parents=True, exist_ok=True)
+  425: 
+  426:     def _path(self, task_id: str) -> Path:
+  427:         if not isinstance(task_id, str) or not re.fullmatch(
+  428:             r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", task_id
+  429:         ):
+  430:             raise TaskStateError("Invalid task_id.")
+  431:         path = (self.directory / f"{task_id}.json").resolve()
+  432:         if path.parent != self.directory:
+  433:             raise TaskStateError("Task path escapes the state directory.")
+  434:         return path
+
+========================================================================================
+FILE: src\rigby2d_agent\task_understanding.py
+SHA256: c87ae2610f9179812573863b9c5ea1985d0fedea7da05847b6923024624ffb57
+
+--- acceptance_criteria reference; CLASS TaskDefinition; acceptance_criteria reference; to_dict; acceptance_criteria reference; from_dict; acceptance_criteria reference, lines 23-146 ---
+   23:     "modify",
+   24:     "delete",
+   25:     "export",
+   26:     "render",
+   27: })
+   28: 
+   29: _REQUIRED_FIELDS = frozenset({
+   30:     "schema_version",
+   31:     "goal",
+   32:     "scope",
+   33:     "constraints",
+   34:     "expected_artifacts",
+   35:     "acceptance_criteria",
+   36:     "risk_level",
+   37:     "allowed_operations",
+   38:     "clarification_required",
+   39:     "clarification_questions",
+   40: })
+   41: 
+   42: 
+   43: class TaskUnderstandingError(ValueError):
+   44:     """Raised when a task definition cannot be safely constructed."""
+   45: 
+   46: 
+   47: @dataclass(frozen=True, slots=True)
+   48: class TaskDefinition:
+   49:     """Immutable, validated interpretation of a user's task.
+   50: 
+   51:     allowed_operations records requested operation categories only.
+   52:     It does not grant permission to execute those operations.
+   53:     """
+   54: 
+   55:     schema_version: str
+   56:     original_request: str
+   57:     goal: str
+   58:     scope: tuple[str, ...]
+   59:     constraints: tuple[str, ...]
+   60:     expected_artifacts: tuple[str, ...]
+   61:     acceptance_criteria: tuple[str, ...]
+   62:     risk_level: str
+   63:     allowed_operations: tuple[str, ...]
+   64:     clarification_required: bool
+   65:     clarification_questions: tuple[str, ...]
+   66: 
+   67:     def to_dict(self) -> dict[str, Any]:
+   68:         """Return a JSON-serializable representation."""
+   69:         return {
+   70:             "schema_version": self.schema_version,
+   71:             "original_request": self.original_request,
+   72:             "goal": self.goal,
+   73:             "scope": list(self.scope),
+   74:             "constraints": list(self.constraints),
+   75:             "expected_artifacts": list(self.expected_artifacts),
+   76:             "acceptance_criteria": list(self.acceptance_criteria),
+   77:             "risk_level": self.risk_level,
+   78:             "allowed_operations": list(self.allowed_operations),
+   79:             "clarification_required": self.clarification_required,
+   80:             "clarification_questions": list(self.clarification_questions),
+   81:         }
+   82: 
+   83:     @classmethod
+   84:     def from_dict(cls, value: Any) -> "TaskDefinition":
+   85:         """Strictly reconstruct a previously validated task definition."""
+   86:         if not isinstance(value, dict):
+   87:             raise TaskUnderstandingError(
+   88:                 "Task definition must be a JSON object."
+   89:             )
+   90: 
+   91:         expected = set(_REQUIRED_FIELDS) | {"original_request"}
+   92:         actual = set(value)
+   93:         if actual != expected:
+   94:             raise TaskUnderstandingError(
+   95:                 "Task definition fields mismatch; "
+   96:                 f"missing={sorted(expected - actual)}, "
+   97:                 f"unknown={sorted(actual - expected)}"
+   98:             )
+   99: 
+  100:         original_request = _require_string(
+  101:             value["original_request"], "original_request"
+  102:         )
+  103:         payload = {
+  104:             key: item
+  105:             for key, item in value.items()
+  106:             if key != "original_request"
+  107:         }
+  108:         return _build_task_definition(payload, original_request)
+  109: 
+  110: 
+  111: _SYSTEM_PROMPT = """
+  112: You are the task-understanding component of a software agent.
+  113: 
+  114: Your job is to interpret the user's request and produce a structured task
+  115: definition. Do not execute the task and do not call tools.
+  116: 
+  117: Return exactly one raw JSON object. Do not use Markdown or code fences.
+  118: Do not add explanatory text before or after the JSON.
+  119: 
+  120: The JSON object must contain exactly these fields:
+  121: 
+  122: {
+  123:   "schema_version": "1.0",
+  124:   "goal": "A concise description of the desired outcome",
+  125:   "scope": ["Included work areas"],
+  126:   "constraints": ["Explicit or strongly implied constraints"],
+  127:   "expected_artifacts": ["Expected files or other deliverables"],
+  128:   "acceptance_criteria": ["Observable conditions for success"],
+  129:   "risk_level": "low | medium | high | critical",
+  130:   "allowed_operations": [
+  131:     "inspect | create | modify | delete | export | render"
+  132:   ],
+  133:   "clarification_required": false,
+  134:   "clarification_questions": []
+  135: }
+  136: 
+  137: Rules:
+  138: 
+  139: 1. All fields are required. Use arrays even when there are no items.
+  140: 2. Every array item must be a non-empty string.
+  141: 3. goal must be a non-empty string.
+  142: 4. Do not invent user requirements. Distinguish explicit requirements from
+  143:    reasonable implementation assumptions.
+  144: 5. Acceptance criteria must describe observable or verifiable outcomes.
+  145:    Do not claim that work has already been completed.
+  146: 6. If essential information is missing, set clarification_required to true
+
+--- acceptance_criteria reference; acceptance_criteria reference, lines 270-301 ---
+  270:         raise TaskUnderstandingError(
+  271:             f"Unsupported schema_version: {schema_version}"
+  272:         )
+  273: 
+  274:     goal = _require_string(payload["goal"], "goal")
+  275:     scope = _require_string_list(payload["scope"], "scope")
+  276:     constraints = _require_string_list(
+  277:         payload["constraints"], "constraints"
+  278:     )
+  279:     expected_artifacts = _require_string_list(
+  280:         payload["expected_artifacts"], "expected_artifacts"
+  281:     )
+  282:     acceptance_criteria = _require_string_list(
+  283:         payload["acceptance_criteria"], "acceptance_criteria"
+  284:     )
+  285: 
+  286:     risk_level = _require_string(
+  287:         payload["risk_level"], "risk_level"
+  288:     ).lower()
+  289: 
+  290:     if risk_level not in RISK_LEVELS:
+  291:         raise TaskUnderstandingError(
+  292:             f"risk_level must be one of: {', '.join(RISK_LEVELS)}"
+  293:         )
+  294: 
+  295:     operations = _require_string_list(
+  296:         payload["allowed_operations"], "allowed_operations"
+  297:     )
+  298: 
+  299:     unknown_operations = set(operations) - ALLOWED_OPERATION_CATEGORIES
+  300:     if unknown_operations:
+  301:         raise TaskUnderstandingError(
+
+--- acceptance_criteria reference, lines 326-356 ---
+  326:             "clarification_required is false"
+  327:         )
+  328: 
+  329:     risk_level = _apply_risk_floor(risk_level, operations)
+  330: 
+  331:     return TaskDefinition(
+  332:         schema_version=schema_version,
+  333:         original_request=original_request,
+  334:         goal=goal,
+  335:         scope=scope,
+  336:         constraints=constraints,
+  337:         expected_artifacts=expected_artifacts,
+  338:         acceptance_criteria=acceptance_criteria,
+  339:         risk_level=risk_level,
+  340:         allowed_operations=operations,
+  341:         clarification_required=clarification_required,
+  342:         clarification_questions=clarification_questions,
+  343:     )
+  344: 
+  345: 
+  346: class TaskUnderstanding:
+  347:     """Use an LLM to interpret a request without executing any tools."""
+  348: 
+  349:     def __init__(
+  350:         self,
+  351:         llm_client: LLMClient,
+  352:         *,
+  353:         temperature: float = 0.1,
+  354:         max_output_tokens: int = 1200,
+  355:     ) -> None:
+  356:         if not callable(getattr(llm_client, "complete", None)):
+
+========================================================================================
+FILE: src\rigby2d_agent\task_verifier.py
+SHA256: 0040ef01d957fded2e284a24206e791042c9af489447f8e39a632bc1a28656a8
+
+--- acceptance_criteria reference; acceptance_criteria reference; acceptance_criteria reference; acceptance_criteria reference, lines 144-183 ---
+  144:             result["failed"].append(name)
+  145: 
+  146:         if evidence is not None:
+  147:             result["evidence"].append({
+  148:                 "tool": name,
+  149:                 "data": evidence,
+  150:             })
+  151: 
+  152:     async def verify(
+  153:         self,
+  154:         task: str,
+  155:         project_path: str,
+  156:         acceptance_criteria: Mapping[str, Any] | None = None,
+  157:         animation_name: str | None = None,
+  158:     ) -> dict[str, Any]:
+  159:         if not isinstance(task, str) or not task.strip():
+  160:             raise ValueError("task must be a non-empty string.")
+  161: 
+  162:         if acceptance_criteria is not None and not isinstance(
+  163:             acceptance_criteria, Mapping
+  164:         ):
+  165:             raise TypeError("acceptance_criteria must be a mapping.")
+  166: 
+  167:         result = self._make_result()
+  168: 
+  169:         try:
+  170:             path = self._resolve_path(project_path)
+  171:         except Exception as exc:
+  172:             result["status"] = "failed"
+  173:             result["errors"].append(str(exc))
+  174:             return result
+  175: 
+  176:         if not path.is_file():
+  177:             result["status"] = "failed"
+  178:             result["errors"].append(
+  179:                 f"Project file does not exist: {path}"
+  180:             )
+  181:             self._record(
+  182:                 result,
+  183:                 "project_file",
+
+========================================================================================
+FILE: tests\test_dynamic_planner.py
+SHA256: 4aedfbd245d59b017d42d3b22fdc8398f091480d617f80d475df1388d3448ddb
+
+--- acceptance_criteria reference, lines 11-41 ---
+   11:     PlanningError,
+   12: )
+   13: 
+   14: 
+   15: def make_task(**overrides):
+   16:     values = {
+   17:         "schema_version": "1.0",
+   18:         "original_request": "Create a character animation.",
+   19:         "goal": "Create a character animation.",
+   20:         "scope": ("character animation",),
+   21:         "constraints": ("Preserve the existing rig.",),
+   22:         "expected_artifacts": ("Updated project file",),
+   23:         "acceptance_criteria": ("Animation plays correctly.",),
+   24:         "risk_level": "medium",
+   25:         "allowed_operations": ("modify",),
+   26:         "clarification_required": False,
+   27:         "clarification_questions": (),
+   28:     }
+   29:     values.update(overrides)
+   30:     return TaskDefinition(**values)
+   31: 
+   32: 
+   33: def make_payload(**overrides):
+   34:     payload = {
+   35:         "schema_version": "1.0",
+   36:         "task_goal": "Create a character animation.",
+   37:         "rationale": "Inspect prerequisites before making changes.",
+   38:         "steps": [
+   39:             {
+   40:                 "step_id": "inspect",
+   41:                 "objective": "Inspect the existing character structure.",
+
+========================================================================================
+FILE: tests\test_execution_controller.py
+SHA256: 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+
+--- acceptance_criteria reference, lines 11-41 ---
+   11:     ExecutionControllerError,
+   12: )
+   13: 
+   14: 
+   15: def make_task(**overrides):
+   16:     values = {
+   17:         "schema_version": "1.0",
+   18:         "original_request": "Inspect the project.",
+   19:         "goal": "Inspect the project.",
+   20:         "scope": ("Project structure",),
+   21:         "constraints": ("Do not modify project files.",),
+   22:         "expected_artifacts": ("Inspection report",),
+   23:         "acceptance_criteria": ("Report structure.",),
+   24:         "risk_level": "low",
+   25:         "allowed_operations": ("inspect",),
+   26:         "clarification_required": False,
+   27:         "clarification_questions": (),
+   28:     }
+   29:     values.update(overrides)
+   30:     return TaskDefinition(**values)
+   31: 
+   32: 
+   33: def make_step(step_id="inspect", depends_on=(), objective=None):
+   34:     return PlanStep(
+   35:         step_id=step_id,
+   36:         objective=objective or f"Inspect {step_id}.",
+   37:         depends_on=tuple(depends_on),
+   38:         expected_outputs=("Inspection result",),
+   39:         verification_criteria=("Tool evidence is present.",),
+   40:         risk_notes=(),
+   41:     )
+
+--- acceptance_criteria reference, lines 187-217 ---
+  187: 
+  188: def test_executes_plan_step_and_returns_needs_review():
+  189:     instance, loops = controller()
+  190:     report = run(instance.run(make_task()))
+  191: 
+  192:     assert report.status == "needs_review", report.errors
+  193:     assert report.execution_status == "execution_completed"
+  194:     assert report.steps[0]["status"] == "completed"
+  195:     assert report.tool_calls == 1
+  196:     assert len(loops) == 1
+  197:     assert loops[0].options["allow_project_edits"] is False
+  198:     assert loops[0].options["allow_destructive_actions"] is False
+  199:     assert "acceptance_criteria" in report.to_dict()["task_definition"]
+  200: 
+  201: 
+  202: def test_string_task_uses_task_understanding():
+  203:     instance, _ = controller()
+  204:     report = run(instance.run("Inspect the project."))
+  205: 
+  206:     assert report.task_definition["original_request"] == "Inspect the project."
+  207: 
+  208: 
+  209: def test_clarification_stops_before_planning_or_tools():
+  210:     task = make_task(
+  211:         clarification_required=True,
+  212:         clarification_questions=("Which project file?",),
+  213:     )
+  214:     instance, loops = controller()
+  215:     report = run(instance.run(task))
+  216: 
+  217:     assert report.status == "clarification_required"
+
+========================================================================================
+FILE: tests\test_model_tier_integration.py
+SHA256: 3b5c846c08f0209420826dc1d9338d6669b4b615fea5e953683689f9343da1dc
+
+--- acceptance_criteria reference, lines 61-91 ---
+   61:     return assistant_response(
+   62:         "Project inspection completed. The structure was inspected successfully."
+   63:     )
+   64: 
+   65: 
+   66: def task_payload():
+   67:     return {
+   68:         "schema_version": "1.0",
+   69:         "goal": TASK_GOAL,
+   70:         "scope": ["Project structure"],
+   71:         "constraints": ["Do not modify project files"],
+   72:         "expected_artifacts": ["Inspection report"],
+   73:         "acceptance_criteria": [
+   74:             "Report bone and slot counts",
+   75:             "Report validation warnings",
+   76:         ],
+   77:         "risk_level": "low",
+   78:         "allowed_operations": ["inspect"],
+   79:         "clarification_required": False,
+   80:         "clarification_questions": [],
+   81:     }
+   82: 
+   83: 
+   84: def plan_payload():
+   85:     return {
+   86:         "schema_version": "1.0",
+   87:         "task_goal": TASK_GOAL,
+   88:         "rationale": "Inspect the project structure using a read-only tool.",
+   89:         "steps": [
+   90:             {
+   91:                 "step_id": "inspect",
+
+========================================================================================
+FILE: tests\test_task_understanding.py
+SHA256: 3b1c5775fdbe85f2932e0dcaaddcdc22cb041675d102ef07a3706505db3b85cb
+
+--- acceptance_criteria reference, lines 13-43 ---
+   13:     TaskUnderstanding,
+   14:     TaskUnderstandingError,
+   15: )
+   16: 
+   17: 
+   18: def make_payload(**overrides):
+   19:     payload = {
+   20:         "schema_version": "1.0",
+   21:         "goal": "Inspect the project and report its structure.",
+   22:         "scope": ["Project structure"],
+   23:         "constraints": ["Do not modify project files"],
+   24:         "expected_artifacts": ["Inspection report"],
+   25:         "acceptance_criteria": [
+   26:             "Report bone and slot counts",
+   27:             "Report validation warnings",
+   28:         ],
+   29:         "risk_level": "low",
+   30:         "allowed_operations": ["inspect"],
+   31:         "clarification_required": False,
+   32:         "clarification_questions": [],
+   33:     }
+   34:     payload.update(overrides)
+   35:     return payload
+   36: 
+   37: 
+   38: class FakeLLM:
+   39:     def __init__(self, response=None, error=None):
+   40:         self.response = response
+   41:         self.error = error
+   42:         self.requests = []
+   43: 
+
+========================================================================================
+FILE: tests\test_v243b_deserialization.py
+SHA256: 072382663c7ce5a5f47e0aaac9936a3a47e4440e261bd024cc1b028023c4a50c
+
+--- acceptance_criteria reference, lines 10-40 ---
+   10:     PlanStep,
+   11: )
+   12: 
+   13: 
+   14: def make_task():
+   15:     return TaskDefinition(
+   16:         schema_version="1.0",
+   17:         original_request="Inspect the project.",
+   18:         goal="Inspect the project.",
+   19:         scope=("Project structure",),
+   20:         constraints=("Do not modify project files.",),
+   21:         expected_artifacts=("Inspection report",),
+   22:         acceptance_criteria=("Report structure.",),
+   23:         risk_level="low",
+   24:         allowed_operations=("inspect",),
+   25:         clarification_required=False,
+   26:         clarification_questions=(),
+   27:     )
+   28: 
+   29: 
+   30: def make_plan(revision=1):
+   31:     return ExecutionPlan(
+   32:         schema_version="1.0",
+   33:         task_goal="Inspect the project.",
+   34:         rationale="Inspect the requested project.",
+   35:         steps=(
+   36:             PlanStep(
+   37:                 step_id="inspect",
+   38:                 objective="Inspect project files.",
+   39:                 depends_on=(),
+   40:                 expected_outputs=("Inspection result",),
