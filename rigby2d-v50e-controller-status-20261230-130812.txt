@@ -1,0 +1,3192 @@
+RIGBY2D V5.0-E CONTROLLER STATUS INSPECTION
+READ-ONLY: no source files are modified.
+Project: D:\AIProjects\Rigby2D-Agent
+
+==========================================================================================
+FILE: execution_controller.py
+PATH: D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\execution_controller.py
+SHA256: 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+
+METHOD ExecutionController._resume_unlocked lines 570-1185
+  570:     async def _resume_unlocked(
+  571:         self,
+  572:         task_id: str,
+  573:         *,
+  574:         project_path: str | None = None,
+  575:         animation_name: str | None = None,
+  576:     ) -> ExecutionReport:
+  577:         """Resume a persisted task after explicit human authorization.
+  578: 
+  579:         This method never re-understands or replans the task. Completed steps
+  580:         are preserved, and only persisted ready/pending steps are considered.
+  581:         """
+  582:         if self.task_state_store is None:
+  583:             raise ExecutionControllerError(
+  584:                 "resume requires a configured task_state_store."
+  585:             )
+  586: 
+  587:         if not isinstance(task_id, str) or not task_id.strip():
+  588:             raise ExecutionControllerError("task_id must be a non-empty string.")
+  589: 
+  590:         state = self.task_state_store.load(task_id)
+  591: 
+  592:         if (
+  593:             state.status != "executing"
+  594:             or state.execution_status != "manual_resume_authorized"
+  595:         ):
+  596:             raise ExecutionControllerError(
+  597:                 "Task is not in the manually authorized resume state."
+  598:             )
+  599: 
+  600:         # Authorization is durable audit data, not an in-memory flag.
+  601:         # Recognized audit records are parsed strictly: malformed records
+  602:         # must never be silently ignored during an interrupted-task resume.
+  603:         resume_records = []
+  604:         retry_records = {}
+  605: 
+  606:         resume_prefix = "manual_resume_authorization:v1:"
+  607:         retry_prefix = "manual_retry_authorization:v1:"
+  608: 
+  609:         for warning in state.warnings:
+  610:             if not isinstance(warning, str):
+  611:                 continue
+  612: 
+  613:             if warning.startswith(resume_prefix):
+  614:                 raw = warning[len(resume_prefix):]
+  615:                 try:
+  616:                     payload = json.loads(raw)
+  617:                 except (TypeError, ValueError) as exc:
+  618:                     raise ExecutionControllerError(
+  619:                         "An authorization audit record contains invalid JSON."
+  620:                     ) from exc
+  621: 
+  622:                 required = {
+  623:                     "source_revision",
+  624:                     "reviewer_rationale",
+  625:                     "acknowledge_possible_duplicate_side_effects",
+  626:                     "authorized_step_ids",
+  627:                 }
+  628:                 if not isinstance(payload, dict) or set(payload) != required:
+  629:                     raise ExecutionControllerError(
+  630:                         "A task-resume authorization audit record has invalid fields."
+  631:                     )
+  632: 
+  633:                 source_revision = payload["source_revision"]
+  634:                 rationale = payload["reviewer_rationale"]
+  635:                 authorized = payload["authorized_step_ids"]
+  636: 
+  637:                 if (
+  638:                     isinstance(source_revision, bool)
+  639:                     or not isinstance(source_revision, int)
+  640:                     or source_revision < 0
+  641:                     or not isinstance(rationale, str)
+  642:                     or not rationale.strip()
+  643:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+  644:                     or not isinstance(authorized, list)
+  645:                     or any(not isinstance(item, str) or not item.strip() for item in authorized)
+  646:                     or len(authorized) != len(set(authorized))
+  647:                 ):
+  648:                     raise ExecutionControllerError(
+  649:                         "A task-resume authorization audit record is invalid."
+  650:                     )
+  651: 
+  652:                 resume_records.append(payload)
+  653: 
+  654:             elif warning.startswith(retry_prefix):
+  655:                 raw = warning[len(retry_prefix):]
+  656:                 try:
+  657:                     payload = json.loads(raw)
+  658:                 except (TypeError, ValueError) as exc:
+  659:                     raise ExecutionControllerError(
+  660:                         "An authorization audit record contains invalid JSON."
+  661:                     ) from exc
+  662: 
+  663:                 required = {
+  664:                     "step_id",
+  665:                     "source_revision",
+  666:                     "reviewer_rationale",
+  667:                     "acknowledge_possible_duplicate_side_effects",
+  668:                 }
+  669:                 if not isinstance(payload, dict) or set(payload) != required:
+  670:                     raise ExecutionControllerError(
+  671:                         "A step-retry authorization audit record has invalid fields."
+  672:                     )
+  673: 
+  674:                 source_revision = payload["source_revision"]
+  675:                 rationale = payload["reviewer_rationale"]
+  676:                 step_id = payload["step_id"]
+  677: 
+  678:                 if (
+  679:                     not isinstance(step_id, str)
+  680:                     or not step_id.strip()
+  681:                     or isinstance(source_revision, bool)
+  682:                     or not isinstance(source_revision, int)
+  683:                     or source_revision < 0
+  684:                     or not isinstance(rationale, str)
+  685:                     or not rationale.strip()
+  686:                     or payload["acknowledge_possible_duplicate_side_effects"] is not True
+  687:                 ):
+  688:                     raise ExecutionControllerError(
+  689:                         "A step-retry authorization audit record is invalid."
+  690:                     )
+  691: 
+  692:                 retry_records[step_id] = payload
+  693: 
+  694:         if not resume_records:
+  695:             raise ExecutionControllerError(
+  696:                 "Missing manual task-resume authorization audit record."
+  697:             )
+  698: 
+  699:         authorization = resume_records[-1]
+  700:         authorization_source_revision = authorization["source_revision"]
+  701: 
+  702:         if authorization_source_revision >= state.revision:
+  703:             raise ExecutionControllerError(
+  704:                 "Resume authorization source revision is not earlier than the current task revision."
+  705:             )
+  706: 
+  707:         definition_data = state.task_definition
+  708:         plan_data = state.plan
+  709: 
+  710:         if not isinstance(definition_data, Mapping):
+  711:             raise ExecutionControllerError("Persisted task definition is invalid.")
+  712:         if not isinstance(plan_data, Mapping):
+  713:             raise ExecutionControllerError("Persisted execution plan is invalid.")
+  714: 
+  715:         definition = TaskDefinition.from_dict(dict(definition_data))
+  716:         plan = ExecutionPlan.from_dict(
+  717:             dict(plan_data),
+  718:             expected_goal=definition.goal,
+  719:         )
+  720: 
+  721:         if plan.task_goal != definition.goal:
+  722:             raise ExecutionControllerError(
+  723:                 "Persisted plan goal does not match the task definition."
+  724:             )
+  725: 
+  726:         state_steps = {
+  727:             item["step_id"]: item
+  728:             for item in state.steps
+  729:         }
+  730:         plan_ids = [step.step_id for step in plan.steps]
+  731: 
+  732:         if len(plan_ids) != len(set(plan_ids)):
+  733:             raise ExecutionControllerError("Persisted plan contains duplicate step IDs.")
+  734: 
+  735:         if set(state_steps) != set(plan_ids):
+  736:             raise ExecutionControllerError(
+  737:                 "Persisted plan steps do not match TaskState steps."
+  738:             )
+  739: 
+  740:         # A task-level authorization must describe exactly the steps that
+  741:         # were ready or pending when authorization was recorded.
+  742:         resumable_ids = [
+  743:             step.step_id
+  744:             for step in plan.steps
+  745:             if state_steps[step.step_id]["status"] in {"ready", "pending"}
+  746:         ]
+  747: 
+  748:         authorized_ids = authorization.get("authorized_step_ids")
+  749:         if (
+  750:             not isinstance(authorized_ids, list)
+  751:             or any(not isinstance(item, str) or not item.strip() for item in authorized_ids)
+  752:             or len(authorized_ids) != len(set(authorized_ids))
+  753:             or set(authorized_ids) != set(resumable_ids)
+  754:         ):
+  755:             raise ExecutionControllerError(
+  756:                 "Resume authorization step list does not match persisted resumable steps."
+  757:             )
+  758: 
+  759:         for step in plan.steps:
+  760:             record = state_steps[step.step_id]
+  761:             status = record["status"]
+  762: 
+  763:             if status in {"failed", "running"}:
+  764:                 raise ExecutionControllerError(
+  765:                     f"Step {step.step_id!r} still requires individual retry authorization."
+  766:                 )
+  767: 
+  768:             if status == "ready" and any(
+  769:                 marker in str(error)
+  770:                 for error in record.get("error", "").splitlines()
+  771:                 for marker in ("Interrupted by process shutdown",)
+  772:             ):
+  773:                 retry = retry_records.get(step.step_id)
+  774:                 if (
+  775:                     not isinstance(retry, dict)
+  776:                     or retry.get("step_id") != step.step_id
+  777:                     or retry.get(
+  778:                         "acknowledge_possible_duplicate_side_effects"
+  779:                     ) is not True
+  780:                     or retry.get("source_revision", authorization_source_revision)
+  781:                     >= authorization_source_revision
+  782:                     or not isinstance(retry.get("reviewer_rationale"), str)
+  783:                     or not retry["reviewer_rationale"].strip()
+  784:                 ):
+  785:                     raise ExecutionControllerError(
+  786:                         f"Interrupted step {step.step_id!r} lacks valid prior retry authorization."
+  787:                     )
+  788: 
+  789:             if status not in {"completed", "ready", "pending"}:
+  790:                 raise ExecutionControllerError(
+  791:                     f"Step {step.step_id!r} has unsupported resume status {status!r}."
+  792:                 )
+  793: 
+  794:         # Authorization checks have completed before session creation.
+  795:         escalation_session = self._create_escalation_session()
+  796:         restored_handoff = self._restore_resume_handoff(
+  797:             task_id=task_id,
+  798:             plan=plan,
+  799:             state=state,
+  800:             state_steps=state_steps,
+  801:             escalation_session=escalation_session,
+  802:         )
+  803: 
+  804:         reports = []
+  805:         completed = set()
+  806:         for step in plan.steps:
+  807:             record = state_steps[step.step_id]
+  808:             if record["status"] == "completed":
+  809:                 completed.add(step.step_id)
+  810:                 reports.append({
+  811:                     "step_id": step.step_id,
+  812:                     "objective": step.objective,
+  813:                     "plan_revision": plan.revision,
+  814:                     "status": "completed",
+  815:                     "tool_calls": record["tool_calls"],
+  816:                     "tool_calls_succeeded": record["tool_calls_succeeded"],
+  817:                     "tool_calls_failed": record["tool_calls_failed"],
+  818:                     "final_message": record["final_message"],
+  819:                     "evidence": record["evidence"],
+  820:                 })
+  821: 
+  822:         errors = []
+  823:         warnings = [
+  824:             item for item in state.warnings
+  825:             if isinstance(item, str)
+  826:             and not item.startswith("manual_resume_authorization:v1:")
+  827:             and not item.startswith("manual_retry_authorization:v1:")
+  828:         ]
+  829:         verification = None
+  830:         state_revision = state.revision
+  831:         executed_steps = 0
+  832: 
+  833:         def make_resume_report(status, execution_status, latest_state):
+  834:             return ExecutionReport(
+  835:                 status=status,
+  836:                 execution_status=execution_status,
+  837:                 task_definition=dict(latest_state.task_definition),
+  838:                 plan=dict(latest_state.plan),
+  839:                 steps=tuple(dict(item) for item in reports),
+  840:                 verification=(
+  841:                     dict(verification)
+  842:                     if isinstance(verification, Mapping)
+  843:                     else None
+  844:                 ),
+  845:                 replans=latest_state.replans,
+  846:                 tool_calls=latest_state.tool_calls,
+  847:                 errors=tuple(errors),
+  848:                 warnings=tuple(warnings),
+  849:                 clarification_questions=tuple(
+  850:                     definition.clarification_questions
+  851:                 ),
+  852:             )
+  853: 
+  854:         for step in plan.steps:
+  855:             latest = self.task_state_store.load(task_id)
+  856:             record = next(
+  857:                 item for item in latest.steps
+  858:                 if item["step_id"] == step.step_id
+  859:             )
+  860: 
+  861:             if record["status"] == "completed":
+  862:                 continue
+  863: 
+  864:             if step.step_id not in resumable_ids:
+  865:                 raise ExecutionControllerError(
+  866:                     f"Step {step.step_id!r} was not authorized for resume."
+  867:                 )
+  868: 
+  869:             if not set(step.depends_on).issubset(completed):
+  870:                 errors.append(
+  871:                     f"Dependencies are not completed for step {step.step_id}."
+  872:                 )
+  873:                 latest = self.task_state_store.transition_task(
+  874:                     task_id,
+  875:                     "blocked",
+  876:                     execution_status="resume_dependency_blocked",
+  877:                     expected_revision=latest.revision,
+  878:                 )
+  879:                 return make_resume_report("blocked", "resume_dependency_blocked", latest)
+  880: 
+  881:             if executed_steps >= self.max_steps:
+  882:                 errors.append("Maximum resume step execution limit reached.")
+  883:                 latest = self.task_state_store.transition_task(
+  884:                     task_id,
+  885:                     "blocked",
+  886:                     execution_status="resume_limit_reached",
+  887:                     expected_revision=latest.revision,
+  888:                 )
+  889:                 return make_resume_report("blocked", "resume_limit_reached", latest)
+  890: 
+  891:             executed_steps += 1
+  892:             step_record = {
+  893:                 "step_id": step.step_id,
+  894:                 "objective": step.objective,
+  895:                 "plan_revision": plan.revision,
+  896:                 "status": "started",
+  897:                 "tool_calls": 0,
+  898:                 "tool_calls_succeeded": 0,
+  899:                 "tool_calls_failed": 0,
+  900:                 "final_message": "",
+  901:             }
+  902: 
+  903:             try:
+  904:                 if record["status"] == "pending":
+  905:                     latest = self.task_state_store.transition_step(
+  906:                         task_id,
+  907:                         step.step_id,
+  908:                         "ready",
+  909:                         expected_revision=latest.revision,
+  910:                     )
+  911: 
+  912:                 latest = self.task_state_store.transition_step(
+  913:                     task_id,
+  914:                     step.step_id,
+  915:                     "running",
+  916:                     expected_revision=latest.revision,
+  917:                 )
+  918:                 state_revision = latest.revision
+  919: 
+  920:                 available_tools = self.mcp_runtime.list_tools()
+  921:                 retrieval_query = self._retrieval_query(definition, step)
+  922:                 retrieval = self.tool_retriever.retrieve(
+  923:                     retrieval_query,
+  924:                     available_tools,
+  925:                     top_k=self.top_k,
+  926:                 )
+  927: 
+  928:                 selected = retrieval.get("selected")
+  929:                 if not isinstance(selected, list) or not selected:
+  930:                     raise NoToolsRetrievedError(
+  931:                         "Tool retrieval returned no usable tools."
+  932:                     )
+  933: 
+  934:                 async def event_callback(event, tool_call):
+  935:                     nonlocal state_revision
+  936:                     updated = self.task_state_store.record_step_progress(
+  937:                         task_id,
+  938:                         step.step_id,
+  939:                         event,
+  940:                         expected_revision=state_revision,
+  941:                     )
+  942:                     state_revision = updated.revision
+  943: 
+  944:                 loop = self._make_loop(
+  945:                     retrieval,
+  946:                     event_callback=event_callback,
+  947:                            escalation_session=escalation_session,
+  948:                            task_id=task_id,
+  949:                 )
+  950: 
+  951:                 completed_context = [
+  952:                     {
+  953:                         "step_id": item["step_id"],
+  954:                         "objective": item["objective"],
+  955:                         "final_message": item["final_message"],
+  956:                     }
+  957:                     for item in reports
+  958:                     if item["status"] == "completed"
+  959:                 ]
+  960: 
+  961:                 system_prompt = self._step_prompt(
+  962:                     definition,
+  963:                     plan,
+  964:                     step,
+  965:                     completed_context,
+  966:                 )
+  967: 
+  968:                 if (
+  969:                     restored_handoff is not None
+  970:                     and restored_handoff.step_id == step.step_id
+  971:                 ):
+  972:                     request = restored_handoff.request
+  973:                     handoff_context = {
+  974:                         "handoff_id": restored_handoff.handoff_id,
+  975:                         "phase": restored_handoff.phase,
+  976:                         "reason": request.reason,
+  977:                         "unresolved_problem": request.unresolved_problem,
+  978:                         "attempted_approaches": list(
+  979:                             request.attempted_approaches
+  980:                         ),
+  981:                         "remaining_objective": request.remaining_objective,
+  982:                         "context_summary": request.context_summary,
+  983:                     }
+  984:                     system_prompt += (
+  985:                         "\\n\\nPersisted model-escalation handoff context "
+  986:                         "(validated structured summary; do not repeat completed "
+  987:                         "tool calls):\\n"
+  988:                         + json.dumps(
+  989:                             handoff_context,
+  990:                             ensure_ascii=False,
+  991:                             allow_nan=False,
+  992:                         )
+  993:                     )
+  994: 
+  995:                 handoff_revision = None
+  996:                 if (
+  997:                     restored_handoff is not None
+  998:                     and restored_handoff.step_id == step.step_id
+  999:                 ):
+ 1000:                     result, handoff_revision = (
+ 1001:                         await self._run_with_handoff_lease(
+ 1002:                             loop=loop,
+ 1003:                             task=step.objective,
+ 1004:                             system_prompt=system_prompt,
+ 1005:                             handoff=restored_handoff,
+ 1006:                         )
+ 1007:                     )
+ 1008:                 else:
+ 1009:                     result = await loop.run(
+ 1010:                         task=step.objective,
+ 1011:                         system_prompt=system_prompt,
+ 1012:                     )
+ 1013: 
+ 1014:                 latest = self.task_state_store.load(task_id)
+ 1015:                 persisted_step = next(
+ 1016:                     item for item in latest.steps
+ 1017:                     if item["step_id"] == step.step_id
+ 1018:                 )
+ 1019: 
+ 1020:                 cumulative_calls = persisted_step["tool_calls"]
+ 1021:                 cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+ 1022:                 cumulative_failed = persisted_step["tool_calls_failed"]
+ 1023: 
+ 1024:                 step_record.update({
+ 1025:                     "status": result.status,
+ 1026:                     "tool_calls": cumulative_calls,
+ 1027:                     "tool_calls_succeeded": cumulative_succeeded,
+ 1028:                     "tool_calls_failed": cumulative_failed,
+ 1029:                     "final_message": result.final_message or "",
+ 1030:                     "finish_reason": result.finish_reason,
+ 1031:                 })
+ 1032: 
+ 1033:                 step_ok = (
+ 1034:                     result.status == "model_completed"
+ 1035:                     and cumulative_succeeded > 0
+ 1036:                     and cumulative_failed == 0
+ 1037:                     and bool(result.final_message)
+ 1038:                 )
+ 1039: 
+ 1040:                 if step_ok:
+ 1041:                     evidence = {
+ 1042:                         "tool_calls": cumulative_calls,
+ 1043:                         "tool_calls_succeeded": cumulative_succeeded,
+ 1044:                         "tool_calls_failed": cumulative_failed,
+ 1045:                     }
+ 1046:                     latest = self.task_state_store.transition_step(
+ 1047:                         task_id,
+ 1048:                         step.step_id,
+ 1049:                         "completed",
+ 1050:                         evidence=evidence,
+ 1051:                         final_message=result.final_message,
+ 1052:                         tool_calls=cumulative_calls,
+ 1053:                         tool_calls_succeeded=cumulative_succeeded,
+ 1054:                         tool_calls_failed=cumulative_failed,
+ 1055:                         expected_revision=latest.revision,
+ 1056:                     )
+ 1057:                     state_revision = latest.revision
+ 1058: 
+ 1059:                     if (
+ 1060:                         restored_handoff is not None
+ 1061:                         and restored_handoff.step_id == step.step_id
+ 1062:                     ):
+ 1063:                         self.handoff_store.complete(
+ 1064:                             task_id=restored_handoff.task_id,
+ 1065:                             step_id=restored_handoff.step_id,
+ 1066:                             plan_revision=restored_handoff.plan_revision,
+ 1067:                             expected_revision=handoff_revision,
+ 1068:                             claim_id=restored_handoff.claim_id,
+ 1069:                             fencing_token=restored_handoff.fencing_token,
+ 1070:                         )
+ 1071:                         restored_handoff = None
+ 1072: 
+ 1073:                     step_record["status"] = "completed"
+ 1074:                     completed.add(step.step_id)
+ 1075:                     reports.append(step_record)
+ 1076:                     continue
+ 1077: 
+ 1078:                 latest = self.task_state_store.transition_step(
+ 1079:                     task_id,
+ 1080:                     step.step_id,
+ 1081:                     "failed",
+ 1082:                     error=(
+ 1083:                         "Resumed step did not produce sufficient successful "
+ 1084:                         "tool execution evidence."
+ 1085:                     ),
+ 1086:                     expected_revision=latest.revision,
+ 1087:                 )
+ 1088:                 state_revision = latest.revision
+ 1089:                 step_record["status"] = "failed"
+ 1090:                 reports.append(step_record)
+ 1091:                 errors.append(
+ 1092:                     f"Resumed step {step.step_id} did not produce sufficient evidence."
+ 1093:                 )
+ 1094: 
+ 1095:                 latest = self.task_state_store.transition_task(
+ 1096:                     task_id,
+ 1097:                     "blocked",
+ 1098:                     execution_status="resume_step_failed",
+ 1099:                     expected_revision=latest.revision,
+ 1100:                 )
+ 1101:                 return make_resume_report("blocked", "resume_step_failed", latest)
+ 1102: 
+ 1103:             except Exception as exc:
+ 1104:                 errors.append(
+ 1105:                     f"Resume step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1106:                 )
+ 1107:                 latest = self.task_state_store.load(task_id)
+ 1108:                 current = next(
+ 1109:                     item for item in latest.steps
+ 1110:                     if item["step_id"] == step.step_id
+ 1111:                 )
+ 1112: 
+ 1113:                 if current["status"] in {"ready", "running"}:
+ 1114:                     latest = self.task_state_store.transition_step(
+ 1115:                         task_id,
+ 1116:                         step.step_id,
+ 1117:                         "failed",
+ 1118:                         error=f"{type(exc).__name__}: {exc}",
+ 1119:                         expected_revision=latest.revision,
+ 1120:                     )
+ 1121: 
+ 1122:                 if latest.status == "executing":
+ 1123:                     latest = self.task_state_store.transition_task(
+ 1124:                         task_id,
+ 1125:                         "blocked",
+ 1126:                         execution_status=(
+ 1127:                             "interrupted_recovery_required"
+ 1128:                             if (
+ 1129:                                 current["status"] == "completed"
+ 1130:                                 and restored_handoff is not None
+ 1131:                                 and restored_handoff.step_id == step.step_id
+ 1132:                             )
+ 1133:                             else "resume_step_failed"
+ 1134:                         ),
+ 1135:                         expected_revision=latest.revision,
+ 1136:                     )
+ 1137: 
+ 1138:                 step_record["status"] = "failed"
+ 1139:                 step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1140:                 reports.append(step_record)
+ 1141:                 return make_resume_report("blocked", "resume_step_failed", latest)
+ 1142: 
+ 1143:         latest = self.task_state_store.load(task_id)
+ 1144: 
+ 1145:         if any(item["status"] != "completed" for item in latest.steps):
+ 1146:             errors.append("Resume ended with one or more incomplete steps.")
+ 1147:             if latest.status == "executing":
+ 1148:                 latest = self.task_state_store.transition_task(
+ 1149:                     task_id,
+ 1150:                     "blocked",
+ 1151:                     execution_status="resume_incomplete",
+ 1152:                     expected_revision=latest.revision,
+ 1153:                 )
+ 1154:             return make_resume_report("blocked", "resume_incomplete", latest)
+ 1155: 
+ 1156:         if self.task_verifier is not None and project_path is not None:
+ 1157:             try:
+ 1158:                 verification = await self.task_verifier.verify(
+ 1159:                     definition.original_request,
+ 1160:                     project_path,
+ 1161:                     animation_name=animation_name,
+ 1162:                 )
+ 1163:                 if not isinstance(verification, Mapping):
+ 1164:                     warnings.append(
+ 1165:                         "TaskVerifier returned a non-mapping result."
+ 1166:                     )
+ 1167:                     verification = None
+ 1168:             except Exception as exc:
+ 1169:                 warnings.append(
+ 1170:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1171:                 )
+ 1172: 
+ 1173:         warnings.append(
+ 1174:             "Task-level acceptance remains unverified: the current "
+ 1175:             "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1176:         )
+ 1177: 
+ 1178:         latest = self.task_state_store.transition_task(
+ 1179:             task_id,
+ 1180:             "needs_review",
+ 1181:             execution_status="execution_completed",
+ 1182:             expected_revision=latest.revision,
+ 1183:         )
+ 1184: 
+ 1185:         return make_resume_report("needs_review", "execution_completed", latest)
+
+METHOD ExecutionController.run lines 1205-1723
+ 1205:     async def run(
+ 1206:         self,
+ 1207:         task: str | TaskDefinition,
+ 1208:         *,
+ 1209:         project_path: str | None = None,
+ 1210:         animation_name: str | None = None,
+ 1211:         task_id: str | None = None,
+ 1212:     ) -> ExecutionReport:
+ 1213:         errors: list[str] = []
+ 1214:         warnings: list[str] = []
+ 1215:         reports: list[dict[str, Any]] = []
+ 1216:         verification = None
+ 1217:         total_tool_calls = 0
+ 1218:         replans = 0
+ 1219:         state_revision = None
+ 1220:         persisted = False
+ 1221: 
+ 1222:         def make_report(*args, **kwargs):
+ 1223:             nonlocal state_revision
+ 1224: 
+ 1225:             report = self._report(*args, **kwargs)
+ 1226: 
+ 1227:             if not persisted:
+ 1228:                 return report
+ 1229: 
+ 1230:             target = {
+ 1231:                 "needs_review": "needs_review",
+ 1232:                 "blocked": "blocked",
+ 1233:                 "failed": "failed",
+ 1234:             }.get(report.status)
+ 1235: 
+ 1236:             if target is not None:
+ 1237:                 current = self.task_state_store.transition_task(
+ 1238:                     task_id,
+ 1239:                     target,
+ 1240:                     execution_status=report.execution_status,
+ 1241:                     expected_revision=state_revision,
+ 1242:                 )
+ 1243:                 state_revision = current.revision
+ 1244: 
+ 1245:             return report
+ 1246: 
+ 1247:         try:
+ 1248:             # One escalation session per run invocation.
+ 1249:             escalation_session = self._create_escalation_session()
+ 1250:             if isinstance(task, TaskDefinition):
+ 1251:                 definition = task
+ 1252:             elif isinstance(task, str) and task.strip():
+ 1253:                 if self.task_understanding is None:
+ 1254:                     raise ExecutionControllerError(
+ 1255:                         "A TaskUnderstanding instance is required for string tasks."
+ 1256:                     )
+ 1257:                 if escalation_session is None:
+ 1258:                     definition = await self.task_understanding.understand(task)
+ 1259:                 else:
+ 1260:                     definition = await self.task_understanding.understand(
+ 1261:                         task,
+ 1262:                         escalation_session=escalation_session,
+ 1263:                         task_id=task_id,
+ 1264:                     )
+ 1265:             else:
+ 1266:                 raise ExecutionControllerError(
+ 1267:                     "task must be a non-empty string or TaskDefinition."
+ 1268:                 )
+ 1269: 
+ 1270:             if not isinstance(definition, TaskDefinition):
+ 1271:                 raise ExecutionControllerError(
+ 1272:                     "TaskUnderstanding did not return TaskDefinition."
+ 1273:                 )
+ 1274: 
+ 1275:             self._task_dict(definition)
+ 1276: 
+ 1277:             if definition.clarification_required:
+ 1278:                 return make_report(
+ 1279:                     "clarification_required", "not_started", definition, None,
+ 1280:                     reports, None, 0, 0, errors, warnings,
+ 1281:                     definition.clarification_questions,
+ 1282:                 )
+ 1283: 
+ 1284:             if self.task_state_store is not None:
+ 1285:                 if (
+ 1286:                     not isinstance(task_id, str)
+ 1287:                     or not task_id.strip()
+ 1288:                 ):
+ 1289:                     raise ExecutionControllerError(
+ 1290:                         "task_id is required when TaskStateStore is enabled."
+ 1291:                     )
+ 1292: 
+ 1293:             if escalation_session is None:
+ 1294:                 plan = await self.dynamic_planner.plan(definition)
+ 1295:             else:
+ 1296:                 plan = await self.dynamic_planner.plan(
+ 1297:                     definition,
+ 1298:                     escalation_session=escalation_session,
+ 1299:                     task_id=task_id,
+ 1300:                 )
+ 1301:             if not isinstance(plan, ExecutionPlan):
+ 1302:                 raise ExecutionControllerError(
+ 1303:                     "DynamicPlanner.plan did not return ExecutionPlan."
+ 1304:                 )
+ 1305:             if plan.task_goal != definition.goal:
+ 1306:                 raise ExecutionControllerError("Initial plan goal does not match task.")
+ 1307:             self._plan_dict(plan)
+ 1308: 
+ 1309:             if self.task_state_store is not None:
+ 1310:                 state = self.task_state_store.create(
+ 1311:                     task_id,
+ 1312:                     task_definition=self._task_dict(definition),
+ 1313:                     plan=self._plan_dict(plan),
+ 1314:                 )
+ 1315:                 state_revision = state.revision
+ 1316: 
+ 1317:                 state = self.task_state_store.transition_task(
+ 1318:                     task_id,
+ 1319:                     "planning",
+ 1320:                     execution_status="planning",
+ 1321:                     expected_revision=state_revision,
+ 1322:                 )
+ 1323:                 state_revision = state.revision
+ 1324: 
+ 1325:                 state = self.task_state_store.transition_task(
+ 1326:                     task_id,
+ 1327:                     "executing",
+ 1328:                     execution_status="executing",
+ 1329:                     expected_revision=state_revision,
+ 1330:                 )
+ 1331:                 state_revision = state.revision
+ 1332:                 persisted = True
+ 1333: 
+ 1334:             completed: set[str] = set()
+ 1335:             failed_signatures: set[tuple[str, str]] = set()
+ 1336:             executed_steps = 0
+ 1337: 
+ 1338:             while True:
+ 1339:                 pending = [
+ 1340:                     step for step in plan.steps
+ 1341:                     if step.step_id not in completed
+ 1342:                 ]
+ 1343:                 if not pending:
+ 1344:                     break
+ 1345:                 if executed_steps >= self.max_steps:
+ 1346:                     errors.append("Maximum total step execution limit reached.")
+ 1347:                     return make_report(
+ 1348:                         "blocked", "limit_reached", definition, plan,
+ 1349:                         reports, verification, replans, total_tool_calls,
+ 1350:                         errors, warnings,
+ 1351:                     )
+ 1352: 
+ 1353:                 ready = [
+ 1354:                     step for step in pending
+ 1355:                     if set(step.depends_on).issubset(completed)
+ 1356:                 ]
+ 1357:                 if not ready:
+ 1358:                     errors.append(
+ 1359:                         "No executable step is ready; dependency graph is blocked."
+ 1360:                     )
+ 1361:                     return make_report(
+ 1362:                         "blocked", "blocked", definition, plan,
+ 1363:                         reports, verification, replans, total_tool_calls,
+ 1364:                         errors, warnings,
+ 1365:                     )
+ 1366: 
+ 1367:                 step = ready[0]
+ 1368:                 signature = self._step_signature(step)
+ 1369:                 if signature in failed_signatures:
+ 1370:                     errors.append(
+ 1371:                         f"Refusing to repeat previously failed step: {step.step_id}"
+ 1372:                     )
+ 1373:                     return make_report(
+ 1374:                         "blocked", "blocked", definition, plan,
+ 1375:                         reports, verification, replans, total_tool_calls,
+ 1376:                         errors, warnings,
+ 1377:                     )
+ 1378: 
+ 1379:                 executed_steps += 1
+ 1380:                 step_record = {
+ 1381:                     "step_id": step.step_id,
+ 1382:                     "objective": step.objective,
+ 1383:                     "plan_revision": plan.revision,
+ 1384:                     "status": "started",
+ 1385:                     "tool_calls": 0,
+ 1386:                     "tool_calls_succeeded": 0,
+ 1387:                     "tool_calls_failed": 0,
+ 1388:                     "final_message": "",
+ 1389:                 }
+ 1390: 
+ 1391:                 try:
+ 1392:                     if persisted:
+ 1393:                         state = self.task_state_store.transition_step(
+ 1394:                             task_id,
+ 1395:                             step.step_id,
+ 1396:                             "ready",
+ 1397:                             expected_revision=state_revision,
+ 1398:                         )
+ 1399:                         state_revision = state.revision
+ 1400: 
+ 1401:                         state = self.task_state_store.transition_step(
+ 1402:                             task_id,
+ 1403:                             step.step_id,
+ 1404:                             "running",
+ 1405:                             expected_revision=state_revision,
+ 1406:                         )
+ 1407:                         state_revision = state.revision
+ 1408: 
+ 1409:                     available_tools = self.mcp_runtime.list_tools()
+ 1410:                     retrieval_query = self._retrieval_query(definition, step)
+ 1411:                     retrieval = self.tool_retriever.retrieve(
+ 1412:                         retrieval_query,
+ 1413:                         available_tools,
+ 1414:                         top_k=self.top_k,
+ 1415:                     )
+ 1416:                     selected = retrieval.get("selected")
+ 1417:                     if not isinstance(selected, list) or not selected:
+ 1418:                         raise NoToolsRetrievedError(
+ 1419:                             "Tool retrieval returned no usable tools."
+ 1420:                         )
+ 1421: 
+ 1422:                     event_callback = None
+ 1423: 
+ 1424:                     if persisted:
+ 1425:                         async def event_callback(event, tool_call):
+ 1426:                             nonlocal state_revision
+ 1427:                             state = self.task_state_store.record_step_progress(
+ 1428:                                 task_id,
+ 1429:                                 step.step_id,
+ 1430:                                 event,
+ 1431:                                 expected_revision=state_revision,
+ 1432:                             )
+ 1433:                             state_revision = state.revision
+ 1434: 
+ 1435:                     escalation_before_accept = None
+ 1436:                     if self.handoff_store is not None:
+ 1437:                         if not persisted:
+ 1438:                             raise ExecutionControllerError(
+ 1439:                                 'Durable escalation handoff requires persisted task state.'
+ 1440:                             )
+ 1441:                         def escalation_before_accept(request, phase):
+ 1442:                             self.handoff_store.create(
+ 1443:                                 task_id=task_id,
+ 1444:                                 step_id=step.step_id,
+ 1445:                                 plan_revision=plan.revision,
+ 1446:                                 source_task_revision=state_revision,
+ 1447:                                 request=request,
+ 1448:                                 phase=phase,
+ 1449:                             )
+ 1450:                     loop = self._make_loop(
+ 1451:                         retrieval,
+ 1452:                         event_callback=event_callback,
+ 1453:                                escalation_session=escalation_session,
+ 1454:                                task_id=task_id,
+ 1455:                                escalation_before_accept=escalation_before_accept,
+ 1456:                     )
+ 1457:                     completed_context = [
+ 1458:                         {
+ 1459:                             "step_id": item["step_id"],
+ 1460:                             "objective": item["objective"],
+ 1461:                             "final_message": item["final_message"],
+ 1462:                         }
+ 1463:                         for item in reports
+ 1464:                         if item["status"] == "completed"
+ 1465:                     ]
+ 1466:                     system_prompt = self._step_prompt(
+ 1467:                         definition, plan, step, completed_context
+ 1468:                     )
+ 1469:                     result = await loop.run(
+ 1470:                         task=step.objective,
+ 1471:                         system_prompt=system_prompt,
+ 1472:                     )
+ 1473:                     step_record.update({
+ 1474:                         "status": result.status,
+ 1475:                         "tool_calls": result.tool_calls,
+ 1476:                         "tool_calls_succeeded": result.tool_calls_succeeded,
+ 1477:                         "tool_calls_failed": result.tool_calls_failed,
+ 1478:                         "final_message": result.final_message or "",
+ 1479:                         "finish_reason": result.finish_reason,
+ 1480:                     })
+ 1481:                     total_tool_calls += result.tool_calls
+ 1482: 
+ 1483:                     # A model's final text alone is not execution evidence.
+ 1484:                     step_ok = (
+ 1485:                         result.status == "model_completed"
+ 1486:                         and result.tool_calls_succeeded > 0
+ 1487:                         and result.tool_calls_failed == 0
+ 1488:                         and bool(result.final_message)
+ 1489:                     )
+ 1490:                     if step_ok:
+ 1491:                         if persisted:
+ 1492:                             state = self.task_state_store.transition_step(
+ 1493:                                 task_id,
+ 1494:                                 step.step_id,
+ 1495:                                 "completed",
+ 1496:                                 evidence={
+ 1497:                                     "tool_calls": result.tool_calls,
+ 1498:                                     "tool_calls_succeeded": result.tool_calls_succeeded,
+ 1499:                                     "tool_calls_failed": result.tool_calls_failed,
+ 1500:                                 },
+ 1501:                                 final_message=result.final_message,
+ 1502:                                 tool_calls=result.tool_calls,
+ 1503:                                 tool_calls_succeeded=result.tool_calls_succeeded,
+ 1504:                                 tool_calls_failed=result.tool_calls_failed,
+ 1505:                                 expected_revision=state_revision,
+ 1506:                             )
+ 1507:                             state_revision = state.revision
+ 1508: 
+ 1509:                         step_record["status"] = "completed"
+ 1510:                         completed.add(step.step_id)
+ 1511:                         reports.append(step_record)
+ 1512:                         continue
+ 1513: 
+ 1514:                     if persisted:
+ 1515:                         state = self.task_state_store.transition_step(
+ 1516:                             task_id,
+ 1517:                             step.step_id,
+ 1518:                             "failed",
+ 1519:                             error=(
+ 1520:                                 "Step did not produce sufficient successful "
+ 1521:                                 "tool execution evidence."
+ 1522:                             ),
+ 1523:                             expected_revision=state_revision,
+ 1524:                         )
+ 1525:                         state_revision = state.revision
+ 1526: 
+ 1527:                     step_record["status"] = "failed"
+ 1528:                     reports.append(step_record)
+ 1529:                     failed_signatures.add(signature)
+ 1530:                     errors.append(
+ 1531:                         f"Step {step.step_id} did not produce sufficient "
+ 1532:                         "successful tool execution evidence."
+ 1533:                     )
+ 1534: 
+ 1535:                 except NoToolsRetrievedError as exc:
+ 1536:                     if persisted:
+ 1537:                         state = self.task_state_store.transition_step(
+ 1538:                             task_id,
+ 1539:                             step.step_id,
+ 1540:                             "failed",
+ 1541:                             error=f"{type(exc).__name__}: {exc}",
+ 1542:                             expected_revision=state_revision,
+ 1543:                         )
+ 1544:                         state_revision = state.revision
+ 1545: 
+ 1546:                     step_record["status"] = "failed"
+ 1547:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1548:                     reports.append(step_record)
+ 1549:                     errors.append(
+ 1550:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1551:                     )
+ 1552:                     return make_report(
+ 1553:                         "blocked", "step_failed", definition, plan,
+ 1554:                         reports, verification, replans, total_tool_calls,
+ 1555:                         errors, warnings,
+ 1556:                     )
+ 1557:                 except Exception as exc:
+ 1558:                     if persisted:
+ 1559:                         try:
+ 1560:                             latest = self.task_state_store.load(task_id)
+ 1561:                             current_step = next(
+ 1562:                                 item for item in latest.steps
+ 1563:                                 if item["step_id"] == step.step_id
+ 1564:                             )
+ 1565:                             if current_step["status"] in {"ready", "running"}:
+ 1566:                                 state = self.task_state_store.transition_step(
+ 1567:                                     task_id,
+ 1568:                                     step.step_id,
+ 1569:                                     "failed",
+ 1570:                                     error=f"{type(exc).__name__}: {exc}",
+ 1571:                                     expected_revision=latest.revision,
+ 1572:                                 )
+ 1573:                                 state_revision = state.revision
+ 1574:                         except Exception:
+ 1575:                             # Preserve the original exception. A still-running
+ 1576:                             # state is safer than fabricating a completed result.
+ 1577:                             pass
+ 1578: 
+ 1579:                     step_record["status"] = "failed"
+ 1580:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1581:                     reports.append(step_record)
+ 1582:                     failed_signatures.add(signature)
+ 1583:                     errors.append(
+ 1584:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1585:                     )
+ 1586: 
+ 1587:                 if replans >= self.max_replans:
+ 1588:                     return make_report(
+ 1589:                         "blocked", "step_failed", definition, plan,
+ 1590:                         reports, verification, replans, total_tool_calls,
+ 1591:                         errors, warnings,
+ 1592:                     )
+ 1593: 
+ 1594:                 feedback = (
+ 1595:                     f"Step {step.step_id} failed. "
+ 1596:                     f"Objective: {step.objective}. "
+ 1597:                     f"Observed result: {step_record.get('error') or step_record.get('final_message')}. "
+ 1598:                     "Do not assume the step succeeded. Propose a revised plan."
+ 1599:                 )
+ 1600:                 current_state = {
+ 1601:                     "completed_step_ids": sorted(completed),
+ 1602:                     "failed_step_id": step.step_id,
+ 1603:                     "failed_step_objective": step.objective,
+ 1604:                     "step_reports": reports[-12:],
+ 1605:                     "remaining_step_ids": [
+ 1606:                         item.step_id for item in plan.steps
+ 1607:                         if item.step_id not in completed
+ 1608:                     ],
+ 1609:                 }
+ 1610:                 try:
+ 1611:                     if escalation_session is None:
+ 1612:                         new_plan = await self.dynamic_planner.replan(
+ 1613:                             definition,
+ 1614:                             plan,
+ 1615:                             feedback,
+ 1616:                             current_state=current_state,
+ 1617:                         )
+ 1618:                     else:
+ 1619:                         new_plan = await self.dynamic_planner.replan(
+ 1620:                             definition,
+ 1621:                             plan,
+ 1622:                             feedback,
+ 1623:                             current_state=current_state,
+ 1624:                             escalation_session=escalation_session,
+ 1625:                             task_id=task_id,
+ 1626:                         )
+ 1627:                 except Exception as exc:
+ 1628:                     errors.append(
+ 1629:                         f"Replanning failed: {type(exc).__name__}: {exc}"
+ 1630:                     )
+ 1631:                     return make_report(
+ 1632:                         "blocked", "replanning_failed", definition, plan,
+ 1633:                         reports, verification, replans, total_tool_calls,
+ 1634:                         errors, warnings,
+ 1635:                     )
+ 1636: 
+ 1637:                 if not isinstance(new_plan, ExecutionPlan):
+ 1638:                     errors.append("Replanner returned an invalid plan object.")
+ 1639:                     return make_report(
+ 1640:                         "blocked", "replanning_failed", definition, plan,
+ 1641:                         reports, verification, replans, total_tool_calls,
+ 1642:                         errors, warnings,
+ 1643:                     )
+ 1644:                 if new_plan.task_goal != definition.goal:
+ 1645:                     errors.append("Replanned goal differs from the original task.")
+ 1646:                     return make_report(
+ 1647:                         "blocked", "replanning_rejected", definition, plan,
+ 1648:                         reports, verification, replans, total_tool_calls,
+ 1649:                         errors, warnings,
+ 1650:                     )
+ 1651:                 if new_plan.revision != plan.revision + 1:
+ 1652:                     errors.append("Replanned revision is not sequential.")
+ 1653:                     return make_report(
+ 1654:                         "blocked", "replanning_rejected", definition, plan,
+ 1655:                         reports, verification, replans, total_tool_calls,
+ 1656:                         errors, warnings,
+ 1657:                     )
+ 1658:                 if not self._preserves_completed(plan, new_plan, completed):
+ 1659:                     errors.append(
+ 1660:                         "Replan attempted to remove or alter a completed step."
+ 1661:                     )
+ 1662:                     return make_report(
+ 1663:                         "blocked", "replanning_rejected", definition, plan,
+ 1664:                         reports, verification, replans, total_tool_calls,
+ 1665:                         errors, warnings,
+ 1666:                     )
+ 1667:                 self._plan_dict(new_plan)
+ 1668: 
+ 1669:                 if persisted:
+ 1670:                     try:
+ 1671:                         state = self.task_state_store.apply_replan(
+ 1672:                             task_id,
+ 1673:                             self._plan_dict(new_plan),
+ 1674:                             expected_revision=state_revision,
+ 1675:                         )
+ 1676:                         state_revision = state.revision
+ 1677:                     except Exception as exc:
+ 1678:                         errors.append(
+ 1679:                             "Replan persistence failed; in-memory plan was not "
+ 1680:                             f"changed: {type(exc).__name__}: {exc}"
+ 1681:                         )
+ 1682:                         return make_report(
+ 1683:                             "blocked", "replanning_persistence_failed",
+ 1684:                             definition, plan, reports, verification,
+ 1685:                             replans, total_tool_calls, errors, warnings,
+ 1686:                         )
+ 1687: 
+ 1688:                 # Memory is updated only after durable persistence succeeds.
+ 1689:                 plan = new_plan
+ 1690:                 replans += 1
+ 1691: 
+ 1692:             if self.task_verifier is not None and project_path is not None:
+ 1693:                 try:
+ 1694:                     verification = await self.task_verifier.verify(
+ 1695:                         definition.original_request,
+ 1696:                         project_path,
+ 1697:                         animation_name=animation_name,
+ 1698:                     )
+ 1699:                     if not isinstance(verification, Mapping):
+ 1700:                         warnings.append("TaskVerifier returned a non-mapping result.")
+ 1701:                         verification = None
+ 1702:                 except Exception as exc:
+ 1703:                     warnings.append(
+ 1704:                         f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1705:                     )
+ 1706: 
+ 1707:             warnings.append(
+ 1708:                 "Task-level acceptance remains unverified: the current "
+ 1709:                 "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1710:             )
+ 1711:             return make_report(
+ 1712:                 "needs_review", "execution_completed", definition, plan,
+ 1713:                 reports, verification, replans, total_tool_calls,
+ 1714:                 errors, warnings,
+ 1715:             )
+ 1716: 
+ 1717:         except Exception as exc:
+ 1718:             errors.append(f"{type(exc).__name__}: {exc}")
+ 1719:             return make_report(
+ 1720:                 "failed", "not_completed", None, None,
+ 1721:                 reports, verification, replans, total_tool_calls,
+ 1722:                 errors, warnings,
+ 1723:             )
+
+--- report helpers and acceptance/status references ---
+
+--- lines 296-325 ---
+  296:         plan,
+  297:         steps,
+  298:         verification,
+  299:         replans,
+  300:         tool_calls,
+  301:         errors,
+  302:         warnings,
+  303:         questions=(),
+  304:     ):
+  305:         return ExecutionReport(
+  306:             status=status,
+  307:             execution_status=execution_status,
+  308:             task_definition=task.to_dict() if task is not None else None,
+  309:             plan=plan.to_dict() if plan is not None else None,
+  310:             steps=tuple(dict(item) for item in steps),
+  311:             verification=verification,
+  312:             replans=replans,
+  313:             tool_calls=tool_calls,
+  314:             errors=tuple(errors),
+  315:             warnings=tuple(warnings),
+  316:             clarification_questions=tuple(questions),
+  317:         )
+  318: 
+  319: 
+  320:     def _restore_resume_handoff(
+  321:         self,
+  322:         *,
+  323:         task_id,
+  324:         plan,
+  325:         state,
+
+--- lines 422-450 ---
+  422:                 plan_revision=claimed.plan_revision,
+  423:                 expected_revision=claimed.revision,
+  424:                 claim_id=claimed.claim_id,
+  425:                 fencing_token=claimed.fencing_token,
+  426:             )
+  427:             return None
+  428: 
+  429:         first_incomplete = next(
+  430:             (
+  431:                 item for item in plan.steps
+  432:                 if state_steps[item.step_id]["status"] != "completed"
+  433:             ),
+  434:             None,
+  435:         )
+  436:         if first_incomplete is None or first_incomplete.step_id != step.step_id:
+  437:             raise ExecutionControllerError(
+  438:                 "Active escalation handoff does not match the first incomplete plan step."
+  439:             )
+  440: 
+  441:         if escalation_session is None:
+  442:             raise ExecutionControllerError(
+  443:                 "An active handoff requires a real escalation session; no claim was taken."
+  444:             )
+  445: 
+  446:         validator = getattr(
+  447:             escalation_session, "validate_escalation_restore", None
+  448:         )
+  449:         restorer = getattr(
+  450:             escalation_session, "restore_escalation", None
+
+--- lines 735-779 ---
+  735:         if set(state_steps) != set(plan_ids):
+  736:             raise ExecutionControllerError(
+  737:                 "Persisted plan steps do not match TaskState steps."
+  738:             )
+  739: 
+  740:         # A task-level authorization must describe exactly the steps that
+  741:         # were ready or pending when authorization was recorded.
+  742:         resumable_ids = [
+  743:             step.step_id
+  744:             for step in plan.steps
+  745:             if state_steps[step.step_id]["status"] in {"ready", "pending"}
+  746:         ]
+  747: 
+  748:         authorized_ids = authorization.get("authorized_step_ids")
+  749:         if (
+  750:             not isinstance(authorized_ids, list)
+  751:             or any(not isinstance(item, str) or not item.strip() for item in authorized_ids)
+  752:             or len(authorized_ids) != len(set(authorized_ids))
+  753:             or set(authorized_ids) != set(resumable_ids)
+  754:         ):
+  755:             raise ExecutionControllerError(
+  756:                 "Resume authorization step list does not match persisted resumable steps."
+  757:             )
+  758: 
+  759:         for step in plan.steps:
+  760:             record = state_steps[step.step_id]
+  761:             status = record["status"]
+  762: 
+  763:             if status in {"failed", "running"}:
+  764:                 raise ExecutionControllerError(
+  765:                     f"Step {step.step_id!r} still requires individual retry authorization."
+  766:                 )
+  767: 
+  768:             if status == "ready" and any(
+  769:                 marker in str(error)
+  770:                 for error in record.get("error", "").splitlines()
+  771:                 for marker in ("Interrupted by process shutdown",)
+  772:             ):
+  773:                 retry = retry_records.get(step.step_id)
+  774:                 if (
+  775:                     not isinstance(retry, dict)
+  776:                     or retry.get("step_id") != step.step_id
+  777:                     or retry.get(
+  778:                         "acknowledge_possible_duplicate_side_effects"
+  779:                     ) is not True
+
+--- lines 798-922 ---
+  798:             plan=plan,
+  799:             state=state,
+  800:             state_steps=state_steps,
+  801:             escalation_session=escalation_session,
+  802:         )
+  803: 
+  804:         reports = []
+  805:         completed = set()
+  806:         for step in plan.steps:
+  807:             record = state_steps[step.step_id]
+  808:             if record["status"] == "completed":
+  809:                 completed.add(step.step_id)
+  810:                 reports.append({
+  811:                     "step_id": step.step_id,
+  812:                     "objective": step.objective,
+  813:                     "plan_revision": plan.revision,
+  814:                     "status": "completed",
+  815:                     "tool_calls": record["tool_calls"],
+  816:                     "tool_calls_succeeded": record["tool_calls_succeeded"],
+  817:                     "tool_calls_failed": record["tool_calls_failed"],
+  818:                     "final_message": record["final_message"],
+  819:                     "evidence": record["evidence"],
+  820:                 })
+  821: 
+  822:         errors = []
+  823:         warnings = [
+  824:             item for item in state.warnings
+  825:             if isinstance(item, str)
+  826:             and not item.startswith("manual_resume_authorization:v1:")
+  827:             and not item.startswith("manual_retry_authorization:v1:")
+  828:         ]
+  829:         verification = None
+  830:         state_revision = state.revision
+  831:         executed_steps = 0
+  832: 
+  833:         def make_resume_report(status, execution_status, latest_state):
+  834:             return ExecutionReport(
+  835:                 status=status,
+  836:                 execution_status=execution_status,
+  837:                 task_definition=dict(latest_state.task_definition),
+  838:                 plan=dict(latest_state.plan),
+  839:                 steps=tuple(dict(item) for item in reports),
+  840:                 verification=(
+  841:                     dict(verification)
+  842:                     if isinstance(verification, Mapping)
+  843:                     else None
+  844:                 ),
+  845:                 replans=latest_state.replans,
+  846:                 tool_calls=latest_state.tool_calls,
+  847:                 errors=tuple(errors),
+  848:                 warnings=tuple(warnings),
+  849:                 clarification_questions=tuple(
+  850:                     definition.clarification_questions
+  851:                 ),
+  852:             )
+  853: 
+  854:         for step in plan.steps:
+  855:             latest = self.task_state_store.load(task_id)
+  856:             record = next(
+  857:                 item for item in latest.steps
+  858:                 if item["step_id"] == step.step_id
+  859:             )
+  860: 
+  861:             if record["status"] == "completed":
+  862:                 continue
+  863: 
+  864:             if step.step_id not in resumable_ids:
+  865:                 raise ExecutionControllerError(
+  866:                     f"Step {step.step_id!r} was not authorized for resume."
+  867:                 )
+  868: 
+  869:             if not set(step.depends_on).issubset(completed):
+  870:                 errors.append(
+  871:                     f"Dependencies are not completed for step {step.step_id}."
+  872:                 )
+  873:                 latest = self.task_state_store.transition_task(
+  874:                     task_id,
+  875:                     "blocked",
+  876:                     execution_status="resume_dependency_blocked",
+  877:                     expected_revision=latest.revision,
+  878:                 )
+  879:                 return make_resume_report("blocked", "resume_dependency_blocked", latest)
+  880: 
+  881:             if executed_steps >= self.max_steps:
+  882:                 errors.append("Maximum resume step execution limit reached.")
+  883:                 latest = self.task_state_store.transition_task(
+  884:                     task_id,
+  885:                     "blocked",
+  886:                     execution_status="resume_limit_reached",
+  887:                     expected_revision=latest.revision,
+  888:                 )
+  889:                 return make_resume_report("blocked", "resume_limit_reached", latest)
+  890: 
+  891:             executed_steps += 1
+  892:             step_record = {
+  893:                 "step_id": step.step_id,
+  894:                 "objective": step.objective,
+  895:                 "plan_revision": plan.revision,
+  896:                 "status": "started",
+  897:                 "tool_calls": 0,
+  898:                 "tool_calls_succeeded": 0,
+  899:                 "tool_calls_failed": 0,
+  900:                 "final_message": "",
+  901:             }
+  902: 
+  903:             try:
+  904:                 if record["status"] == "pending":
+  905:                     latest = self.task_state_store.transition_step(
+  906:                         task_id,
+  907:                         step.step_id,
+  908:                         "ready",
+  909:                         expected_revision=latest.revision,
+  910:                     )
+  911: 
+  912:                 latest = self.task_state_store.transition_step(
+  913:                     task_id,
+  914:                     step.step_id,
+  915:                     "running",
+  916:                     expected_revision=latest.revision,
+  917:                 )
+  918:                 state_revision = latest.revision
+  919: 
+  920:                 available_tools = self.mcp_runtime.list_tools()
+  921:                 retrieval_query = self._retrieval_query(definition, step)
+  922:                 retrieval = self.tool_retriever.retrieve(
+
+--- lines 948-976 ---
+  948:                            task_id=task_id,
+  949:                 )
+  950: 
+  951:                 completed_context = [
+  952:                     {
+  953:                         "step_id": item["step_id"],
+  954:                         "objective": item["objective"],
+  955:                         "final_message": item["final_message"],
+  956:                     }
+  957:                     for item in reports
+  958:                     if item["status"] == "completed"
+  959:                 ]
+  960: 
+  961:                 system_prompt = self._step_prompt(
+  962:                     definition,
+  963:                     plan,
+  964:                     step,
+  965:                     completed_context,
+  966:                 )
+  967: 
+  968:                 if (
+  969:                     restored_handoff is not None
+  970:                     and restored_handoff.step_id == step.step_id
+  971:                 ):
+  972:                     request = restored_handoff.request
+  973:                     handoff_context = {
+  974:                         "handoff_id": restored_handoff.handoff_id,
+  975:                         "phase": restored_handoff.phase,
+  976:                         "reason": request.reason,
+
+--- lines 1063-1203 ---
+ 1063:                         self.handoff_store.complete(
+ 1064:                             task_id=restored_handoff.task_id,
+ 1065:                             step_id=restored_handoff.step_id,
+ 1066:                             plan_revision=restored_handoff.plan_revision,
+ 1067:                             expected_revision=handoff_revision,
+ 1068:                             claim_id=restored_handoff.claim_id,
+ 1069:                             fencing_token=restored_handoff.fencing_token,
+ 1070:                         )
+ 1071:                         restored_handoff = None
+ 1072: 
+ 1073:                     step_record["status"] = "completed"
+ 1074:                     completed.add(step.step_id)
+ 1075:                     reports.append(step_record)
+ 1076:                     continue
+ 1077: 
+ 1078:                 latest = self.task_state_store.transition_step(
+ 1079:                     task_id,
+ 1080:                     step.step_id,
+ 1081:                     "failed",
+ 1082:                     error=(
+ 1083:                         "Resumed step did not produce sufficient successful "
+ 1084:                         "tool execution evidence."
+ 1085:                     ),
+ 1086:                     expected_revision=latest.revision,
+ 1087:                 )
+ 1088:                 state_revision = latest.revision
+ 1089:                 step_record["status"] = "failed"
+ 1090:                 reports.append(step_record)
+ 1091:                 errors.append(
+ 1092:                     f"Resumed step {step.step_id} did not produce sufficient evidence."
+ 1093:                 )
+ 1094: 
+ 1095:                 latest = self.task_state_store.transition_task(
+ 1096:                     task_id,
+ 1097:                     "blocked",
+ 1098:                     execution_status="resume_step_failed",
+ 1099:                     expected_revision=latest.revision,
+ 1100:                 )
+ 1101:                 return make_resume_report("blocked", "resume_step_failed", latest)
+ 1102: 
+ 1103:             except Exception as exc:
+ 1104:                 errors.append(
+ 1105:                     f"Resume step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1106:                 )
+ 1107:                 latest = self.task_state_store.load(task_id)
+ 1108:                 current = next(
+ 1109:                     item for item in latest.steps
+ 1110:                     if item["step_id"] == step.step_id
+ 1111:                 )
+ 1112: 
+ 1113:                 if current["status"] in {"ready", "running"}:
+ 1114:                     latest = self.task_state_store.transition_step(
+ 1115:                         task_id,
+ 1116:                         step.step_id,
+ 1117:                         "failed",
+ 1118:                         error=f"{type(exc).__name__}: {exc}",
+ 1119:                         expected_revision=latest.revision,
+ 1120:                     )
+ 1121: 
+ 1122:                 if latest.status == "executing":
+ 1123:                     latest = self.task_state_store.transition_task(
+ 1124:                         task_id,
+ 1125:                         "blocked",
+ 1126:                         execution_status=(
+ 1127:                             "interrupted_recovery_required"
+ 1128:                             if (
+ 1129:                                 current["status"] == "completed"
+ 1130:                                 and restored_handoff is not None
+ 1131:                                 and restored_handoff.step_id == step.step_id
+ 1132:                             )
+ 1133:                             else "resume_step_failed"
+ 1134:                         ),
+ 1135:                         expected_revision=latest.revision,
+ 1136:                     )
+ 1137: 
+ 1138:                 step_record["status"] = "failed"
+ 1139:                 step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1140:                 reports.append(step_record)
+ 1141:                 return make_resume_report("blocked", "resume_step_failed", latest)
+ 1142: 
+ 1143:         latest = self.task_state_store.load(task_id)
+ 1144: 
+ 1145:         if any(item["status"] != "completed" for item in latest.steps):
+ 1146:             errors.append("Resume ended with one or more incomplete steps.")
+ 1147:             if latest.status == "executing":
+ 1148:                 latest = self.task_state_store.transition_task(
+ 1149:                     task_id,
+ 1150:                     "blocked",
+ 1151:                     execution_status="resume_incomplete",
+ 1152:                     expected_revision=latest.revision,
+ 1153:                 )
+ 1154:             return make_resume_report("blocked", "resume_incomplete", latest)
+ 1155: 
+ 1156:         if self.task_verifier is not None and project_path is not None:
+ 1157:             try:
+ 1158:                 verification = await self.task_verifier.verify(
+ 1159:                     definition.original_request,
+ 1160:                     project_path,
+ 1161:                     animation_name=animation_name,
+ 1162:                 )
+ 1163:                 if not isinstance(verification, Mapping):
+ 1164:                     warnings.append(
+ 1165:                         "TaskVerifier returned a non-mapping result."
+ 1166:                     )
+ 1167:                     verification = None
+ 1168:             except Exception as exc:
+ 1169:                 warnings.append(
+ 1170:                     f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1171:                 )
+ 1172: 
+ 1173:         warnings.append(
+ 1174:             "Task-level acceptance remains unverified: the current "
+ 1175:             "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1176:         )
+ 1177: 
+ 1178:         latest = self.task_state_store.transition_task(
+ 1179:             task_id,
+ 1180:             "needs_review",
+ 1181:             execution_status="execution_completed",
+ 1182:             expected_revision=latest.revision,
+ 1183:         )
+ 1184: 
+ 1185:         return make_resume_report("needs_review", "execution_completed", latest)
+ 1186: 
+ 1187: 
+ 1188:     async def resume(self, task_id: str, *, project_path=None, animation_name=None):
+ 1189:         if self.task_state_store is None:
+ 1190:             raise ExecutionControllerError("TaskStateStore is required to resume a task.")
+ 1191:         if not isinstance(task_id, str) or not task_id.strip():
+ 1192:             raise ExecutionControllerError("task_id must be a non-empty string.")
+ 1193:         lock = _resume_lock_for(self.task_state_store, task_id)
+ 1194:         if not lock.acquire(blocking=False):
+ 1195:             raise ExecutionControllerError("A resume operation is already active for this task.")
+ 1196:         try:
+ 1197:             return await self._resume_unlocked(
+ 1198:                 task_id,
+ 1199:                 project_path=project_path,
+ 1200:                 animation_name=animation_name,
+ 1201:             )
+ 1202:         finally:
+ 1203:             lock.release()
+
+--- lines 1212-1258 ---
+ 1212:     ) -> ExecutionReport:
+ 1213:         errors: list[str] = []
+ 1214:         warnings: list[str] = []
+ 1215:         reports: list[dict[str, Any]] = []
+ 1216:         verification = None
+ 1217:         total_tool_calls = 0
+ 1218:         replans = 0
+ 1219:         state_revision = None
+ 1220:         persisted = False
+ 1221: 
+ 1222:         def make_report(*args, **kwargs):
+ 1223:             nonlocal state_revision
+ 1224: 
+ 1225:             report = self._report(*args, **kwargs)
+ 1226: 
+ 1227:             if not persisted:
+ 1228:                 return report
+ 1229: 
+ 1230:             target = {
+ 1231:                 "needs_review": "needs_review",
+ 1232:                 "blocked": "blocked",
+ 1233:                 "failed": "failed",
+ 1234:             }.get(report.status)
+ 1235: 
+ 1236:             if target is not None:
+ 1237:                 current = self.task_state_store.transition_task(
+ 1238:                     task_id,
+ 1239:                     target,
+ 1240:                     execution_status=report.execution_status,
+ 1241:                     expected_revision=state_revision,
+ 1242:                 )
+ 1243:                 state_revision = current.revision
+ 1244: 
+ 1245:             return report
+ 1246: 
+ 1247:         try:
+ 1248:             # One escalation session per run invocation.
+ 1249:             escalation_session = self._create_escalation_session()
+ 1250:             if isinstance(task, TaskDefinition):
+ 1251:                 definition = task
+ 1252:             elif isinstance(task, str) and task.strip():
+ 1253:                 if self.task_understanding is None:
+ 1254:                     raise ExecutionControllerError(
+ 1255:                         "A TaskUnderstanding instance is required for string tasks."
+ 1256:                     )
+ 1257:                 if escalation_session is None:
+ 1258:                     definition = await self.task_understanding.understand(task)
+
+--- lines 1268-1296 ---
+ 1268:                 )
+ 1269: 
+ 1270:             if not isinstance(definition, TaskDefinition):
+ 1271:                 raise ExecutionControllerError(
+ 1272:                     "TaskUnderstanding did not return TaskDefinition."
+ 1273:                 )
+ 1274: 
+ 1275:             self._task_dict(definition)
+ 1276: 
+ 1277:             if definition.clarification_required:
+ 1278:                 return make_report(
+ 1279:                     "clarification_required", "not_started", definition, None,
+ 1280:                     reports, None, 0, 0, errors, warnings,
+ 1281:                     definition.clarification_questions,
+ 1282:                 )
+ 1283: 
+ 1284:             if self.task_state_store is not None:
+ 1285:                 if (
+ 1286:                     not isinstance(task_id, str)
+ 1287:                     or not task_id.strip()
+ 1288:                 ):
+ 1289:                     raise ExecutionControllerError(
+ 1290:                         "task_id is required when TaskStateStore is enabled."
+ 1291:                     )
+ 1292: 
+ 1293:             if escalation_session is None:
+ 1294:                 plan = await self.dynamic_planner.plan(definition)
+ 1295:             else:
+ 1296:                 plan = await self.dynamic_planner.plan(
+
+--- lines 1310-1391 ---
+ 1310:                 state = self.task_state_store.create(
+ 1311:                     task_id,
+ 1312:                     task_definition=self._task_dict(definition),
+ 1313:                     plan=self._plan_dict(plan),
+ 1314:                 )
+ 1315:                 state_revision = state.revision
+ 1316: 
+ 1317:                 state = self.task_state_store.transition_task(
+ 1318:                     task_id,
+ 1319:                     "planning",
+ 1320:                     execution_status="planning",
+ 1321:                     expected_revision=state_revision,
+ 1322:                 )
+ 1323:                 state_revision = state.revision
+ 1324: 
+ 1325:                 state = self.task_state_store.transition_task(
+ 1326:                     task_id,
+ 1327:                     "executing",
+ 1328:                     execution_status="executing",
+ 1329:                     expected_revision=state_revision,
+ 1330:                 )
+ 1331:                 state_revision = state.revision
+ 1332:                 persisted = True
+ 1333: 
+ 1334:             completed: set[str] = set()
+ 1335:             failed_signatures: set[tuple[str, str]] = set()
+ 1336:             executed_steps = 0
+ 1337: 
+ 1338:             while True:
+ 1339:                 pending = [
+ 1340:                     step for step in plan.steps
+ 1341:                     if step.step_id not in completed
+ 1342:                 ]
+ 1343:                 if not pending:
+ 1344:                     break
+ 1345:                 if executed_steps >= self.max_steps:
+ 1346:                     errors.append("Maximum total step execution limit reached.")
+ 1347:                     return make_report(
+ 1348:                         "blocked", "limit_reached", definition, plan,
+ 1349:                         reports, verification, replans, total_tool_calls,
+ 1350:                         errors, warnings,
+ 1351:                     )
+ 1352: 
+ 1353:                 ready = [
+ 1354:                     step for step in pending
+ 1355:                     if set(step.depends_on).issubset(completed)
+ 1356:                 ]
+ 1357:                 if not ready:
+ 1358:                     errors.append(
+ 1359:                         "No executable step is ready; dependency graph is blocked."
+ 1360:                     )
+ 1361:                     return make_report(
+ 1362:                         "blocked", "blocked", definition, plan,
+ 1363:                         reports, verification, replans, total_tool_calls,
+ 1364:                         errors, warnings,
+ 1365:                     )
+ 1366: 
+ 1367:                 step = ready[0]
+ 1368:                 signature = self._step_signature(step)
+ 1369:                 if signature in failed_signatures:
+ 1370:                     errors.append(
+ 1371:                         f"Refusing to repeat previously failed step: {step.step_id}"
+ 1372:                     )
+ 1373:                     return make_report(
+ 1374:                         "blocked", "blocked", definition, plan,
+ 1375:                         reports, verification, replans, total_tool_calls,
+ 1376:                         errors, warnings,
+ 1377:                     )
+ 1378: 
+ 1379:                 executed_steps += 1
+ 1380:                 step_record = {
+ 1381:                     "step_id": step.step_id,
+ 1382:                     "objective": step.objective,
+ 1383:                     "plan_revision": plan.revision,
+ 1384:                     "status": "started",
+ 1385:                     "tool_calls": 0,
+ 1386:                     "tool_calls_succeeded": 0,
+ 1387:                     "tool_calls_failed": 0,
+ 1388:                     "final_message": "",
+ 1389:                 }
+ 1390: 
+ 1391:                 try:
+
+--- lines 1454-1482 ---
+ 1454:                                task_id=task_id,
+ 1455:                                escalation_before_accept=escalation_before_accept,
+ 1456:                     )
+ 1457:                     completed_context = [
+ 1458:                         {
+ 1459:                             "step_id": item["step_id"],
+ 1460:                             "objective": item["objective"],
+ 1461:                             "final_message": item["final_message"],
+ 1462:                         }
+ 1463:                         for item in reports
+ 1464:                         if item["status"] == "completed"
+ 1465:                     ]
+ 1466:                     system_prompt = self._step_prompt(
+ 1467:                         definition, plan, step, completed_context
+ 1468:                     )
+ 1469:                     result = await loop.run(
+ 1470:                         task=step.objective,
+ 1471:                         system_prompt=system_prompt,
+ 1472:                     )
+ 1473:                     step_record.update({
+ 1474:                         "status": result.status,
+ 1475:                         "tool_calls": result.tool_calls,
+ 1476:                         "tool_calls_succeeded": result.tool_calls_succeeded,
+ 1477:                         "tool_calls_failed": result.tool_calls_failed,
+ 1478:                         "final_message": result.final_message or "",
+ 1479:                         "finish_reason": result.finish_reason,
+ 1480:                     })
+ 1481:                     total_tool_calls += result.tool_calls
+ 1482: 
+
+--- lines 1499-1606 ---
+ 1499:                                     "tool_calls_failed": result.tool_calls_failed,
+ 1500:                                 },
+ 1501:                                 final_message=result.final_message,
+ 1502:                                 tool_calls=result.tool_calls,
+ 1503:                                 tool_calls_succeeded=result.tool_calls_succeeded,
+ 1504:                                 tool_calls_failed=result.tool_calls_failed,
+ 1505:                                 expected_revision=state_revision,
+ 1506:                             )
+ 1507:                             state_revision = state.revision
+ 1508: 
+ 1509:                         step_record["status"] = "completed"
+ 1510:                         completed.add(step.step_id)
+ 1511:                         reports.append(step_record)
+ 1512:                         continue
+ 1513: 
+ 1514:                     if persisted:
+ 1515:                         state = self.task_state_store.transition_step(
+ 1516:                             task_id,
+ 1517:                             step.step_id,
+ 1518:                             "failed",
+ 1519:                             error=(
+ 1520:                                 "Step did not produce sufficient successful "
+ 1521:                                 "tool execution evidence."
+ 1522:                             ),
+ 1523:                             expected_revision=state_revision,
+ 1524:                         )
+ 1525:                         state_revision = state.revision
+ 1526: 
+ 1527:                     step_record["status"] = "failed"
+ 1528:                     reports.append(step_record)
+ 1529:                     failed_signatures.add(signature)
+ 1530:                     errors.append(
+ 1531:                         f"Step {step.step_id} did not produce sufficient "
+ 1532:                         "successful tool execution evidence."
+ 1533:                     )
+ 1534: 
+ 1535:                 except NoToolsRetrievedError as exc:
+ 1536:                     if persisted:
+ 1537:                         state = self.task_state_store.transition_step(
+ 1538:                             task_id,
+ 1539:                             step.step_id,
+ 1540:                             "failed",
+ 1541:                             error=f"{type(exc).__name__}: {exc}",
+ 1542:                             expected_revision=state_revision,
+ 1543:                         )
+ 1544:                         state_revision = state.revision
+ 1545: 
+ 1546:                     step_record["status"] = "failed"
+ 1547:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1548:                     reports.append(step_record)
+ 1549:                     errors.append(
+ 1550:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1551:                     )
+ 1552:                     return make_report(
+ 1553:                         "blocked", "step_failed", definition, plan,
+ 1554:                         reports, verification, replans, total_tool_calls,
+ 1555:                         errors, warnings,
+ 1556:                     )
+ 1557:                 except Exception as exc:
+ 1558:                     if persisted:
+ 1559:                         try:
+ 1560:                             latest = self.task_state_store.load(task_id)
+ 1561:                             current_step = next(
+ 1562:                                 item for item in latest.steps
+ 1563:                                 if item["step_id"] == step.step_id
+ 1564:                             )
+ 1565:                             if current_step["status"] in {"ready", "running"}:
+ 1566:                                 state = self.task_state_store.transition_step(
+ 1567:                                     task_id,
+ 1568:                                     step.step_id,
+ 1569:                                     "failed",
+ 1570:                                     error=f"{type(exc).__name__}: {exc}",
+ 1571:                                     expected_revision=latest.revision,
+ 1572:                                 )
+ 1573:                                 state_revision = state.revision
+ 1574:                         except Exception:
+ 1575:                             # Preserve the original exception. A still-running
+ 1576:                             # state is safer than fabricating a completed result.
+ 1577:                             pass
+ 1578: 
+ 1579:                     step_record["status"] = "failed"
+ 1580:                     step_record["error"] = f"{type(exc).__name__}: {exc}"
+ 1581:                     reports.append(step_record)
+ 1582:                     failed_signatures.add(signature)
+ 1583:                     errors.append(
+ 1584:                         f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+ 1585:                     )
+ 1586: 
+ 1587:                 if replans >= self.max_replans:
+ 1588:                     return make_report(
+ 1589:                         "blocked", "step_failed", definition, plan,
+ 1590:                         reports, verification, replans, total_tool_calls,
+ 1591:                         errors, warnings,
+ 1592:                     )
+ 1593: 
+ 1594:                 feedback = (
+ 1595:                     f"Step {step.step_id} failed. "
+ 1596:                     f"Objective: {step.objective}. "
+ 1597:                     f"Observed result: {step_record.get('error') or step_record.get('final_message')}. "
+ 1598:                     "Do not assume the step succeeded. Propose a revised plan."
+ 1599:                 )
+ 1600:                 current_state = {
+ 1601:                     "completed_step_ids": sorted(completed),
+ 1602:                     "failed_step_id": step.step_id,
+ 1603:                     "failed_step_objective": step.objective,
+ 1604:                     "step_reports": reports[-12:],
+ 1605:                     "remaining_step_ids": [
+ 1606:                         item.step_id for item in plan.steps
+
+--- lines 1621-1723 ---
+ 1621:                             plan,
+ 1622:                             feedback,
+ 1623:                             current_state=current_state,
+ 1624:                             escalation_session=escalation_session,
+ 1625:                             task_id=task_id,
+ 1626:                         )
+ 1627:                 except Exception as exc:
+ 1628:                     errors.append(
+ 1629:                         f"Replanning failed: {type(exc).__name__}: {exc}"
+ 1630:                     )
+ 1631:                     return make_report(
+ 1632:                         "blocked", "replanning_failed", definition, plan,
+ 1633:                         reports, verification, replans, total_tool_calls,
+ 1634:                         errors, warnings,
+ 1635:                     )
+ 1636: 
+ 1637:                 if not isinstance(new_plan, ExecutionPlan):
+ 1638:                     errors.append("Replanner returned an invalid plan object.")
+ 1639:                     return make_report(
+ 1640:                         "blocked", "replanning_failed", definition, plan,
+ 1641:                         reports, verification, replans, total_tool_calls,
+ 1642:                         errors, warnings,
+ 1643:                     )
+ 1644:                 if new_plan.task_goal != definition.goal:
+ 1645:                     errors.append("Replanned goal differs from the original task.")
+ 1646:                     return make_report(
+ 1647:                         "blocked", "replanning_rejected", definition, plan,
+ 1648:                         reports, verification, replans, total_tool_calls,
+ 1649:                         errors, warnings,
+ 1650:                     )
+ 1651:                 if new_plan.revision != plan.revision + 1:
+ 1652:                     errors.append("Replanned revision is not sequential.")
+ 1653:                     return make_report(
+ 1654:                         "blocked", "replanning_rejected", definition, plan,
+ 1655:                         reports, verification, replans, total_tool_calls,
+ 1656:                         errors, warnings,
+ 1657:                     )
+ 1658:                 if not self._preserves_completed(plan, new_plan, completed):
+ 1659:                     errors.append(
+ 1660:                         "Replan attempted to remove or alter a completed step."
+ 1661:                     )
+ 1662:                     return make_report(
+ 1663:                         "blocked", "replanning_rejected", definition, plan,
+ 1664:                         reports, verification, replans, total_tool_calls,
+ 1665:                         errors, warnings,
+ 1666:                     )
+ 1667:                 self._plan_dict(new_plan)
+ 1668: 
+ 1669:                 if persisted:
+ 1670:                     try:
+ 1671:                         state = self.task_state_store.apply_replan(
+ 1672:                             task_id,
+ 1673:                             self._plan_dict(new_plan),
+ 1674:                             expected_revision=state_revision,
+ 1675:                         )
+ 1676:                         state_revision = state.revision
+ 1677:                     except Exception as exc:
+ 1678:                         errors.append(
+ 1679:                             "Replan persistence failed; in-memory plan was not "
+ 1680:                             f"changed: {type(exc).__name__}: {exc}"
+ 1681:                         )
+ 1682:                         return make_report(
+ 1683:                             "blocked", "replanning_persistence_failed",
+ 1684:                             definition, plan, reports, verification,
+ 1685:                             replans, total_tool_calls, errors, warnings,
+ 1686:                         )
+ 1687: 
+ 1688:                 # Memory is updated only after durable persistence succeeds.
+ 1689:                 plan = new_plan
+ 1690:                 replans += 1
+ 1691: 
+ 1692:             if self.task_verifier is not None and project_path is not None:
+ 1693:                 try:
+ 1694:                     verification = await self.task_verifier.verify(
+ 1695:                         definition.original_request,
+ 1696:                         project_path,
+ 1697:                         animation_name=animation_name,
+ 1698:                     )
+ 1699:                     if not isinstance(verification, Mapping):
+ 1700:                         warnings.append("TaskVerifier returned a non-mapping result.")
+ 1701:                         verification = None
+ 1702:                 except Exception as exc:
+ 1703:                     warnings.append(
+ 1704:                         f"Task verification failed: {type(exc).__name__}: {exc}"
+ 1705:                     )
+ 1706: 
+ 1707:             warnings.append(
+ 1708:                 "Task-level acceptance remains unverified: the current "
+ 1709:                 "TaskVerifier does not enforce TaskDefinition.acceptance_criteria."
+ 1710:             )
+ 1711:             return make_report(
+ 1712:                 "needs_review", "execution_completed", definition, plan,
+ 1713:                 reports, verification, replans, total_tool_calls,
+ 1714:                 errors, warnings,
+ 1715:             )
+ 1716: 
+ 1717:         except Exception as exc:
+ 1718:             errors.append(f"{type(exc).__name__}: {exc}")
+ 1719:             return make_report(
+ 1720:                 "failed", "not_completed", None, None,
+ 1721:                 reports, verification, replans, total_tool_calls,
+ 1722:                 errors, warnings,
+ 1723:             )
+
+AST CALL-SITE SCAN: execution_controller.py
+verify() call at line 1158
+self.task_verifier.verify(
+                    definition.original_request,
+                    project_path,
+                    animation_name=animation_name,
+                )
+verify() call at line 1694
+self.task_verifier.verify(
+                        definition.original_request,
+                        project_path,
+                        animation_name=animation_name,
+                    )
+
+==========================================================================================
+FILE: test_execution_controller.py
+PATH: D:\AIProjects\Rigby2D-Agent\tests\test_execution_controller.py
+SHA256: 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+
+--- verifier fakes, resume tests, acceptance and status assertions ---
+
+--- lines 13-47 ---
+   13: 
+   14: 
+   15: def make_task(**overrides):
+   16:     values = {
+   17:         "schema_version": "1.0",
+   18:         "original_request": "Inspect the project.",
+   19:         "goal": "Inspect the project.",
+   20:         "scope": ("Project structure",),
+   21:         "constraints": ("Do not modify project files.",),
+   22:         "expected_artifacts": ("Inspection report",),
+   23:         "acceptance_criteria": ("Report structure.",),
+   24:         "risk_level": "low",
+   25:         "allowed_operations": ("inspect",),
+   26:         "clarification_required": False,
+   27:         "clarification_questions": (),
+   28:     }
+   29:     values.update(overrides)
+   30:     return TaskDefinition(**values)
+   31: 
+   32: 
+   33: def make_step(step_id="inspect", depends_on=(), objective=None):
+   34:     return PlanStep(
+   35:         step_id=step_id,
+   36:         objective=objective or f"Inspect {step_id}.",
+   37:         depends_on=tuple(depends_on),
+   38:         expected_outputs=("Inspection result",),
+   39:         verification_criteria=("Tool evidence is present.",),
+   40:         risk_notes=(),
+   41:     )
+   42: 
+   43: 
+   44: def make_plan(steps=None, revision=1):
+   45:     return ExecutionPlan(
+   46:         schema_version="1.0",
+   47:         task_goal="Inspect the project.",
+
+--- lines 178-223 ---
+  178:         execution_loop_factory=factory or default_factory,
+  179:         **kwargs,
+  180:     )
+  181:     return instance, loops
+  182: 
+  183: 
+  184: def run(coro):
+  185:     return asyncio.run(coro)
+  186: 
+  187: 
+  188: def test_executes_plan_step_and_returns_needs_review():
+  189:     instance, loops = controller()
+  190:     report = run(instance.run(make_task()))
+  191: 
+  192:     assert report.status == "needs_review", report.errors
+  193:     assert report.execution_status == "execution_completed"
+  194:     assert report.steps[0]["status"] == "completed"
+  195:     assert report.tool_calls == 1
+  196:     assert len(loops) == 1
+  197:     assert loops[0].options["allow_project_edits"] is False
+  198:     assert loops[0].options["allow_destructive_actions"] is False
+  199:     assert "acceptance_criteria" in report.to_dict()["task_definition"]
+  200: 
+  201: 
+  202: def test_string_task_uses_task_understanding():
+  203:     instance, _ = controller()
+  204:     report = run(instance.run("Inspect the project."))
+  205: 
+  206:     assert report.task_definition["original_request"] == "Inspect the project."
+  207: 
+  208: 
+  209: def test_clarification_stops_before_planning_or_tools():
+  210:     task = make_task(
+  211:         clarification_required=True,
+  212:         clarification_questions=("Which project file?",),
+  213:     )
+  214:     instance, loops = controller()
+  215:     report = run(instance.run(task))
+  216: 
+  217:     assert report.status == "clarification_required"
+  218:     assert report.execution_status == "not_started"
+  219:     assert report.clarification_questions == ("Which project file?",)
+  220:     assert loops == []
+  221: 
+  222: 
+  223: def test_dependency_order_is_respected():
+
+--- lines 355-430 ---
+  355:         make_step("one"),
+  356:         make_step("two", ("one",)),
+  357:     ])
+  358:     instance, _ = controller(plan=plan, max_steps=1)
+  359:     report = run(instance.run(make_task()))
+  360: 
+  361:     assert report.status == "blocked"
+  362:     assert report.execution_status == "limit_reached"
+  363: 
+  364: 
+  365: def test_verifier_result_is_reported_but_acceptance_is_not_claimed():
+  366:     class Verifier:
+  367:         async def verify(self, task, project_path, animation_name=None):
+  368:             return {"status": "passed", "passed": ["structure"]}
+  369: 
+  370:     instance, _ = controller(verifier=Verifier())
+  371:     report = run(instance.run(make_task(), project_path="TestCharacter"))
+  372: 
+  373:     assert report.verification["status"] == "passed"
+  374:     assert report.status == "needs_review", report.errors
+  375:     assert any("acceptance" in item.lower() for item in report.warnings)
+  376: 
+  377: 
+  378: def test_invalid_constructor_limits_are_rejected():
+  379:     with pytest.raises(ExecutionControllerError):
+  380:         controller(max_steps=0)
+  381: 
+  382: 
+  383: def test_report_to_dict_returns_json_compatible_data():
+  384:     instance, _ = controller()
+  385:     report = run(instance.run(make_task()))
+  386:     exported = report.to_dict()
+  387: 
+  388:     import json
+  389:     encoded = json.dumps(exported, ensure_ascii=False)
+  390:     assert '"needs_review"' in encoded
+  391:     assert isinstance(exported["steps"], list)
+  392: # ---------------------------------------------------------------------------
+  393: # V2.4.3-B: human-authorized persisted resume tests
+  394: # ---------------------------------------------------------------------------
+  395: 
+  396: from rigby2d_agent.task_state import TaskStateStore
+  397: 
+  398: 
+  399: def _make_interrupted_resume_task(tmp_path):
+  400:     task = make_task()
+  401:     plan = make_plan([
+  402:         make_step("first"),
+  403:         make_step("second", ("first",)),
+  404:     ])
+  405:     store = TaskStateStore(tmp_path)
+  406:     task_id = "resume-controller-test"
+  407: 
+  408:     state = store.create(
+  409:         task_id,
+  410:         task_definition=task.to_dict(),
+  411:         plan=plan.to_dict(),
+  412:     )
+  413:     state = store.transition_task(
+  414:         task_id, "planning", execution_status="planning",
+  415:         expected_revision=state.revision,
+  416:     )
+  417:     state = store.transition_task(
+  418:         task_id, "executing", execution_status="executing",
+  419:         expected_revision=state.revision,
+  420:     )
+  421: 
+  422:     # First step completed before interruption.
+  423:     state = store.transition_step(
+  424:         task_id, "first", "ready", expected_revision=state.revision,
+  425:     )
+  426:     state = store.transition_step(
+  427:         task_id, "first", "running", expected_revision=state.revision,
+  428:     )
+  429:     state = store.record_step_progress(
+  430:         task_id, "first", "started", expected_revision=state.revision,
+
+--- lines 484-807 ---
+  484:         await callback("started", marker)
+  485: 
+  486:         if self.result.status == "model_completed":
+  487:             await callback("succeeded", marker)
+  488:         else:
+  489:             await callback("failed", marker)
+  490: 
+  491:         return self.result
+  492: 
+  493: 
+  494: def _resume_controller(store, result):
+  495:     loops = []
+  496: 
+  497:     def factory(**options):
+  498:         loop = _ResumeFakeLoop(result, options)
+  499:         loops.append(loop)
+  500:         return loop
+  501: 
+  502:     instance, _ = controller(
+  503:         factory=factory,
+  504:         task_state_store=store,
+  505:     )
+  506:     return instance, loops
+  507: 
+  508: 
+  509: def _authorize_resume(store, task_id, state):
+  510:     return store.authorize_interrupted_task_resume(
+  511:         task_id,
+  512:         expected_revision=state.revision,
+  513:         reviewer_rationale="Reviewed the interrupted task before resuming.",
+  514:         acknowledge_possible_duplicate_side_effects=True,
+  515:     )
+  516: 
+  517: 
+  518: def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+  519:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  520:     state = _authorize_resume(store, task_id, state)
+  521: 
+  522:     instance, loops = _resume_controller(store, FakeResult())
+  523:     report = run(instance.resume(task_id))
+  524: 
+  525:     persisted = store.load(task_id)
+  526:     first = next(item for item in persisted.steps if item["step_id"] == "first")
+  527:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+  528: 
+  529:     assert report.status == "needs_review", report.errors
+  530:     assert report.execution_status == "execution_completed"
+  531:     assert persisted.status == "needs_review"
+  532:     assert first["status"] == "completed"
+  533:     assert first["tool_calls"] == 1
+  534:     assert second["status"] == "completed"
+  535: 
+  536:     # One old call is still unknown; one new call succeeded.
+  537:     assert second["tool_calls"] == 2
+  538:     assert second["tool_calls_succeeded"] == 1
+  539:     assert second["tool_calls_failed"] == 0
+  540:     assert persisted.tool_calls == 3
+  541:     assert len(loops) == 1
+  542:     assert len(report.steps) == 2
+  543:     assert report.steps[0]["step_id"] == "first"
+  544:     assert report.steps[0]["status"] == "completed"
+  545: 
+  546: 
+  547: def test_resume_rejects_missing_task_level_authorization(tmp_path):
+  548:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  549: 
+  550:     instance, loops = _resume_controller(store, FakeResult())
+  551: 
+  552:     with pytest.raises(ExecutionControllerError):
+  553:         run(instance.resume(task_id))
+  554: 
+  555:     assert loops == []
+  556:     persisted = store.load(task_id)
+  557:     assert persisted.status == "blocked"
+  558:     assert persisted.execution_status == "interrupted_recovery_required"
+  559: 
+  560: 
+  561: def test_resume_failure_blocks_task_without_replanning(tmp_path):
+  562:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  563:     state = _authorize_resume(store, task_id, state)
+  564: 
+  565:     failed_result = FakeResult(
+  566:         status="incomplete",
+  567:         final_message="The resumed operation did not complete.",
+  568:         tool_calls=1,
+  569:         succeeded=0,
+  570:         failed=1,
+  571:     )
+  572:     instance, loops = _resume_controller(store, failed_result)
+  573: 
+  574:     report = run(instance.resume(task_id))
+  575:     persisted = store.load(task_id)
+  576: 
+  577:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+  578: 
+  579:     assert report.status == "blocked"
+  580:     assert report.execution_status == "resume_step_failed"
+  581:     assert persisted.status == "blocked"
+  582:     assert persisted.execution_status == "resume_step_failed"
+  583:     assert second["status"] == "failed"
+  584: 
+  585:     # The interrupted call remains unresolved; only the retry is failed.
+  586:     assert second["tool_calls"] == 2
+  587:     assert second["tool_calls_succeeded"] == 0
+  588:     assert second["tool_calls_failed"] == 1
+  589:     assert len(loops) == 1
+  590:     assert instance.dynamic_planner.replan_calls == []
+  591: 
+  592: def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+  593:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  594:     state = _authorize_resume(store, task_id, state)
+  595: 
+  596:     entered = asyncio.Event()
+  597:     release = asyncio.Event()
+  598:     loops = []
+  599: 
+  600:     class BlockingResumeLoop:
+  601:         def __init__(self, options):
+  602:             self.options = options
+  603: 
+  604:         async def run(self, task, system_prompt):
+  605:             callback = self.options["event_callback"]
+  606:             marker = object()
+  607: 
+  608:             await callback("started", marker)
+  609:             entered.set()
+  610: 
+  611:             await release.wait()
+  612: 
+  613:             await callback("succeeded", marker)
+  614:             return FakeResult()
+  615: 
+  616:     def factory(**options):
+  617:         loop = BlockingResumeLoop(options)
+  618:         loops.append(loop)
+  619:         return loop
+  620: 
+  621:     instance, _ = controller(
+  622:         factory=factory,
+  623:         task_state_store=store,
+  624:     )
+  625: 
+  626:     async def exercise():
+  627:         first_resume = asyncio.create_task(instance.resume(task_id))
+  628: 
+  629:         try:
+  630:             await asyncio.wait_for(entered.wait(), timeout=5)
+  631: 
+  632:             with pytest.raises(
+  633:                 ExecutionControllerError,
+  634:                 match="already active",
+  635:             ):
+  636:                 await instance.resume(task_id)
+  637: 
+  638:             persisted = store.load(task_id)
+  639: 
+  640:             assert persisted.status == "executing"
+  641:             assert persisted.execution_status == "manual_resume_authorized"
+  642: 
+  643:             second = next(
+  644:                 item for item in persisted.steps
+  645:                 if item["step_id"] == "second"
+  646:             )
+  647: 
+  648:             assert second["status"] == "running"
+  649:             assert len(loops) == 1
+  650: 
+  651:         finally:
+  652:             release.set()
+  653: 
+  654:         return await asyncio.wait_for(first_resume, timeout=10)
+  655: 
+  656:     report = run(exercise())
+  657: 
+  658:     persisted = store.load(task_id)
+  659:     second = next(
+  660:         item for item in persisted.steps
+  661:         if item["step_id"] == "second"
+  662:     )
+  663: 
+  664:     assert report.status == "needs_review", report.errors
+  665:     assert persisted.status == "needs_review"
+  666:     assert second["status"] == "completed"
+  667:     assert len(loops) == 1
+  668: 
+  669: def _rewrite_resume_task_warnings(store, task_id, transform):
+  670:     path = store._path(task_id)
+  671:     payload = json.loads(path.read_text(encoding="utf-8"))
+  672:     payload["warnings"] = transform(payload["warnings"])
+  673:     path.write_text(
+  674:         json.dumps(payload, ensure_ascii=False, indent=2),
+  675:         encoding="utf-8",
+  676:     )
+  677: 
+  678: 
+  679: def test_resume_rejects_invalid_task_authorization_audit(tmp_path):
+  680:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  681:     state = _authorize_resume(store, task_id, state)
+  682: 
+  683:     def corrupt(warnings):
+  684:         result = list(warnings)
+  685:         for index, warning in enumerate(result):
+  686:             prefix = "manual_resume_authorization:v1:"
+  687:             if warning.startswith(prefix):
+  688:                 payload = json.loads(warning[len(prefix):])
+  689:                 payload["reviewer_rationale"] = ""
+  690:                 result[index] = prefix + json.dumps(payload)
+  691:                 return result
+  692:         raise AssertionError("Task-resume audit record not found.")
+  693: 
+  694:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  695:     controller, _ = _resume_controller(store, FakeResult())
+  696: 
+  697:     with pytest.raises(Exception, match="audit record is invalid"):
+  698:         run(controller.resume(task_id))
+  699: 
+  700: 
+  701: def test_resume_rejects_future_task_authorization_revision(tmp_path):
+  702:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  703:     state = _authorize_resume(store, task_id, state)
+  704: 
+  705:     def corrupt(warnings):
+  706:         result = list(warnings)
+  707:         for index, warning in enumerate(result):
+  708:             prefix = "manual_resume_authorization:v1:"
+  709:             if warning.startswith(prefix):
+  710:                 payload = json.loads(warning[len(prefix):])
+  711:                 payload["source_revision"] = state.revision + 100
+  712:                 result[index] = prefix + json.dumps(payload)
+  713:                 return result
+  714:         raise AssertionError("Task-resume audit record not found.")
+  715: 
+  716:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  717:     controller, _ = _resume_controller(store, FakeResult())
+  718: 
+  719:     with pytest.raises(Exception, match="source revision"):
+  720:         run(controller.resume(task_id))
+  721: 
+  722: 
+  723: def test_resume_rejects_unhashable_authorized_step_id(tmp_path):
+  724:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  725:     state = _authorize_resume(store, task_id, state)
+  726: 
+  727:     def corrupt(warnings):
+  728:         result = list(warnings)
+  729:         for index, warning in enumerate(result):
+  730:             prefix = "manual_resume_authorization:v1:"
+  731:             if warning.startswith(prefix):
+  732:                 payload = json.loads(warning[len(prefix):])
+  733:                 payload["authorized_step_ids"] = [{}]
+  734:                 result[index] = prefix + json.dumps(payload)
+  735:                 return result
+  736:         raise AssertionError("Task-resume audit record not found.")
+  737: 
+  738:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  739:     controller, _ = _resume_controller(store, FakeResult())
+  740: 
+  741:     with pytest.raises(Exception, match="audit record is invalid"):
+  742:         run(controller.resume(task_id))
+  743: 
+  744: 
+  745: def test_resume_rejects_invalid_interrupted_step_retry_audit(tmp_path):
+  746:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  747:     state = _authorize_resume(store, task_id, state)
+  748: 
+  749:     def corrupt(warnings):
+  750:         result = list(warnings)
+  751:         for index, warning in enumerate(result):
+  752:             prefix = "manual_retry_authorization:v1:"
+  753:             if warning.startswith(prefix):
+  754:                 payload = json.loads(warning[len(prefix):])
+  755:                 payload["reviewer_rationale"] = ""
+  756:                 result[index] = prefix + json.dumps(payload)
+  757:                 return result
+  758:         raise AssertionError("Step-retry audit record not found.")
+  759: 
+  760:     _rewrite_resume_task_warnings(store, task_id, corrupt)
+  761:     controller, _ = _resume_controller(store, FakeResult())
+  762: 
+  763:     with pytest.raises(Exception, match="audit record is invalid"):
+  764:         run(controller.resume(task_id))
+  765: # ---------------------------------------------------------------------------
+  766: # V2.4.3-D2: integrated success-event persistence failure window
+  767: # ---------------------------------------------------------------------------
+  768: 
+  769: def test_resume_success_event_persistence_failure_preserves_unknown_outcome(
+  770:     tmp_path,
+  771:     monkeypatch,
+  772: ):
+  773:     from rigby2d_agent.llm_client import (
+  774:         LLMMessage,
+  775:         LLMResponse,
+  776:         ToolCall,
+  777:     )
+  778:     from rigby2d_agent.tool_execution_loop import ToolExecutionLoop
+  779: 
+  780:     task, plan, store, task_id, state = _make_interrupted_resume_task(
+  781:         tmp_path
+  782:     )
+  783:     _authorize_resume(store, task_id, state)
+  784: 
+  785:     original_record = store.record_step_progress
+  786: 
+  787:     def fail_succeeded_event(
+  788:         task_id_arg,
+  789:         step_id,
+  790:         event,
+  791:         *,
+  792:         expected_revision,
+  793:     ):
+  794:         if event == "succeeded":
+  795:             raise OSError("injected succeeded-event persistence failure")
+  796: 
+  797:         return original_record(
+  798:             task_id_arg,
+  799:             step_id,
+  800:             event,
+  801:             expected_revision=expected_revision,
+  802:         )
+  803: 
+  804:     monkeypatch.setattr(
+  805:         store,
+  806:         "record_step_progress",
+  807:         fail_succeeded_event,
+
+--- lines 863-943 ---
+  863:         runtime.call_tool = successful_mcp_call
+  864:         loop = ToolExecutionLoop(**options)
+  865:         loops.append(loop)
+  866:         return loop
+  867: 
+  868:     instance, _ = controller(
+  869:         factory=factory,
+  870:         task_state_store=store,
+  871:     )
+  872: 
+  873:     report = run(instance.resume(task_id))
+  874: 
+  875:     persisted = store.load(task_id)
+  876:     resumed_step_id = plan.steps[1].step_id
+  877: 
+  878:     # TaskState.steps contains dictionaries, not Step objects.
+  879:     resumed_step = next(
+  880:         item for item in persisted.steps
+  881:         if item["step_id"] == resumed_step_id
+  882:     )
+  883: 
+  884:     assert len(mcp_calls) == 1
+  885:     assert mcp_calls[0] == ("inspect_project", {})
+  886: 
+  887:     assert len(loops) == 1
+  888:     assert instance.dynamic_planner.replan_calls == []
+  889: 
+  890:     assert report.status == "blocked"
+  891:     assert report.execution_status == "resume_step_failed"
+  892:     assert persisted.status == "blocked"
+  893:     assert persisted.execution_status == "resume_step_failed"
+  894: 
+  895:     # The old interrupted call and the new call remain unresolved.
+  896:     assert resumed_step["status"] == "failed"
+  897:     assert resumed_step["tool_calls"] == 2
+  898:     assert resumed_step["tool_calls_succeeded"] == 0
+  899:     assert resumed_step["tool_calls_failed"] == 0
+  900: 
+  901:     assert persisted.tool_calls == 3
+  902:     assert persisted.replans == 0
+  903: 
+  904: 
+  905: def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+  906:     tmp_path,
+  907: ):
+  908:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+  909:     from rigby2d_agent.model_escalation_handoff import (
+  910:         ModelEscalationHandoffStore,
+  911:     )
+  912: 
+  913:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+  914:     state = _authorize_resume(store, task_id, state)
+  915: 
+  916:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+  917:     request = ModelEscalationRequest(
+  918:         reason="Local model cannot resolve the remaining dependency.",
+  919:         unresolved_problem="The resumed step needs a cloud continuation.",
+  920:         attempted_approaches=("Inspected the local dependency graph.",),
+  921:         remaining_objective="Complete the second step.",
+  922:         context_summary="The first step is already complete; do not replay it.",
+  923:     )
+  924:     handoff_store.create(
+  925:         task_id=task_id,
+  926:         step_id="second",
+  927:         plan_revision=plan.revision,
+  928:         source_task_revision=state.revision,
+  929:         request=request,
+  930:         phase="execution",
+  931:     )
+  932: 
+  933:     class RestorableSession:
+  934:         def __init__(self):
+  935:             self.escalated = False
+  936:             self.request = None
+  937: 
+  938:         def validate_escalation_restore(self):
+  939:             return True
+  940: 
+  941:         def restore_escalation(
+  942:             self, request, *, phase, task_id=None, request_id=None
+  943:         ):
+
+--- lines 966-1068 ---
+  966:     def factory(**options):
+  967:         return CapturingLoop(options)
+  968: 
+  969:     instance, _ = controller(
+  970:         factory=factory,
+  971:         task_state_store=store,
+  972:         handoff_store=handoff_store,
+  973:     )
+  974:     instance._create_escalation_session = lambda: session
+  975: 
+  976:     report = run(instance.resume(task_id))
+  977: 
+  978:     claimed = handoff_store.load(
+  979:         task_id=task_id,
+  980:         step_id="second",
+  981:         plan_revision=plan.revision,
+  982:     )
+  983: 
+  984:     assert report.status == "needs_review", report.errors
+  985:     assert claimed.status == "completed"
+  986:     assert claimed.claim_id
+  987:     assert claimed.fencing_token == 1
+  988:     assert session.escalated is True
+  989:     assert session.request == request
+  990:     assert session.phase == "execution"
+  991:     assert len(prompts) == 1
+  992:     assert "Persisted model-escalation handoff context" in prompts[0]
+  993:     assert "The resumed step needs a cloud continuation." in prompts[0]
+  994:     assert "do not replay it" in prompts[0]
+  995: 
+  996: 
+  997: def test_resume_authorization_failure_does_not_load_or_claim_handoff(tmp_path):
+  998:     from rigby2d_agent.model_escalation_handoff import (
+  999:         ModelEscalationHandoffStore,
+ 1000:     )
+ 1001: 
+ 1002:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1003: 
+ 1004:     class SpyStore:
+ 1005:         def __init__(self):
+ 1006:             self.inner = ModelEscalationHandoffStore(tmp_path / "handoffs")
+ 1007:             self.loads = 0
+ 1008:             self.claims = 0
+ 1009: 
+ 1010:         def create(self, **kwargs):
+ 1011:             return self.inner.create(**kwargs)
+ 1012: 
+ 1013:         def load_if_exists(self, **kwargs):
+ 1014:             self.loads += 1
+ 1015:             return self.inner.load_if_exists(**kwargs)
+ 1016: 
+ 1017:         def claim(self, **kwargs):
+ 1018:             self.claims += 1
+ 1019:             return self.inner.claim(**kwargs)
+ 1020: 
+ 1021:         def reclaim_expired(self, **kwargs):
+ 1022:             return self.inner.reclaim_expired(**kwargs)
+ 1023: 
+ 1024:     spy = SpyStore()
+ 1025:     instance, _ = controller(
+ 1026:         task_state_store=store,
+ 1027:         handoff_store=spy,
+ 1028:     )
+ 1029: 
+ 1030:     with pytest.raises(ExecutionControllerError):
+ 1031:         run(instance.resume(task_id))
+ 1032: 
+ 1033:     assert spy.loads == 0
+ 1034:     assert spy.claims == 0
+ 1035: 
+ 1036: 
+ 1037: def test_resume_rejects_multiple_active_handoffs_without_claiming(tmp_path):
+ 1038:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1039:     from rigby2d_agent.model_escalation_handoff import (
+ 1040:         ModelEscalationHandoffStore,
+ 1041:     )
+ 1042: 
+ 1043:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1044:     state = _authorize_resume(store, task_id, state)
+ 1045: 
+ 1046:     handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+ 1047:     request = ModelEscalationRequest(
+ 1048:         reason="Local model cannot proceed.",
+ 1049:         unresolved_problem="Recovery ambiguity.",
+ 1050:         attempted_approaches=("Reviewed prior context.",),
+ 1051:         remaining_objective="Continue safely.",
+ 1052:         context_summary="No tools should be replayed automatically.",
+ 1053:     )
+ 1054:     for step_id in ("first", "second"):
+ 1055:         handoff_store.create(
+ 1056:             task_id=task_id,
+ 1057:             step_id=step_id,
+ 1058:             plan_revision=plan.revision,
+ 1059:             source_task_revision=state.revision,
+ 1060:             request=request,
+ 1061:             phase="execution",
+ 1062:         )
+ 1063: 
+ 1064:     class RestorableSession:
+ 1065:         def validate_escalation_restore(self):
+ 1066:             return True
+ 1067: 
+ 1068:         def restore_escalation(self, *args, **kwargs):
+
+--- lines 1071-1203 ---
+ 1071:     instance, _ = controller(
+ 1072:         task_state_store=store,
+ 1073:         handoff_store=handoff_store,
+ 1074:     )
+ 1075:     instance._create_escalation_session = lambda: RestorableSession()
+ 1076: 
+ 1077:     with pytest.raises(
+ 1078:         ExecutionControllerError,
+ 1079:         match="Multiple active",
+ 1080:     ):
+ 1081:         run(instance.resume(task_id))
+ 1082: 
+ 1083:     for step_id in ("first", "second"):
+ 1084:         record = handoff_store.load(
+ 1085:             task_id=task_id,
+ 1086:             step_id=step_id,
+ 1087:             plan_revision=plan.revision,
+ 1088:         )
+ 1089:         assert record.status == "pending"
+ 1090: 
+ 1091: def _install_c3_restorable_session(instance):
+ 1092:     class RestorableSession:
+ 1093:         def __init__(self):
+ 1094:             self.escalated = False
+ 1095:             self.request = None
+ 1096: 
+ 1097:         def validate_escalation_restore(self):
+ 1098:             return True
+ 1099: 
+ 1100:         def restore_escalation(
+ 1101:             self, request, *, phase, task_id=None, request_id=None
+ 1102:         ):
+ 1103:             self.escalated = True
+ 1104:             self.request = request
+ 1105:             self.phase = phase
+ 1106:             self.task_id = task_id
+ 1107:             self.request_id = request_id
+ 1108:             return True
+ 1109: 
+ 1110:     session = RestorableSession()
+ 1111:     instance._create_escalation_session = lambda: session
+ 1112:     return session
+ 1113: 
+ 1114: 
+ 1115: def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+ 1116:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1117:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1118: 
+ 1119:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1120:     state = _authorize_resume(store, task_id, state)
+ 1121: 
+ 1122:     handoffs = ModelEscalationHandoffStore(
+ 1123:         tmp_path / "handoffs", lease_seconds=5
+ 1124:     )
+ 1125:     request = ModelEscalationRequest(
+ 1126:         reason="Local execution requires cloud continuation.",
+ 1127:         unresolved_problem="The resumed operation is still running.",
+ 1128:         attempted_approaches=("Local inspection was attempted.",),
+ 1129:         remaining_objective="Complete the second step.",
+ 1130:         context_summary="The first step is already complete.",
+ 1131:     )
+ 1132:     handoffs.create(
+ 1133:         task_id=task_id,
+ 1134:         step_id="second",
+ 1135:         plan_revision=plan.revision,
+ 1136:         source_task_revision=state.revision,
+ 1137:         request=request,
+ 1138:         phase="execution",
+ 1139:     )
+ 1140: 
+ 1141:     class BlockingLoop:
+ 1142:         def __init__(self, options):
+ 1143:             self.options = options
+ 1144: 
+ 1145:         async def run(self, task, system_prompt):
+ 1146:             callback = self.options["event_callback"]
+ 1147:             marker = object()
+ 1148:             await callback("started", marker)
+ 1149:             await asyncio.sleep(2.0)
+ 1150:             await callback("succeeded", marker)
+ 1151:             return FakeResult()
+ 1152: 
+ 1153:     instance, _ = controller(
+ 1154:         factory=lambda **options: BlockingLoop(options),
+ 1155:         task_state_store=store,
+ 1156:         handoff_store=handoffs,
+ 1157:     )
+ 1158:     session = _install_c3_restorable_session(instance)
+ 1159: 
+ 1160:     report = run(instance.resume(task_id))
+ 1161:     persisted = handoffs.load(
+ 1162:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1163:     )
+ 1164: 
+ 1165:     assert report.status == "needs_review"
+ 1166:     assert session.escalated is True
+ 1167:     assert persisted.status == "completed"
+ 1168:     assert persisted.revision >= 3
+ 1169:     assert persisted.fencing_token == 1
+ 1170: 
+ 1171: 
+ 1172: def test_c3_lease_renewal_failure_cancels_and_preserves_claim(
+ 1173:     tmp_path, monkeypatch
+ 1174: ):
+ 1175:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1176:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1177: 
+ 1178:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1179:     state = _authorize_resume(store, task_id, state)
+ 1180: 
+ 1181:     handoffs = ModelEscalationHandoffStore(
+ 1182:         tmp_path / "handoffs", lease_seconds=5
+ 1183:     )
+ 1184:     request = ModelEscalationRequest(
+ 1185:         reason="Local execution requires cloud continuation.",
+ 1186:         unresolved_problem="Lease renewal must remain active.",
+ 1187:         attempted_approaches=("Local execution was attempted.",),
+ 1188:         remaining_objective="Complete the second step.",
+ 1189:         context_summary="The first step is already complete.",
+ 1190:     )
+ 1191:     handoffs.create(
+ 1192:         task_id=task_id,
+ 1193:         step_id="second",
+ 1194:         plan_revision=plan.revision,
+ 1195:         source_task_revision=state.revision,
+ 1196:         request=request,
+ 1197:         phase="execution",
+ 1198:     )
+ 1199: 
+ 1200:     cancelled = []
+ 1201: 
+ 1202:     def fail_renewal(**kwargs):
+ 1203:         raise OSError("injected lease renewal failure")
+
+--- lines 1215-1266 ---
+ 1215:             finally:
+ 1216:                 cancelled.append(True)
+ 1217: 
+ 1218:     instance, _ = controller(
+ 1219:         factory=lambda **options: BlockingLoop(options),
+ 1220:         task_state_store=store,
+ 1221:         handoff_store=handoffs,
+ 1222:     )
+ 1223:     _install_c3_restorable_session(instance)
+ 1224: 
+ 1225:     report = run(instance.resume(task_id))
+ 1226:     persisted = handoffs.load(
+ 1227:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1228:     )
+ 1229: 
+ 1230:     assert report.status == "blocked"
+ 1231:     assert persisted.status == "claimed"
+ 1232:     assert cancelled
+ 1233: 
+ 1234: 
+ 1235: def test_v33d_handoff_completion_failure_requires_manual_reauthorization(
+ 1236:     tmp_path, monkeypatch
+ 1237: ):
+ 1238:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1239:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1240: 
+ 1241:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1242:     state = _authorize_resume(store, task_id, state)
+ 1243: 
+ 1244:     handoffs = ModelEscalationHandoffStore(
+ 1245:         tmp_path / "handoffs", lease_seconds=5
+ 1246:     )
+ 1247:     request = ModelEscalationRequest(
+ 1248:         reason="Local execution requires continuation.",
+ 1249:         unresolved_problem="The handoff terminal write may fail.",
+ 1250:         attempted_approaches=("Local execution was attempted.",),
+ 1251:         remaining_objective="Complete the second step.",
+ 1252:         context_summary="The first step is already complete.",
+ 1253:     )
+ 1254:     handoffs.create(
+ 1255:         task_id=task_id,
+ 1256:         step_id="second",
+ 1257:         plan_revision=plan.revision,
+ 1258:         source_task_revision=state.revision,
+ 1259:         request=request,
+ 1260:         phase="execution",
+ 1261:     )
+ 1262: 
+ 1263:     def fail_complete(**kwargs):
+ 1264:         raise OSError("injected handoff completion failure")
+ 1265: 
+ 1266:     monkeypatch.setattr(handoffs, "complete", fail_complete)
+
+--- lines 1275-1339 ---
+ 1275:             await self.options["event_callback"]("succeeded", marker)
+ 1276:             return FakeResult()
+ 1277: 
+ 1278:     instance, _ = controller(
+ 1279:         factory=lambda **options: ImmediateLoop(options),
+ 1280:         task_state_store=store,
+ 1281:         handoff_store=handoffs,
+ 1282:     )
+ 1283:     _install_c3_restorable_session(instance)
+ 1284: 
+ 1285:     report = run(instance.resume(task_id))
+ 1286:     persisted = store.load(task_id)
+ 1287:     second = next(item for item in persisted.steps if item["step_id"] == "second")
+ 1288:     handoff = handoffs.load(
+ 1289:         task_id=task_id, step_id="second", plan_revision=plan.revision
+ 1290:     )
+ 1291: 
+ 1292:     assert report.status == "blocked"
+ 1293:     assert second["status"] == "completed"
+ 1294:     assert persisted.status == "blocked"
+ 1295:     assert persisted.execution_status == "interrupted_recovery_required"
+ 1296:     assert handoff.status == "claimed"
+ 1297: 
+ 1298:     # A fresh human authorization is possible, but it authorizes no
+ 1299:     # already-completed step.
+ 1300:     reauthorized = store.authorize_interrupted_task_resume(
+ 1301:         task_id,
+ 1302:         expected_revision=persisted.revision,
+ 1303:         reviewer_rationale="Verified the completed step and reviewed recovery.",
+ 1304:         acknowledge_possible_duplicate_side_effects=True,
+ 1305:     )
+ 1306:     assert reauthorized.status == "executing"
+ 1307:     assert reauthorized.execution_status == "manual_resume_authorized"
+ 1308: 
+ 1309: 
+ 1310: def test_v33d_completed_step_handoff_is_reconciled_without_replay(tmp_path):
+ 1311:     from rigby2d_agent.model_escalation import ModelEscalationRequest
+ 1312:     from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+ 1313: 
+ 1314:     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+ 1315:     state = _authorize_resume(store, task_id, state)
+ 1316: 
+ 1317:     handoffs = ModelEscalationHandoffStore(
+ 1318:         tmp_path / "handoffs", lease_seconds=5
+ 1319:     )
+ 1320:     request = ModelEscalationRequest(
+ 1321:         reason="A completed step has an unfinished handoff record.",
+ 1322:         unresolved_problem="The prior process stopped after TaskState persistence.",
+ 1323:         attempted_approaches=("The step completion was durably recorded.",),
+ 1324:         remaining_objective="Continue with the next incomplete step.",
+ 1325:         context_summary="The first step must not be replayed.",
+ 1326:     )
+ 1327:     handoffs.create(
+ 1328:         task_id=task_id,
+ 1329:         step_id="first",
+ 1330:         plan_revision=plan.revision,
+ 1331:         source_task_revision=state.revision,
+ 1332:         request=request,
+ 1333:         phase="execution",
+ 1334:     )
+ 1335: 
+ 1336:     loop_calls = []
+ 1337: 
+ 1338:     class CountingLoop:
+ 1339:         def __init__(self, options):
+
+--- lines 1346-1371 ---
+ 1346:             await self.options["event_callback"]("succeeded", marker)
+ 1347:             return FakeResult()
+ 1348: 
+ 1349:     instance, _ = controller(
+ 1350:         factory=lambda **options: CountingLoop(options),
+ 1351:         task_state_store=store,
+ 1352:         handoff_store=handoffs,
+ 1353:     )
+ 1354:     session = _install_c3_restorable_session(instance)
+ 1355: 
+ 1356:     report = run(instance.resume(task_id))
+ 1357:     persisted_handoff = handoffs.load(
+ 1358:         task_id=task_id, step_id="first", plan_revision=plan.revision
+ 1359:     )
+ 1360: 
+ 1361:     assert report.status == "needs_review"
+ 1362:     assert persisted_handoff.status == "completed"
+ 1363:     assert persisted_handoff.fencing_token == 1
+ 1364:     assert session.escalated is False
+ 1365: 
+ 1366:     # Exactly one loop invocation is expected: the second, incomplete step.
+ 1367:     # The completed first step is reconciled without a loop invocation.
+ 1368:     assert len(loop_calls) == 1
+ 1369:     final_state = store.load(task_id)
+ 1370:     first = next(item for item in final_state.steps if item["step_id"] == "first")
+ 1371:     assert first["status"] == "completed"
+
+==========================================================================================
+FILE: test_task_verifier.py
+PATH: D:\AIProjects\Rigby2D-Agent\tests\test_task_verifier.py
+SHA256: a318533054ba789febf66f2439ff702e7ef27329d5b2aa0eee673abe9263dfa4
+
+--- verifier test setup and status assertions ---
+
+--- lines 28-45 ---
+   28:     "readOnlyHint": True,
+   29:     "destructiveHint": False,
+   30: }
+   31: 
+   32: 
+   33: class FakeRuntime:
+   34:     def __init__(self, project_result=None, annotations=None, error=None, list_error=None):
+   35:         self.project_result = project_result or {
+   36:             "valid": True,
+   37:             "bones": 3,
+   38:         }
+   39:         self.annotations = annotations or {}
+   40:         self.error = error
+   41:         self.list_error = list_error
+   42:         self.calls = []
+   43: 
+   44:         self.tools = {
+   45:             name: {
+
+--- lines 80-227 ---
+   80:             "content": [],
+   81:         }
+   82: 
+   83: 
+   84: @pytest.mark.asyncio
+   85: async def test_success_requires_validation_and_inspection(tmp_path):
+   86:     project = tmp_path / "Character.rigby"
+   87:     project.write_text("test", encoding="utf-8")
+   88: 
+   89:     runtime = FakeRuntime()
+   90:     verifier = TaskVerifier(runtime)
+   91: 
+   92:     result = await verifier.verify(
+   93:         "Inspect project structure",
+   94:         str(project),
+   95:     )
+   96: 
+   97:     assert result["status"] == "passed"
+   98:     assert "validate_project" in result["passed"]
+   99:     assert "inspect_project" in result["passed"]
+  100:     assert len(runtime.calls) == 2
+  101: 
+  102: 
+  103: @pytest.mark.asyncio
+  104: async def test_validation_failure_is_failed(tmp_path):
+  105:     project = tmp_path / "Character.rigby"
+  106:     project.write_text("test", encoding="utf-8")
+  107: 
+  108:     runtime = FakeRuntime(project_result={"valid": False})
+  109:     result = await TaskVerifier(runtime).verify(
+  110:         "Inspect project",
+  111:         str(project),
+  112:     )
+  113: 
+  114:     assert result["status"] == "failed"
+  115:     assert result["failed"]
+  116: 
+  117: 
+  118: @pytest.mark.asyncio
+  119: async def test_missing_project_file_fails_without_tool_calls(tmp_path):
+  120:     runtime = FakeRuntime()
+  121:     missing = tmp_path / "missing.rigby"
+  122: 
+  123:     result = await TaskVerifier(runtime).verify(
+  124:         "Inspect project",
+  125:         str(missing),
+  126:     )
+  127: 
+  128:     assert result["status"] == "failed"
+  129:     assert runtime.calls == []
+  130: 
+  131: 
+  132: @pytest.mark.asyncio
+  133: async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+  134:     project = tmp_path / "Character.rigby"
+  135:     project.write_text("test", encoding="utf-8")
+  136: 
+  137:     runtime = FakeRuntime(
+  138:         annotations={
+  139:             "validate_project": {},
+  140:             "inspect_project": {"readOnlyHint": False, "destructiveHint": True},
+  141:         }
+  142:     )
+  143: 
+  144:     result = await TaskVerifier(runtime).verify(
+  145:         "Inspect project",
+  146:         str(project),
+  147:     )
+  148: 
+  149:     assert result["status"] == "passed"
+  150:     assert {name for name, _ in runtime.calls} == {
+  151:         "validate_project",
+  152:         "inspect_project",
+  153:     }
+  154: 
+  155: 
+  156: def test_task_verifier_uses_local_tool_names_not_annotations():
+  157:     assert TaskVerifier._read_only({
+  158:         "name": "inspect_project",
+  159:         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+  160:     }) is True
+  161: 
+  162:     assert TaskVerifier._read_only({
+  163:         "name": "add_bone",
+  164:         "annotations": READ_ONLY,
+  165:     }) is False
+  166: 
+  167:     assert TaskVerifier._read_only({
+  168:         "name": "unregistered_tool",
+  169:         "annotations": READ_ONLY,
+  170:     }) is False
+  171: 
+  172: @pytest.mark.asyncio
+  173: async def test_tool_exception_does_not_report_success(tmp_path):
+  174:     project = tmp_path / "Character.rigby"
+  175:     project.write_text("test", encoding="utf-8")
+  176: 
+  177:     runtime = FakeRuntime(error=RuntimeError("simulated MCP failure"))
+  178: 
+  179:     result = await TaskVerifier(runtime).verify(
+  180:         "Inspect project",
+  181:         str(project),
+  182:     )
+  183: 
+  184:     assert result["status"] == "needs_review"
+  185:     assert result["errors"]
+  186:     assert result["status"] != "passed"
+  187: 
+  188: 
+  189: @pytest.mark.asyncio
+  190: async def test_list_tools_exception_needs_review(tmp_path):
+  191:     project = tmp_path / "Character.rigby"
+  192:     project.write_text("test", encoding="utf-8")
+  193:     runtime = FakeRuntime(list_error=RuntimeError("MCP offline"))
+  194:     result = await TaskVerifier(runtime).verify("Inspect project", str(project))
+  195:     assert result["status"] == "needs_review"
+  196:     assert "Unable to list MCP tools" in result["errors"][0]
+  197: 
+  198: 
+  199: @pytest.mark.asyncio
+  200: async def test_missing_validation_tool_needs_review(tmp_path):
+  201:     project = tmp_path / "Character.rigby"
+  202:     project.write_text("test", encoding="utf-8")
+  203: 
+  204:     runtime = FakeRuntime()
+  205:     runtime.tools.pop("validate_project")
+  206: 
+  207:     result = await TaskVerifier(runtime).verify(
+  208:         "Inspect project",
+  209:         str(project),
+  210:     )
+  211: 
+  212:     assert result["status"] == "needs_review"
+  213: 
+  214: @pytest.mark.asyncio
+  215: async def test_task_verifier_passes_expected_schema_to_mcp_runtime(tmp_path):
+  216:     from rigby2d_agent.mcp_runtime import MCPRuntime
+  217: 
+  218:     class GuardedRuntime(FakeRuntime, MCPRuntime):
+  219:         def __init__(self):
+  220:             FakeRuntime.__init__(self)
+  221:             self.expected_schemas = []
+  222: 
+  223:         async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  224:             self.expected_schemas.append((name, expected_schema))
+  225:             return await FakeRuntime.call_tool(self, name, arguments)
+  226: 
+  227:     project = tmp_path / "Character.rigby"
+
+--- lines 231-289 ---
+  231:     result = await TaskVerifier(runtime).verify(
+  232:         "Inspect project",
+  233:         str(project),
+  234:     )
+  235: 
+  236:     assert result["status"] == "passed"
+  237:     assert len(runtime.expected_schemas) == 2
+  238:     assert all(schema == SCHEMA for _, schema in runtime.expected_schemas)
+  239:     assert {name for name, _ in runtime.expected_schemas} == {
+  240:         "validate_project",
+  241:         "inspect_project",
+  242:     }
+  243: 
+  244: 
+  245: @pytest.mark.asyncio
+  246: async def test_verify_rejects_unknown_runtime_tool_name_without_calling_it(tmp_path):
+  247:     project = tmp_path / "Character.rigby"
+  248:     project.write_text("test", encoding="utf-8")
+  249: 
+  250:     class UnknownNameRuntime(FakeRuntime):
+  251:         def get_tool(self, name):
+  252:             tool = dict(self.tools[name])
+  253:             tool["name"] = "future_unregistered_tool"
+  254:             return tool
+  255: 
+  256:     runtime = UnknownNameRuntime()
+  257:     result = await TaskVerifier(runtime).verify(
+  258:         "Inspect project",
+  259:         str(project),
+  260:     )
+  261: 
+  262:     assert runtime.calls == []
+  263:     assert result["status"] != "passed"
+  264:     assert result["errors"] or result["warnings"]
+  265: def test_resolve_path_rejects_absolute_path_outside_workspace(tmp_path):
+  266:     outside = tmp_path.parent / "outside-project.rig"
+  267:     with pytest.raises(ValueError, match="inside the configured workspace"):
+  268:         TaskVerifier._resolve_path(str(outside))
+  269: 
+  270: 
+  271: def test_resolve_path_rejects_parent_directory_traversal(tmp_path):
+  272:     traversal = tmp_path / ".." / "outside-project.rig"
+  273:     with pytest.raises(ValueError, match="inside the configured workspace"):
+  274:         TaskVerifier._resolve_path(str(traversal))
+  275: 
+  276: 
+  277: def test_resolve_path_rejects_symlink_to_outside_workspace(tmp_path):
+  278:     outside = tmp_path.parent / (tmp_path.name + "-outside")
+  279:     outside.mkdir()
+  280:     link = tmp_path / "outside-link"
+  281: 
+  282:     try:
+  283:         link.symlink_to(outside, target_is_directory=True)
+  284:     except OSError as exc:
+  285:         pytest.skip("Directory symlink creation is unavailable: " + str(exc))
+  286: 
+  287:     escaped = link / "external-project.rig"
+  288:     with pytest.raises(ValueError, match="inside the configured workspace"):
+  289:         TaskVerifier._resolve_path(str(escaped))
+
+INSPECTION COMPLETE
