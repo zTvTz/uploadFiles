@@ -1,0 +1,6 @@
+﻿ExitCode: 0
+Model policy: local_only
+Cloud enabled: false
+Stdout: D:\杂物\uploadFiles\rigby2d-psd-rerun-20261230-192709-575.stdout.txt
+Stderr: D:\杂物\uploadFiles\rigby2d-psd-rerun-20261230-192709-575.stderr.txt
+Finished: 2026-12-30T19:27:17.5567459+08:00

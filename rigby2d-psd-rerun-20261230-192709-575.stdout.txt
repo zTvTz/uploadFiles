@@ -1,0 +1,59 @@
+
+[1/7] 检查演示副本和原始项目
+[检查通过] PSD: D:\AIProjects\RigbyProjects\TestCharacter_AgentDemo_20261230-151148\Character.psd
+[检查通过] Rigby 项目: D:\AIProjects\RigbyProjects\TestCharacter_AgentDemo_20261230-151148\Output\Character.rigby
+
+[2/7] 强制使用本地 Qwen 模型
+
+[3/7] 初始化本地模型
+[模型] Qwen3-8B-Local，LOCAL_ONLY，超时 600 秒
+
+[4/7] 连接 Rigby2D 工具
+[MCP] 协议初始化成功：2025-06-18
+[MCP] 工具缓存完成：70 个
+[MCP] 已连接，可用工具数量：70
+
+[5/7] Agent 开始理解 PSD 绑骨任务
+[提示] 模型生成过程也会显示在 llama-server 窗口。
+
+[6/7] 检查执行结果和文件变化
+
+[7/7] 演示执行报告
+{
+  "result": {
+    "status": "failed",
+    "execution_status": "not_completed",
+    "task_definition": null,
+    "plan": null,
+    "steps": [],
+    "verification": null,
+    "replans": 0,
+    "tool_calls": 0,
+    "errors": [
+      "TaskUnderstandingError: LLM task-understanding request failed: HTTP 400: {\"error\":{\"code\":400,\"message\":\"Cannot use response_format or json_schema with tools.\",\"type\":\"invalid_request_error\"}}"
+    ],
+    "warnings": [],
+    "clarification_questions": []
+  },
+  "demo_root": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148",
+  "psd_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Character.psd",
+  "project_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby",
+  "psd_sha256_before": "e6d69686a7a1d058abd0ca345e405cfd864aaec5cea05ebfb51033c03ea1b8f3",
+  "psd_sha256_after": "e6d69686a7a1d058abd0ca345e405cfd864aaec5cea05ebfb51033c03ea1b8f3",
+  "demo_project_sha256_before": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "demo_project_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "source_project_sha256_before": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "source_project_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "original_project_unchanged": true,
+  "psd_unchanged": true,
+  "changed_files": [],
+  "added_files": [],
+  "deleted_files": [],
+  "model_policy": "local_only",
+  "cloud_enabled": false,
+  "local_timeout_seconds": 600,
+  "project_edits_enabled": true,
+  "destructive_actions_enabled": true
+}
+
+结果报告：D:\杂物\uploadFiles\rigby2d-psd-rigging-result-20261230-192710.json
