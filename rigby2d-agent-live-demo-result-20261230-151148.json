@@ -1,0 +1,28 @@
+{
+  "result": {
+    "status": "failed",
+    "execution_status": "not_completed",
+    "task_definition": null,
+    "plan": null,
+    "steps": [],
+    "verification": null,
+    "replans": 0,
+    "tool_calls": 0,
+    "errors": [
+      "TaskUnderstandingError: LLM task-understanding request failed: llama.cpp request timed out."
+    ],
+    "warnings": [],
+    "clarification_questions": []
+  },
+  "source_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter\\Output\\Character.rigby",
+  "demo_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby",
+  "source_sha256_before": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "source_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "demo_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "original_unchanged": true,
+  "demo_file_exists": true,
+  "model_policy": "local_only",
+  "cloud_enabled": false,
+  "project_edits_enabled": true,
+  "destructive_actions_enabled": true
+}
