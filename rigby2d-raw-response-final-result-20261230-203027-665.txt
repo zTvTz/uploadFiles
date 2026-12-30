@@ -1,0 +1,45 @@
+﻿PATCH_OK
+SOURCE_SHA256=DB478348775AD841E475E584D7CB58865D1A01902DA4270EDD60CD2FDDB796D4
+TEST_SHA256=CDFC1C64CE5F460CEEFE07F644B92270780D7A087BC837A581128B6ACAEFAD6B
+SOURCE_AFTER_PATCH=DB478348775AD841E475E584D7CB58865D1A01902DA4270EDD60CD2FDDB796D4
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+System.Management.Automation.RemoteException
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F.                                                                       [100%]
+================================== FAILURES ===================================
+_______________ test_diagnostic_saves_raw_response_and_metadata _______________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-166/test_diagnostic_saves_raw_resp0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001103C7E0A40>
+
+    def test_diagnostic_saves_raw_response_and_metadata(tmp_path, monkeypatch):
+        monkeypatch.setenv(
+            "RIGBY_TASK_UNDERSTANDING_DIAGNOSTIC_DIR",
+            str(tmp_path),
+        )
+        raw = '{"schema_version":"1.0",\n  "goal":'
+        response = SimpleNamespace(
+            finish_reason="length",
+            usage={"completion_tokens": 700},
+        )
+    
+        result = _write_parse_failure_diagnostic(raw, response)
+        assert result is not None
+    
+        path = Path(result)
+>       assert path.is_file()
+E       AssertionError: assert False
+E        +  where False = is_file()
+E        +    where is_file = WindowsPath('diagnostic_write_failed:ValueError:illegal newline value: /n').is_file
+
+tests\test_task_understanding_diagnostics.py:25: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_task_understanding_diagnostics.py::test_diagnostic_saves_raw_response_and_metadata
+1 failed, 1 passed in 0.40s
+ERROR=pytest failed. Exit code: 1
+ROLLBACK_SOURCE_SHA256=AC7EDCA35A596EE70F43241BC48A8A44600095BA2A99512491684B1198EAFC19
+ROLLBACK=VERIFIED
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\raw-response-diagnostic-final-20261230-203027-665
+PATCHER=D:\杂物\uploadFiles\rigby2d-raw-response-final-20261230-203027-665.py
+RESULT=FAILED
