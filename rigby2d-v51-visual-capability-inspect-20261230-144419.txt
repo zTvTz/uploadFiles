@@ -1,0 +1,649 @@
+Rigby2D-Agent V5.1 visual capability inspection
+PROJECT: D:\AIProjects\Rigby2D-Agent
+MODE: READ ONLY
+NO SOURCE FILES WILL BE MODIFIED
+PYTHON: 3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]
+
+========================================================================================
+FILE: src/rigby2d_agent/task_verifier.py
+SHA256: ba4ffea90069e14baa651cbfcc2db4dc05f0e75b699b9388daa8b99d8a9601a8
+LINES: 460
+-- Classes and methods --
+ClassDef:12 TaskVerifier
+FunctionDef:20 __init__
+FunctionDef:33 _resolve_path
+FunctionDef:55 _task_kind
+FunctionDef:75 _read_only
+FunctionDef:80 _extract_payload
+FunctionDef:114 _make_result
+FunctionDef:125 _record
+AsyncFunctionDef:152 verify
+-- Relevant source lines (context ±2) --
+...
+  120:             "errors": [],
+  121:             "warnings": [],
+  122:             "evidence": [],
+  123:         }
+  124: 
+...
+  129:         status: str,
+  130:         message: str,
+  131:         evidence: Any = None,
+  132:     ):
+  133:         check = {
+...
+  144:             result["failed"].append(name)
+  145: 
+  146:         if evidence is not None:
+  147:             result["evidence"].append({
+  148:                 "tool": name,
+  149:                 "data": evidence,
+  150:             })
+  151: 
+...
+  256:         validation_explicitly_failed = False
+  257:         has_inspection = False
+  258:         required_evidence_complete = True
+  259: 
+  260:         for name in required:
+...
+  266:                         f"运行时没有注册验收工具：{name}"
+  267:                     )
+  268:                     required_evidence_complete = False
+  269:                     self._record(
+  270:                         result,
+...
+  285:                         f"拒绝调用本地权限名单之外的验收工具：{name}"
+  286:                     )
+  287:                     required_evidence_complete = False
+  288:                     self._record(
+  289:                         result,
+...
+  312:                 if name == "describe_animation":
+  313:                     if not animation_name:
+  314:                         required_evidence_complete = False
+  315:                         self._record(
+  316:                             result,
+...
+  336: 
+  337:                 if missing:
+  338:                     required_evidence_complete = False
+  339:                     result["warnings"].append(
+  340:                         f"{name} 缺少无法安全推导的必需参数：{missing}"
+...
+  367: 
+  368:                 if not isinstance(payload, Mapping) or not payload:
+  369:                     required_evidence_complete = False
+  370:                     result["warnings"].append(
+  371:                         f"{name} 没有返回可识别的结构化验收证据。"
+...
+  404:                         )
+  405:                     else:
+  406:                         required_evidence_complete = False
+  407:                         self._record(
+  408:                             result,
+...
+  433: 
+  434:             except Exception as exc:
+  435:                 required_evidence_complete = False
+  436:                 result["errors"].append(
+  437:                     f"{name}: {type(exc).__name__}: {exc}"
+...
+  449:             passed_validation
+  450:             and has_inspection
+  451:             and required_evidence_complete
+  452:             and not result["failed"]
+  453:         ):
+
+========================================================================================
+FILE: src/rigby2d_agent/execution_controller.py
+SHA256: 1ba01acc0943b8146e542009a0291574c5a7bbe0ea90f081a3895a10887c3948
+LINES: 1717
+-- Classes and methods --
+FunctionDef:24 _resume_lock_for
+ClassDef:39 ExecutionControllerError
+ClassDef:43 NoToolsRetrievedError
+ClassDef:48 ExecutionReport
+ClassDef:83 ExecutionController
+FunctionDef:61 to_dict
+FunctionDef:90 __init__
+FunctionDef:203 _task_dict
+FunctionDef:210 _plan_dict
+FunctionDef:216 _step_signature
+FunctionDef:220 _preserves_completed
+FunctionDef:230 _retrieval_query
+FunctionDef:239 _create_escalation_session
+FunctionDef:245 _make_loop
+FunctionDef:275 _step_prompt
+FunctionDef:292 _report
+FunctionDef:320 _restore_resume_handoff
+AsyncFunctionDef:500 _run_with_handoff_lease
+AsyncFunctionDef:570 _resume_unlocked
+AsyncFunctionDef:1185 resume
+AsyncFunctionDef:1202 run
+FunctionDef:525 renew
+FunctionDef:833 make_resume_report
+FunctionDef:1219 make_report
+AsyncFunctionDef:934 event_callback
+AsyncFunctionDef:1422 event_callback
+FunctionDef:1438 escalation_before_accept
+-- Relevant source lines (context ±2) --
+...
+  284:             "Do not claim an operation succeeded unless a tool result supports it. "
+  285:             "Do not invent tool names or parameters. If blocked, explain the blocker. "
+  286:             "The controller will independently review execution evidence.\n\n"
+  287:             "Current execution context:\n"
+  288:             + json.dumps(context, ensure_ascii=False, allow_nan=False)
+...
+  368:         # creating an execution loop, or replaying MCP side effects.
+  369:         if step_state.get("status") == "completed":
+  370:             evidence = step_state.get("evidence")
+  371:             if not isinstance(evidence, dict):
+  372:                 raise ExecutionControllerError(
+  373:                     "Completed step has no valid persisted completion evidence."
+  374:                 )
+  375: 
+  376:             expected_evidence = {}
+  377:             for field in (
+  378:                 "tool_calls",
+...
+  385:                     or not isinstance(value, int)
+  386:                     or value < 0
+  387:                     or evidence.get(field) != value
+  388:                 ):
+  389:                     raise ExecutionControllerError(
+  390:                         "Completed step evidence does not match persisted counters."
+  391:                     )
+  392:                 expected_evidence[field] = value
+  393: 
+  394:             claim_id = uuid.uuid4().hex
+...
+  817:                     "tool_calls_failed": record["tool_calls_failed"],
+  818:                     "final_message": record["final_message"],
+  819:                     "evidence": record["evidence"],
+  820:                 })
+  821: 
+...
+ 1039: 
+ 1040:                 if step_ok:
+ 1041:                     evidence = {
+ 1042:                         "tool_calls": cumulative_calls,
+ 1043:                         "tool_calls_succeeded": cumulative_succeeded,
+...
+ 1048:                         step.step_id,
+ 1049:                         "completed",
+ 1050:                         evidence=evidence,
+ 1051:                         final_message=result.final_message,
+ 1052:                         tool_calls=cumulative_calls,
+...
+ 1082:                     error=(
+ 1083:                         "Resumed step did not produce sufficient successful "
+ 1084:                         "tool execution evidence."
+ 1085:                     ),
+ 1086:                     expected_revision=latest.revision,
+...
+ 1090:                 reports.append(step_record)
+ 1091:                 errors.append(
+ 1092:                     f"Resumed step {step.step_id} did not produce sufficient evidence."
+ 1093:                 )
+ 1094: 
+...
+ 1478:                     total_tool_calls += result.tool_calls
+ 1479: 
+ 1480:                     # A model's final text alone is not execution evidence.
+ 1481:                     step_ok = (
+ 1482:                         result.status == "model_completed"
+...
+ 1491:                                 step.step_id,
+ 1492:                                 "completed",
+ 1493:                                 evidence={
+ 1494:                                     "tool_calls": result.tool_calls,
+ 1495:                                     "tool_calls_succeeded": result.tool_calls_succeeded,
+...
+ 1516:                             error=(
+ 1517:                                 "Step did not produce sufficient successful "
+ 1518:                                 "tool execution evidence."
+ 1519:                             ),
+ 1520:                             expected_revision=state_revision,
+...
+ 1527:                     errors.append(
+ 1528:                         f"Step {step.step_id} did not produce sufficient "
+ 1529:                         "successful tool execution evidence."
+ 1530:                     )
+ 1531: 
+
+========================================================================================
+FILE: src/rigby2d_agent/tool_execution_loop.py
+SHA256: 3d9eb7c20f87e6dd819c64b9b7f087476b2700bfa1050758977ccfb5b199ae21
+LINES: 546
+-- Classes and methods --
+ClassDef:25 ToolExecutionError
+ClassDef:29 ToolPermissionError
+ClassDef:34 ToolExecutionResult
+ClassDef:52 ToolExecutionLoop
+FunctionDef:47 acceptance_required
+FunctionDef:55 __init__
+FunctionDef:135 _permission_allowed
+FunctionDef:149 _fingerprint
+FunctionDef:165 _serialize
+FunctionDef:174 _tool_message
+FunctionDef:183 _error_payload
+FunctionDef:196 _result
+AsyncFunctionDef:218 _emit_event
+AsyncFunctionDef:226 run
+-- Relevant source lines (context ±2) --
+NO KEYWORD MATCHES
+
+========================================================================================
+FILE: src/rigby2d_agent/mcp_runtime.py
+SHA256: 57250ed4b9b5dab2eacbd81c44b24ddc5e51c504d57a5dada9b0909c33b93bd1
+LINES: 314
+-- Classes and methods --
+ClassDef:20 MCPRuntimeError
+ClassDef:24 MCPRuntime
+AsyncFunctionDef:224 main
+FunctionDef:26 __init__
+AsyncFunctionDef:32 connect
+AsyncFunctionDef:85 close
+AsyncFunctionDef:94 __aenter__
+AsyncFunctionDef:97 __aexit__
+FunctionDef:101 _to_dict
+AsyncFunctionDef:113 refresh_tools
+FunctionDef:163 list_tools
+FunctionDef:166 get_tool
+AsyncFunctionDef:172 call_tool
+-- Relevant source lines (context ±2) --
+NO KEYWORD MATCHES
+
+========================================================================================
+FILE: src/rigby2d_agent/task_state.py
+SHA256: 315eaea3ca300e72a214780c7096af1063d4c8e7b8c73ebc303bd7669ba24b09
+LINES: 1578
+-- Classes and methods --
+ClassDef:51 TaskStateError
+FunctionDef:55 _now
+FunctionDef:59 _json_copy
+FunctionDef:70 _validate_state_integrity
+FunctionDef:228 _unique_pairs
+FunctionDef:237 _lock_for
+ClassDef:244 TaskState
+ClassDef:419 TaskStateStore
+FunctionDef:260 to_dict
+FunctionDef:279 from_dict
+FunctionDef:422 __init__
+FunctionDef:426 _path
+FunctionDef:436 exists
+FunctionDef:439 create
+FunctionDef:501 load
+FunctionDef:518 save
+FunctionDef:697 apply_replan
+FunctionDef:1022 record_step_progress
+FunctionDef:1114 transition_task
+FunctionDef:1140 authorize_interrupted_step_retry
+FunctionDef:1244 authorize_interrupted_task_resume
+FunctionDef:1336 transition_step
+FunctionDef:1498 recover_interrupted
+FunctionDef:1545 _write_atomic
+-- Relevant source lines (context ±2) --
+...
+  169: 
+  170:         if item["status"] == "completed":
+  171:             evidence = item["evidence"]
+  172: 
+  173:             if not isinstance(evidence, dict):
+  174:                 raise TaskStateError(
+  175:                     "Completed step requires evidence mapping."
+  176:                 )
+  177: 
+  178:             evidence_success = evidence.get("tool_calls_succeeded")
+  179: 
+  180:             if (
+  181:                 isinstance(evidence_success, bool)
+  182:                 or not isinstance(evidence_success, int)
+  183:                 or evidence_success < 1
+  184:             ):
+  185:                 raise TaskStateError(
+  186:                     "Completed step requires successful tool evidence."
+  187:                 )
+  188: 
+  189:             if evidence_success != succeeded:
+  190:                 raise TaskStateError(
+  191:                     "Completed step evidence and success counter disagree."
+  192:                 )
+  193: 
+  194:             evidence_failed = evidence.get("tool_calls_failed")
+  195:             if evidence_failed is not None:
+  196:                 if (
+  197:                     isinstance(evidence_failed, bool)
+  198:                     or not isinstance(evidence_failed, int)
+  199:                     or evidence_failed < 0
+  200:                     or evidence_failed != failed
+  201:                 ):
+  202:                     raise TaskStateError(
+  203:                         "Completed step evidence and failure counter disagree."
+  204:                     )
+  205: 
+  206:             evidence_total = evidence.get("tool_calls")
+  207:             if evidence_total is not None:
+  208:                 if (
+  209:                     isinstance(evidence_total, bool)
+  210:                     or not isinstance(evidence_total, int)
+  211:                     or evidence_total < 0
+  212:                     or evidence_total != total
+  213:                 ):
+  214:                     raise TaskStateError(
+  215:                         "Completed step evidence and total counter disagree."
+  216:                     )
+  217: 
+...
+  332:                 "step_id", "objective", "depends_on", "status",
+  333:                 "tool_calls", "tool_calls_succeeded",
+  334:                 "tool_calls_failed", "final_message", "evidence", "error",
+  335:             }
+  336:             if set(item) != required:
+...
+  366:             if not isinstance(item["final_message"], str):
+  367:                 raise TaskStateError("final_message must be a string.")
+  368:             if item["evidence"] is not None and not isinstance(item["evidence"], dict):
+  369:                 raise TaskStateError("evidence must be a mapping or None.")
+  370:             if item["error"] is not None and not isinstance(item["error"], str):
+  371:                 raise TaskStateError("error must be a string or None.")
+...
+  468:                 "tool_calls_failed": 0,
+  469:                 "final_message": "",
+  470:                 "evidence": None,
+  471:                 "error": None,
+  472:             })
+...
+  957: 
+  958:                 if old_state is not None and old_state["status"] == "completed":
+  959:                     # Preserve every field, including evidence and counters.
+  960:                     new_steps.append(_json_copy(old_state, "completed step"))
+  961:                     continue
+...
+  976:                         "tool_calls_failed": old_state["tool_calls_failed"],
+  977:                         "final_message": "",
+  978:                         "evidence": None,
+  979:                         "error": None,
+  980:                     })
+...
+  989:                         "tool_calls_failed": 0,
+  990:                         "final_message": "",
+  991:                         "evidence": None,
+  992:                         "error": None,
+  993:                     })
+...
+ 1011: 
+ 1012:             # from_dict validates plan projection, dependency integrity,
+ 1013:             # DAG structure, counters and completed-step evidence.
+ 1014:             candidate = TaskState.from_dict(state_data)
+ 1015: 
+...
+ 1340:         new_status: str,
+ 1341:         *,
+ 1342:         evidence: Mapping[str, Any] | None = None,
+ 1343:         error: str | None = None,
+ 1344:         final_message: str | None = None,
+...
+ 1382:                 )
+ 1383: 
+ 1384:         evidence_copy = None
+ 1385: 
+ 1386:         if evidence is not None:
+ 1387:             if not isinstance(evidence, Mapping):
+ 1388:                 raise TaskStateError("evidence must be a mapping.")
+ 1389: 
+ 1390:             evidence_copy = _json_copy(dict(evidence), "evidence")
+ 1391: 
+ 1392:         if new_status == "completed":
+ 1393:             if not isinstance(evidence_copy, dict):
+ 1394:                 raise TaskStateError(
+ 1395:                     "Completion requires evidence mapping."
+ 1396:                 )
+ 1397: 
+ 1398:             success_count = evidence_copy.get("tool_calls_succeeded")
+ 1399:             failed_count = evidence_copy.get("tool_calls_failed", 0)
+ 1400: 
+ 1401:             for name, value in (
+...
+ 1409:                 ):
+ 1410:                     raise TaskStateError(
+ 1411:                         f"Evidence {name} must be a non-negative integer."
+ 1412:                     )
+ 1413: 
+ 1414:             if success_count < 1:
+ 1415:                 raise TaskStateError(
+ 1416:                     "Completion requires successful tool evidence."
+ 1417:                 )
+ 1418: 
+ 1419:             if not isinstance(final_message, str) or not final_message.strip():
+ 1420:                 raise TaskStateError(
+ 1421:                     "Completion requires successful tool evidence and final_message."
+ 1422:                 )
+ 1423: 
+ 1424:             evidence_total = evidence_copy.get(
+ 1425:                 "tool_calls",
+ 1426:                 success_count + failed_count,
+...
+ 1428: 
+ 1429:             if (
+ 1430:                 isinstance(evidence_total, bool)
+ 1431:                 or not isinstance(evidence_total, int)
+ 1432:                 or evidence_total < 0
+ 1433:             ):
+ 1434:                 raise TaskStateError(
+ 1435:                     "Evidence tool_calls must be a non-negative integer."
+ 1436:                 )
+ 1437: 
+ 1438:             if evidence_total < success_count + failed_count:
+ 1439:                 raise TaskStateError(
+ 1440:                     "Evidence counters exceed evidence tool_calls."
+ 1441:                 )
+ 1442: 
+...
+ 1448: 
+ 1449:             if tool_calls is None:
+ 1450:                 tool_calls = evidence_total
+ 1451: 
+ 1452:         item["status"] = new_status
+ 1453: 
+ 1454:         if evidence_copy is not None:
+ 1455:             item["evidence"] = evidence_copy
+ 1456: 
+ 1457:         if error is not None:
+...
+ 1497: 
+ 1498:     def recover_interrupted(self, task_id: str) -> TaskState:
+ 1499:         """Fail closed while preserving all evidence from interrupted steps."""
+ 1500:         state = self.load(task_id)
+ 1501:         data = state.to_dict()
+
+========================================================================================
+FILE: src/rigby2d_agent/task_understanding.py
+SHA256: c87ae2610f9179812573863b9c5ea1985d0fedea7da05847b6923024624ffb57
+LINES: 448
+-- Classes and methods --
+ClassDef:43 TaskUnderstandingError
+ClassDef:48 TaskDefinition
+FunctionDef:160 _reject_duplicate_keys
+FunctionDef:169 _reject_nonstandard_constant
+FunctionDef:173 _require_string
+FunctionDef:184 _require_string_list
+FunctionDef:212 _apply_risk_floor
+FunctionDef:241 _build_task_definition
+ClassDef:346 TaskUnderstanding
+FunctionDef:67 to_dict
+FunctionDef:84 from_dict
+FunctionDef:349 __init__
+AsyncFunctionDef:378 understand
+-- Relevant source lines (context ±2) --
+...
+   24:     "delete",
+   25:     "export",
+   26:     "render",
+   27: })
+   28: 
+...
+   32:     "scope",
+   33:     "constraints",
+   34:     "expected_artifacts",
+   35:     "acceptance_criteria",
+   36:     "risk_level",
+...
+   58:     scope: tuple[str, ...]
+   59:     constraints: tuple[str, ...]
+   60:     expected_artifacts: tuple[str, ...]
+   61:     acceptance_criteria: tuple[str, ...]
+   62:     risk_level: str
+...
+   73:             "scope": list(self.scope),
+   74:             "constraints": list(self.constraints),
+   75:             "expected_artifacts": list(self.expected_artifacts),
+   76:             "acceptance_criteria": list(self.acceptance_criteria),
+   77:             "risk_level": self.risk_level,
+...
+  125:   "scope": ["Included work areas"],
+  126:   "constraints": ["Explicit or strongly implied constraints"],
+  127:   "expected_artifacts": ["Expected files or other deliverables"],
+  128:   "acceptance_criteria": ["Observable conditions for success"],
+  129:   "risk_level": "low | medium | high | critical",
+  130:   "allowed_operations": [
+  131:     "inspect | create | modify | delete | export | render"
+  132:   ],
+  133:   "clarification_required": false,
+...
+  150:    It is NOT authorization to execute them.
+  151: 9. Use only these operation categories:
+  152:    inspect, create, modify, delete, export, render.
+  153: 10. Choose a conservative risk level. Deleting existing work is high risk.
+  154:     Modifying existing project data is at least medium risk.
+...
+  277:         payload["constraints"], "constraints"
+  278:     )
+  279:     expected_artifacts = _require_string_list(
+  280:         payload["expected_artifacts"], "expected_artifacts"
+  281:     )
+  282:     acceptance_criteria = _require_string_list(
+...
+  335:         scope=scope,
+  336:         constraints=constraints,
+  337:         expected_artifacts=expected_artifacts,
+  338:         acceptance_criteria=acceptance_criteria,
+  339:         risk_level=risk_level,
+
+========================================================================================
+Additional source-wide keyword inventory
+
+src\rigby2d_agent\dynamic_planner.py
+    602: "where appropriate. Account for failures and new evidence. "
+
+src\rigby2d_agent\execution_controller.py
+    286: "The controller will independently review execution evidence.\n\n"
+    370: evidence = step_state.get("evidence")
+    371: if not isinstance(evidence, dict):
+    373: "Completed step has no valid persisted completion evidence."
+    376: expected_evidence = {}
+    387: or evidence.get(field) != value
+    390: "Completed step evidence does not match persisted counters."
+    392: expected_evidence[field] = value
+    819: "evidence": record["evidence"],
+   1041: evidence = {
+   1050: evidence=evidence,
+   1084: "tool execution evidence."
+   1092: f"Resumed step {step.step_id} did not produce sufficient evidence."
+   1480: # A model's final text alone is not execution evidence.
+   1493: evidence={
+   1518: "tool execution evidence."
+   1529: "successful tool execution evidence."
+
+src\rigby2d_agent\task_state.py
+    171: evidence = item["evidence"]
+    173: if not isinstance(evidence, dict):
+    175: "Completed step requires evidence mapping."
+    178: evidence_success = evidence.get("tool_calls_succeeded")
+    181: isinstance(evidence_success, bool)
+    182: or not isinstance(evidence_success, int)
+    183: or evidence_success < 1
+    186: "Completed step requires successful tool evidence."
+    189: if evidence_success != succeeded:
+    191: "Completed step evidence and success counter disagree."
+    194: evidence_failed = evidence.get("tool_calls_failed")
+    195: if evidence_failed is not None:
+    197: isinstance(evidence_failed, bool)
+    198: or not isinstance(evidence_failed, int)
+    199: or evidence_failed < 0
+    200: or evidence_failed != failed
+    203: "Completed step evidence and failure counter disagree."
+    206: evidence_total = evidence.get("tool_calls")
+    207: if evidence_total is not None:
+    209: isinstance(evidence_total, bool)
+    210: or not isinstance(evidence_total, int)
+    211: or evidence_total < 0
+    212: or evidence_total != total
+    215: "Completed step evidence and total counter disagree."
+    334: "tool_calls_failed", "final_message", "evidence", "error",
+    368: if item["evidence"] is not None and not isinstance(item["evidence"], dict):
+    369: raise TaskStateError("evidence must be a mapping or None.")
+    470: "evidence": None,
+    959: # Preserve every field, including evidence and counters.
+    978: "evidence": None,
+    991: "evidence": None,
+   1013: # DAG structure, counters and completed-step evidence.
+   1342: evidence: Mapping[str, Any] | None = None,
+   1384: evidence_copy = None
+   1386: if evidence is not None:
+   1387: if not isinstance(evidence, Mapping):
+   1388: raise TaskStateError("evidence must be a mapping.")
+   1390: evidence_copy = _json_copy(dict(evidence), "evidence")
+   1393: if not isinstance(evidence_copy, dict):
+   1395: "Completion requires evidence mapping."
+   1398: success_count = evidence_copy.get("tool_calls_succeeded")
+   1399: failed_count = evidence_copy.get("tool_calls_failed", 0)
+   1411: f"Evidence {name} must be a non-negative integer."
+   1416: "Completion requires successful tool evidence."
+   1421: "Completion requires successful tool evidence and final_message."
+   1424: evidence_total = evidence_copy.get(
+   1430: isinstance(evidence_total, bool)
+   1431: or not isinstance(evidence_total, int)
+   1432: or evidence_total < 0
+   1435: "Evidence tool_calls must be a non-negative integer."
+   1438: if evidence_total < success_count + failed_count:
+   1440: "Evidence counters exceed evidence tool_calls."
+   1450: tool_calls = evidence_total
+   1454: if evidence_copy is not None:
+   1455: item["evidence"] = evidence_copy
+   1499: """Fail closed while preserving all evidence from interrupted steps."""
+
+src\rigby2d_agent\task_understanding.py
+     26: "render",
+     34: "expected_artifacts",
+     60: expected_artifacts: tuple[str, ...]
+     75: "expected_artifacts": list(self.expected_artifacts),
+    127: "expected_artifacts": ["Expected files or other deliverables"],
+    131: "inspect | create | modify | delete | export | render"
+    152: inspect, create, modify, delete, export, render.
+    279: expected_artifacts = _require_string_list(
+    280: payload["expected_artifacts"], "expected_artifacts"
+    337: expected_artifacts=expected_artifacts,
+
+src\rigby2d_agent\task_verifier.py
+    122: "evidence": [],
+    131: evidence: Any = None,
+    146: if evidence is not None:
+    147: result["evidence"].append({
+    149: "data": evidence,
+    258: required_evidence_complete = True
+    268: required_evidence_complete = False
+    287: required_evidence_complete = False
+    314: required_evidence_complete = False
+    338: required_evidence_complete = False
+    369: required_evidence_complete = False
+    406: required_evidence_complete = False
+    435: required_evidence_complete = False
+    451: and required_evidence_complete
+
+src\rigby2d_agent\tool_permissions.py
+     25: "set_attachment_key",
+     34: "duplicate_attachment",
+
+INSPECTION COMPLETE
