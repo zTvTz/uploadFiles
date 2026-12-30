@@ -1,0 +1,23 @@
+PHASE=SOURCE_PRECHECK
+SOURCE_MATCH=src/rigby2d_agent/llm_client.py
+SOURCE_MATCH=src/rigby2d_agent/model_tier_coordinator.py
+SOURCE_MATCH=src/rigby2d_agent/model_runtime_config.py
+SOURCE_MATCH=src/rigby2d_agent/tool_execution_loop.py
+SOURCE_MATCH=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_VERIFIED=src/rigby2d_agent/llm_client.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_tier_coordinator.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_runtime_config.py
+BACKUP_VERIFIED=src/rigby2d_agent/tool_execution_loop.py
+BACKUP_VERIFIED=src/rigby2d_agent/model_escalation_flow.py
+BACKUP_DIR=D:\AIProjects\Rigby2D-Agent\backups\dialogue-observer-v2-20261230-225243
+PHASE=PATCH_STAGING
+PATCH_STATUS=FAILED
+ERROR=RuntimeError('cloud model invocation: expected exactly one anchor, found 2')
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-dialogue-observer-v3-20261230-225242.py", line 413, in main
+    source = replace_once(
+             ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-dialogue-observer-v3-20261230-225242.py", line 32, in replace_once
+    raise RuntimeError(
+RuntimeError: cloud model invocation: expected exactly one anchor, found 2
+
