@@ -1,0 +1,38 @@
+========== PYTHON ==========
+D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe
+
+========== ExecutionController ==========
+MODULE: rigby2d_agent.execution_controller
+SIGNATURE: (llm_client: 'Any', mcp_runtime: 'Any', tool_retriever: 'Any', task_understanding: 'Any', dynamic_planner: 'Any', task_verifier: 'Any' = None, *, max_steps: 'int' = 32, max_replans: 'int' = 2, top_k: 'int' = 8, max_rounds_per_step: 'int' = 6, max_tool_calls_per_step: 'int' = 12, allow_project_edits: 'bool' = False, allow_destructive_actions: 'bool' = False, temperature: 'float | None' = 0.1, max_output_tokens: 'int | None' = 1800, execution_loop_factory: 'Callable[..., Any] | None' = None, task_state_store: 'TaskStateStore | None' = None, handoff_store: 'Any' = None)
+RUN: (self, task: 'str | TaskDefinition', *, project_path: 'str | None' = None, animation_name: 'str | None' = None, task_id: 'str | None' = None) -> 'ExecutionReport'
+__INIT__: (self, llm_client: 'Any', mcp_runtime: 'Any', tool_retriever: 'Any', task_understanding: 'Any', dynamic_planner: 'Any', task_verifier: 'Any' = None, *, max_steps: 'int' = 32, max_replans: 'int' = 2, top_k: 'int' = 8, max_rounds_per_step: 'int' = 6, max_tool_calls_per_step: 'int' = 12, allow_project_edits: 'bool' = False, allow_destructive_actions: 'bool' = False, temperature: 'float | None' = 0.1, max_output_tokens: 'int | None' = 1800, execution_loop_factory: 'Callable[..., Any] | None' = None, task_state_store: 'TaskStateStore | None' = None, handoff_store: 'Any' = None)
+
+========== DynamicPlanner ==========
+MODULE: rigby2d_agent.dynamic_planner
+SIGNATURE: (llm_client: 'LLMClient', *, temperature: 'float' = 0.1, max_output_tokens: 'int' = 2400) -> 'None'
+PLAN: (self, task: 'TaskDefinition', *, escalation_session=None, task_id: 'str | None' = None) -> 'ExecutionPlan'
+__INIT__: (self, llm_client: 'LLMClient', *, temperature: 'float' = 0.1, max_output_tokens: 'int' = 2400) -> 'None'
+
+========== TaskVerifier ==========
+MODULE: rigby2d_agent.task_verifier
+SIGNATURE: (mcp_runtime)
+VERIFY: (self, task: str, project_path: str, acceptance_criteria: tuple[str, ...] | list[str] | None = None, animation_name: str | None = None) -> dict[str, typing.Any]
+__INIT__: (self, mcp_runtime)
+
+========== ToolRetriever ==========
+MODULE: rigby2d_agent.tool_retriever
+SIGNATURE: (default_top_k=8, min_score=20)
+__INIT__: (self, default_top_k=8, min_score=20)
+
+========== TaskUnderstanding ==========
+MODULE: rigby2d_agent.task_understanding
+SIGNATURE: (llm_client: 'LLMClient', *, temperature: 'float' = 0.1, max_output_tokens: 'int' = 1200) -> 'None'
+__INIT__: (self, llm_client: 'LLMClient', *, temperature: 'float' = 0.1, max_output_tokens: 'int' = 1200) -> 'None'
+
+========== MCPRuntime ==========
+MODULE: rigby2d_agent.mcp_runtime
+SIGNATURE: ()
+__INIT__: (self)
+
+========== TASK SCHEMA CONSTANTS ==========
+TASK_DEFINITION_SCHEMA_VERSION = '1.0'
