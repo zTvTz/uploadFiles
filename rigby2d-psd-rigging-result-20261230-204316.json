@@ -1,0 +1,36 @@
+{
+  "result": {
+    "status": "failed",
+    "execution_status": "not_completed",
+    "task_definition": null,
+    "plan": null,
+    "steps": [],
+    "verification": null,
+    "replans": 0,
+    "tool_calls": 0,
+    "errors": [
+      "TaskUnderstandingError: LLM response is not strict valid JSON: Expecting property name enclosed in double quotes: line 28 column 2 (char 542) [diagnostic: D:\\杂物\\uploadFiles\\rigby2d-task-understanding-diagnostics\\task-understanding-parse-failure-20261230T124602554385Z-ba9dc77c0dde4120835405d6b5c08586.json]"
+    ],
+    "warnings": [],
+    "clarification_questions": []
+  },
+  "demo_root": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148",
+  "psd_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Character.psd",
+  "project_file": "D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby",
+  "psd_sha256_before": "e6d69686a7a1d058abd0ca345e405cfd864aaec5cea05ebfb51033c03ea1b8f3",
+  "psd_sha256_after": "e6d69686a7a1d058abd0ca345e405cfd864aaec5cea05ebfb51033c03ea1b8f3",
+  "demo_project_sha256_before": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "demo_project_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "source_project_sha256_before": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "source_project_sha256_after": "1d57f78e7a76e3e441fa0f0d58b61b74687dad8f049a779af2432b374303f30c",
+  "original_project_unchanged": true,
+  "psd_unchanged": true,
+  "changed_files": [],
+  "added_files": [],
+  "deleted_files": [],
+  "model_policy": "local_only",
+  "cloud_enabled": false,
+  "local_timeout_seconds": 600,
+  "project_edits_enabled": true,
+  "destructive_actions_enabled": true
+}
