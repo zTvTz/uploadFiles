@@ -1,0 +1,82 @@
+[MCP] 协议初始化成功：2025-06-18
+[MCP] 工具缓存完成：70 个
+MCP_CONNECTED=True
+TOOL_COUNT=70
+
+========== inspect_project ==========
+{
+  "name": "inspect_project",
+  "title": "Inspect project",
+  "description": "Summarize a Rigby2D project file: format and version, counts of bones, slots, skins, constraints, events and images, the animations with their durations, 2.5D turns, slot groups and any read warnings.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}
+
+========== describe_rig ==========
+{
+  "name": "describe_rig",
+  "title": "Describe rig",
+  "description": "List the bone hierarchy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachments, the attachments of each extra skin, 2.5D turns with part depths, slot groups and viewport visibility and locks.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}
+
+========== validate_project ==========
+{
+  "name": "validate_project",
+  "title": "Validate project",
+  "description": "Check a project for problems: structure, images missing from its work file, atlas or images folder, animations without keys, state machines runtimes would refuse (and lint warnings about them), whether skeleton JSON 4.3 round-trips the data exactly, and whether binary .skel export is possible.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}
