@@ -1,0 +1,75 @@
+V5.0-F evidence boundary patch
+src/rigby2d_agent/task_verifier.py baseline SHA256: d0d4a37ab2ceefc692825aef03250e2636e410162fd7bed11919c79029d807d1
+src/rigby2d_agent/execution_controller.py baseline SHA256: 796843256343834dc6875fa613f7dae86c54f5bdee1b185a19d89e549de8edc5
+tests/test_task_verifier.py baseline SHA256: dc9b8837cf08d9a62ce7aca0437a599561b29caa8d9dafbf192b6d16d84ca095
+tests/test_execution_controller.py baseline SHA256: 4c844278117b8bf57e2f8c297c5218193118c17b4cc2fb7a3af79589788c8449
+
+BACKUP: D:\AIProjects\Rigby2D-Agent\backups\v50f-evidence-boundary-20261230-143803
+WROTE: src/rigby2d_agent/task_verifier.py
+POST SHA256: ba4ffea90069e14baa651cbfcc2db4dc05f0e75b699b9388daa8b99d8a9601a8
+WROTE: src/rigby2d_agent/execution_controller.py
+POST SHA256: 1ba01acc0943b8146e542009a0291574c5a7bbe0ea90f081a3895a10887c3948
+WROTE: tests/test_task_verifier.py
+POST SHA256: db0cba282fc68d8e4ddbe4616efb37b3e382c0519a43066d71e46697d424d971
+WROTE: tests/test_execution_controller.py
+POST SHA256: 4bbec0d565b834a3c6f6afa6f8b8b2b2c38ae9f1de12c64806c2204abac37631
+
+===== Targeted tests =====
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest tests/test_task_verifier.py tests/test_execution_controller.py -q
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F...........s................................                            [100%]
+================================== FAILURES ===================================
+_______________ test_success_requires_validation_and_inspection _______________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-160/test_success_requires_validati0')
+
+    @pytest.mark.asyncio
+    async def test_success_requires_validation_and_inspection(tmp_path):
+        project = tmp_path / "Character.rigby"
+        project.write_text("test", encoding="utf-8")
+    
+        runtime = FakeRuntime()
+        verifier = TaskVerifier(runtime)
+    
+        result = await verifier.verify(
+            "Inspect project structure",
+            str(project),
+        )
+    
+        assert result["status"] == "passed"
+        assert "validate_project" in result["passed"]
+        inspect_check = next(
+            item for item in result["checks"]
+            if item["name"] == "inspect_project"
+        )
+        assert inspect_check["status"] == "unknown"
+>       assert "��֤��֤���Ѽ���" in inspect_check["message"]
+E       AssertionError: assert '��֤��֤���Ѽ���' in '��ȡ����Ŀ�ṹ������ݣ���ֻ֤��֤���Ѽ�����������������������ͨ����'
+
+tests\test_task_verifier.py:104: AssertionError
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:294: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-160\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-160\\test_resolve_path_rejects_syml0\\outside-link'
+FAILED tests/test_task_verifier.py::test_success_requires_validation_and_inspection
+1 failed, 43 passed, 1 skipped in 10.81s
+
+EXIT CODE: 1
+
+PATCH FAILED; RESTORING ORIGINAL FILES
+RESTORED src/rigby2d_agent/task_verifier.py d0d4a37ab2ceefc692825aef03250e2636e410162fd7bed11919c79029d807d1
+RESTORED src/rigby2d_agent/execution_controller.py 796843256343834dc6875fa613f7dae86c54f5bdee1b185a19d89e549de8edc5
+RESTORED tests/test_task_verifier.py dc9b8837cf08d9a62ce7aca0437a599561b29caa8d9dafbf192b6d16d84ca095
+RESTORED tests/test_execution_controller.py 4c844278117b8bf57e2f8c297c5218193118c17b4cc2fb7a3af79589788c8449
+ROLLBACK: VERIFIED
+
+FATAL
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-fixed-20261230-143803.py", line 258, in <module>
+    main()
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-fixed-20261230-143803.py", line 212, in main
+    run_command(
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-fixed-20261230-143803.py", line 46, in run_command
+    raise RuntimeError(label + " failed with exit code " + str(result.returncode))
+RuntimeError: Targeted tests failed with exit code 1
