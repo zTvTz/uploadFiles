@@ -1,0 +1,248 @@
+﻿========== .\src\rigby2d_agent\execution_controller.py ==========
+
+  src\rigby2d_agent\execution_controller.py:85:
+  src\rigby2d_agent\execution_controller.py:86:    The controller does not own the MCP connection and does not persist state.
+> src\rigby2d_agent\execution_controller.py:87:    Actual tool permissions remain enforced by ToolExecutionLoop.
+  src\rigby2d_agent\execution_controller.py:88:    """
+  src\rigby2d_agent\execution_controller.py:89:
+> src\rigby2d_agent\execution_controller.py:90:    def __init__(
+  src\rigby2d_agent\execution_controller.py:91:        self,
+  src\rigby2d_agent\execution_controller.py:92:        llm_client: Any,
+  src\rigby2d_agent\execution_controller.py:93:        mcp_runtime: Any,
+  src\rigby2d_agent\execution_controller.py:94:        tool_retriever: Any,
+  src\rigby2d_agent\execution_controller.py:102:        max_rounds_per_step: int = 6,
+  src\rigby2d_agent\execution_controller.py:103:        max_tool_calls_per_step: int = 12,
+> src\rigby2d_agent\execution_controller.py:104:        allow_project_edits: bool = False,
+> src\rigby2d_agent\execution_controller.py:105:        allow_destructive_actions: bool = False,
+  src\rigby2d_agent\execution_controller.py:106:        temperature: float | None = 0.1,
+  src\rigby2d_agent\execution_controller.py:107:        max_output_tokens: int | None = 1800,
+  src\rigby2d_agent\execution_controller.py:108:        execution_loop_factory: Callable[..., Any] | None = None,
+  src\rigby2d_agent\execution_controller.py:109:        task_state_store: TaskStateStore | None = None,
+  src\rigby2d_agent\execution_controller.py:112:        if not callable(getattr(llm_client, "complete", None)):
+  src\rigby2d_agent\execution_controller.py:113:            raise ExecutionControllerError("llm_client.complete is required.")
+> src\rigby2d_agent\execution_controller.py:114:        if not callable(getattr(mcp_runtime, "list_tools", None)):
+> src\rigby2d_agent\execution_controller.py:115:            raise ExecutionControllerError("mcp_runtime.list_tools is required.")
+  src\rigby2d_agent\execution_controller.py:116:        if not callable(getattr(mcp_runtime, "get_tool", None)):
+  src\rigby2d_agent\execution_controller.py:117:            raise ExecutionControllerError("mcp_runtime.get_tool is required.")
+> src\rigby2d_agent\execution_controller.py:118:        if not callable(getattr(mcp_runtime, "call_tool", None)):
+> src\rigby2d_agent\execution_controller.py:119:            raise ExecutionControllerError("mcp_runtime.call_tool is required.")
+  src\rigby2d_agent\execution_controller.py:120:        if not callable(getattr(tool_retriever, "retrieve", None)):
+  src\rigby2d_agent\execution_controller.py:121:            raise ExecutionControllerError("tool_retriever.retrieve is required.")
+  src\rigby2d_agent\execution_controller.py:122:        if not callable(getattr(dynamic_planner, "plan", None)):
+  src\rigby2d_agent\execution_controller.py:123:            raise ExecutionControllerError("dynamic_planner.plan is required.")
+  src\rigby2d_agent\execution_controller.py:143:        if max_replans < 0:
+  src\rigby2d_agent\execution_controller.py:144:            raise ExecutionControllerError("max_replans cannot be negative.")
+> src\rigby2d_agent\execution_controller.py:145:        if not isinstance(allow_project_edits, bool):
+> src\rigby2d_agent\execution_controller.py:146:            raise ExecutionControllerError("allow_project_edits must be bool.")
+> src\rigby2d_agent\execution_controller.py:147:        if not isinstance(allow_destructive_actions, bool):
+> src\rigby2d_agent\execution_controller.py:148:            raise ExecutionControllerError("allow_destructive_actions must be bool.")
+  src\rigby2d_agent\execution_controller.py:149:
+  src\rigby2d_agent\execution_controller.py:150:        self.llm_client = llm_client
+  src\rigby2d_agent\execution_controller.py:151:        self.mcp_runtime = mcp_runtime
+  src\rigby2d_agent\execution_controller.py:152:        self.tool_retriever = tool_retriever
+  src\rigby2d_agent\execution_controller.py:159:        self.max_rounds_per_step = max_rounds_per_step
+  src\rigby2d_agent\execution_controller.py:160:        self.max_tool_calls_per_step = max_tool_calls_per_step
+> src\rigby2d_agent\execution_controller.py:161:        self.allow_project_edits = allow_project_edits
+> src\rigby2d_agent\execution_controller.py:162:        self.allow_destructive_actions = allow_destructive_actions
+  src\rigby2d_agent\execution_controller.py:163:        self.temperature = temperature
+  src\rigby2d_agent\execution_controller.py:164:        self.max_output_tokens = max_output_tokens
+  src\rigby2d_agent\execution_controller.py:165:        self.execution_loop_factory = execution_loop_factory or ToolExecutionLoop
+  src\rigby2d_agent\execution_controller.py:166:
+  src\rigby2d_agent\execution_controller.py:260:            "temperature": self.temperature,
+  src\rigby2d_agent\execution_controller.py:261:            "max_output_tokens": self.max_output_tokens,
+> src\rigby2d_agent\execution_controller.py:262:            "allow_project_edits": self.allow_project_edits,
+> src\rigby2d_agent\execution_controller.py:263:            "allow_destructive_actions": self.allow_destructive_actions,
+  src\rigby2d_agent\execution_controller.py:264:        }
+  src\rigby2d_agent\execution_controller.py:265:        if event_callback is not None:
+  src\rigby2d_agent\execution_controller.py:266:            options["event_callback"] = event_callback
+  src\rigby2d_agent\execution_controller.py:267:        if escalation_session is not None:
+  src\rigby2d_agent\execution_controller.py:918:                state_revision = latest.revision
+  src\rigby2d_agent\execution_controller.py:919:
+> src\rigby2d_agent\execution_controller.py:920:                available_tools = self.mcp_runtime.list_tools()
+  src\rigby2d_agent\execution_controller.py:921:                retrieval_query = self._retrieval_query(definition, step)
+  src\rigby2d_agent\execution_controller.py:922:                retrieval = self.tool_retriever.retrieve(
+  src\rigby2d_agent\execution_controller.py:923:                    retrieval_query,
+  src\rigby2d_agent\execution_controller.py:924:                    available_tools,
+  src\rigby2d_agent\execution_controller.py:1200:            lock.release()
+  src\rigby2d_agent\execution_controller.py:1201:
+> src\rigby2d_agent\execution_controller.py:1202:    async def run(
+  src\rigby2d_agent\execution_controller.py:1203:        self,
+  src\rigby2d_agent\execution_controller.py:1204:        task: str | TaskDefinition,
+  src\rigby2d_agent\execution_controller.py:1205:        *,
+  src\rigby2d_agent\execution_controller.py:1206:        project_path: str | None = None,
+  src\rigby2d_agent\execution_controller.py:1404:                        state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1405:
+> src\rigby2d_agent\execution_controller.py:1406:                    available_tools = self.mcp_runtime.list_tools()
+  src\rigby2d_agent\execution_controller.py:1407:                    retrieval_query = self._retrieval_query(definition, step)
+  src\rigby2d_agent\execution_controller.py:1408:                    retrieval = self.tool_retriever.retrieve(
+  src\rigby2d_agent\execution_controller.py:1409:                        retrieval_query,
+  src\rigby2d_agent\execution_controller.py:1410:                        available_tools,
+
+
+
+========== .\src\rigby2d_agent\mcp_runtime.py ==========
+
+  src\rigby2d_agent\mcp_runtime.py:24:class MCPRuntime:
+  src\rigby2d_agent\mcp_runtime.py:25:
+> src\rigby2d_agent\mcp_runtime.py:26:    def __init__(self):
+  src\rigby2d_agent\mcp_runtime.py:27:        self.session = None
+  src\rigby2d_agent\mcp_runtime.py:28:        self.tools = {}
+  src\rigby2d_agent\mcp_runtime.py:29:        self._stack = None
+  src\rigby2d_agent\mcp_runtime.py:30:        self._tools_lock = asyncio.Lock()
+  src\rigby2d_agent\mcp_runtime.py:119:
+  src\rigby2d_agent\mcp_runtime.py:120:            try:
+> src\rigby2d_agent\mcp_runtime.py:121:                response = await self.session.list_tools()
+  src\rigby2d_agent\mcp_runtime.py:122:                discovered = response.tools
+  src\rigby2d_agent\mcp_runtime.py:123:                for tool in discovered:
+  src\rigby2d_agent\mcp_runtime.py:124:                    data = copy.deepcopy(self._to_dict(tool))
+  src\rigby2d_agent\mcp_runtime.py:125:                    name = data.get("name")
+  src\rigby2d_agent\mcp_runtime.py:161:            return copy.deepcopy(candidate)
+  src\rigby2d_agent\mcp_runtime.py:162:
+> src\rigby2d_agent\mcp_runtime.py:163:    def list_tools(self):
+  src\rigby2d_agent\mcp_runtime.py:164:        return copy.deepcopy(list(self.tools.values()))
+  src\rigby2d_agent\mcp_runtime.py:165:
+  src\rigby2d_agent\mcp_runtime.py:166:    def get_tool(self, name):
+  src\rigby2d_agent\mcp_runtime.py:167:        tool = self.tools.get(name)
+  src\rigby2d_agent\mcp_runtime.py:170:        return copy.deepcopy(tool)
+  src\rigby2d_agent\mcp_runtime.py:171:
+> src\rigby2d_agent\mcp_runtime.py:172:    async def call_tool(self, name, arguments=None, *, expected_schema=None):
+  src\rigby2d_agent\mcp_runtime.py:173:        async with self._tools_lock:
+  src\rigby2d_agent\mcp_runtime.py:174:            if self.session is None:
+  src\rigby2d_agent\mcp_runtime.py:175:                raise MCPRuntimeError("MCP 尚未连接")
+  src\rigby2d_agent\mcp_runtime.py:176:
+  src\rigby2d_agent\mcp_runtime.py:197:
+  src\rigby2d_agent\mcp_runtime.py:198:            print(f"[MCP] 正在调用：{name}")
+> src\rigby2d_agent\mcp_runtime.py:199:            result = await self.session.call_tool(
+  src\rigby2d_agent\mcp_runtime.py:200:                name=name,
+  src\rigby2d_agent\mcp_runtime.py:201:                arguments=arguments,
+  src\rigby2d_agent\mcp_runtime.py:202:            )
+  src\rigby2d_agent\mcp_runtime.py:203:
+  src\rigby2d_agent\mcp_runtime.py:250:                )
+  src\rigby2d_agent\mcp_runtime.py:251:
+> src\rigby2d_agent\mcp_runtime.py:252:            result = await runtime.call_tool(
+  src\rigby2d_agent\mcp_runtime.py:253:                args.call,
+  src\rigby2d_agent\mcp_runtime.py:254:                arguments,
+  src\rigby2d_agent\mcp_runtime.py:255:            )
+  src\rigby2d_agent\mcp_runtime.py:256:
+  src\rigby2d_agent\mcp_runtime.py:265:
+  src\rigby2d_agent\mcp_runtime.py:266:        else:
+> src\rigby2d_agent\mcp_runtime.py:267:            tools = runtime.list_tools()
+  src\rigby2d_agent\mcp_runtime.py:268:
+  src\rigby2d_agent\mcp_runtime.py:269:            print("\n========== MCP 工具列表 ==========")
+  src\rigby2d_agent\mcp_runtime.py:270:
+  src\rigby2d_agent\mcp_runtime.py:271:            for index, tool in enumerate(tools, 1):
+
+
+
+========== .\src\rigby2d_agent\task_understanding.py ==========
+
+  src\rigby2d_agent\task_understanding.py:21:
+  src\rigby2d_agent\task_understanding.py:22:# These are abstract descriptions of requested intent.
+> src\rigby2d_agent\task_understanding.py:23:# They are NOT execution permissions.
+  src\rigby2d_agent\task_understanding.py:24:ALLOWED_OPERATION_CATEGORIES = frozenset({
+  src\rigby2d_agent\task_understanding.py:25:    "inspect",
+  src\rigby2d_agent\task_understanding.py:26:    "create",
+  src\rigby2d_agent\task_understanding.py:27:    "modify",
+  src\rigby2d_agent\task_understanding.py:54:
+  src\rigby2d_agent\task_understanding.py:55:    allowed_operations records requested operation categories only.
+> src\rigby2d_agent\task_understanding.py:56:    It does not grant permission to execute those operations.
+  src\rigby2d_agent\task_understanding.py:57:    """
+  src\rigby2d_agent\task_understanding.py:58:
+  src\rigby2d_agent\task_understanding.py:59:    schema_version: str
+  src\rigby2d_agent\task_understanding.py:60:    original_request: str
+  src\rigby2d_agent\task_understanding.py:398:    """Use an LLM to interpret a request without executing any tools."""
+  src\rigby2d_agent\task_understanding.py:399:
+> src\rigby2d_agent\task_understanding.py:400:    def __init__(
+  src\rigby2d_agent\task_understanding.py:401:        self,
+  src\rigby2d_agent\task_understanding.py:402:        llm_client: LLMClient,
+  src\rigby2d_agent\task_understanding.py:403:        *,
+  src\rigby2d_agent\task_understanding.py:404:        temperature: float = 0.1,
+
+
+
+========== .\src\rigby2d_agent\dynamic_planner.py ==========
+
+  src\rigby2d_agent\dynamic_planner.py:40:@dataclass(frozen=True, slots=True)
+  src\rigby2d_agent\dynamic_planner.py:41:class ExecutionPlan:
+> src\rigby2d_agent\dynamic_planner.py:42:    """Validated plan. It does not grant tool or execution permissions."""
+  src\rigby2d_agent\dynamic_planner.py:43:
+  src\rigby2d_agent\dynamic_planner.py:44:    schema_version: str
+  src\rigby2d_agent\dynamic_planner.py:45:    task_goal: str
+  src\rigby2d_agent\dynamic_planner.py:46:    rationale: str
+  src\rigby2d_agent\dynamic_planner.py:119:
+  src\rigby2d_agent\dynamic_planner.py:120:You do not execute tasks, call tools, select MCP tool names, or grant
+> src\rigby2d_agent\dynamic_planner.py:121:permissions. A plan describes objectives only. It never authorizes execution.
+  src\rigby2d_agent\dynamic_planner.py:122:
+  src\rigby2d_agent\dynamic_planner.py:123:Return exactly one raw JSON object. Do not use Markdown or code fences.
+  src\rigby2d_agent\dynamic_planner.py:124:
+  src\rigby2d_agent\dynamic_planner.py:125:The object must contain exactly these fields:
+  src\rigby2d_agent\dynamic_planner.py:153:- risk_notes may be an empty array.
+  src\rigby2d_agent\dynamic_planner.py:154:- Keep steps specific enough to be independently executed and verified.
+> src\rigby2d_agent\dynamic_planner.py:155:- Do not include tool names, API calls, permission settings, or credentials.
+  src\rigby2d_agent\dynamic_planner.py:156:- Do not claim that a step has already been executed.
+  src\rigby2d_agent\dynamic_planner.py:157:- Preserve the task's explicit constraints and acceptance criteria.
+  src\rigby2d_agent\dynamic_planner.py:158:- Do not silently broaden the task scope.
+  src\rigby2d_agent\dynamic_planner.py:159:- For an initial plan, replan_rationale must be an empty string.
+  src\rigby2d_agent\dynamic_planner.py:421:    """Generate and revise task plans through the shared LLMClient."""
+  src\rigby2d_agent\dynamic_planner.py:422:
+> src\rigby2d_agent\dynamic_planner.py:423:    def __init__(
+  src\rigby2d_agent\dynamic_planner.py:424:        self,
+  src\rigby2d_agent\dynamic_planner.py:425:        llm_client: LLMClient,
+  src\rigby2d_agent\dynamic_planner.py:426:        *,
+  src\rigby2d_agent\dynamic_planner.py:427:        temperature: float = 0.1,
+
+
+
+========== .\src\rigby2d_agent\tool_retriever.py ==========
+
+  src\rigby2d_agent\tool_retriever.py:156:    }
+  src\rigby2d_agent\tool_retriever.py:157:
+> src\rigby2d_agent\tool_retriever.py:158:    def __init__(self, default_top_k=8, min_score=20):
+  src\rigby2d_agent\tool_retriever.py:159:        if not isinstance(default_top_k, int) or isinstance(default_top_k, bool) or default_top_k < 1:
+  src\rigby2d_agent\tool_retriever.py:160:            raise ValueError("default_top_k 必须是正整数")
+  src\rigby2d_agent\tool_retriever.py:161:
+  src\rigby2d_agent\tool_retriever.py:162:        if not isinstance(min_score, int) or isinstance(min_score, bool) or min_score < 0:
+  src\rigby2d_agent\tool_retriever.py:349:
+  src\rigby2d_agent\tool_retriever.py:350:    def retrieve_from_runtime(self, task, runtime, top_k=None):
+> src\rigby2d_agent\tool_retriever.py:351:        return self.retrieve(task, runtime.list_tools(), top_k)
+
+
+
+========== READ-ONLY TESTS ==========
+
+tests\test_local_tool_calling_integration.py:11:READ_ONLY = {
+tests\test_local_tool_calling_integration.py:25:            "annotations": READ_ONLY,
+tests\test_local_tool_calling_integration.py:45:                "annotations": READ_ONLY,
+tests\test_model_tier_coordinator.py:534:def test_usage_policy_defaults_to_auto_and_is_read_only():
+tests\test_model_tier_integration.py:30:READ_ONLY = {
+tests\test_model_tier_integration.py:135:                "annotations": READ_ONLY,
+tests\test_model_tier_integration.py:184:                    "annotations": READ_ONLY,
+tests\test_recovery_manager.py:59:def test_inspect_without_interruption_is_read_only(tmp_path):
+tests\test_task_verifier.py:27:READ_ONLY = {
+tests\test_task_verifier.py:49:                "annotations": self.annotations.get(name, READ_ONLY),
+tests\test_task_verifier.py:142:async def test_annotations_cannot_deny_trusted_read_only_tools(tmp_path):
+tests\test_task_verifier.py:166:    assert TaskVerifier._read_only({
+tests\test_task_verifier.py:171:    assert TaskVerifier._read_only({
+tests\test_task_verifier.py:173:        "annotations": READ_ONLY,
+tests\test_task_verifier.py:176:    assert TaskVerifier._read_only({
+tests\test_task_verifier.py:178:        "annotations": READ_ONLY,
+tests\test_tool_execution_escalation.py:8:READ_ONLY = {"readOnlyHint": True, "destructiveHint": False}
+tests\test_tool_execution_escalation.py:16:            "annotations": READ_ONLY,
+tests\test_tool_execution_escalation.py:101:            "annotations": READ_ONLY,
+tests\test_tool_execution_loop.py:14:READ_ONLY = {
+tests\test_tool_execution_loop.py:20:def retrieval(name="inspect_project", annotations=READ_ONLY):
+tests\test_tool_execution_loop.py:61:    def __init__(self, error=None, annotations=READ_ONLY):
+tests\test_tool_execution_loop.py:302:async def test_mutating_tool_is_blocked_by_default_even_if_annotations_claim_read_only():
+tests\test_tool_execution_loop.py:304:    mcp = FakeMCP(annotations=READ_ONLY)
+tests\test_tool_execution_loop.py:306:        llm, mcp, retrieval(name="add_bone", annotations=READ_ONLY)
+tests\test_tool_execution_loop.py:322:        retrieval(name="add_bone", annotations=READ_ONLY),
+tests\test_tool_execution_loop.py:324:        allow_destructive_actions=False,
+tests\test_tool_execution_loop.py:349:async def test_read_only_tool_ignores_spoofed_destructive_annotations():
+tests\test_tool_execution_loop.py:360:async def test_read_only_tool_does_not_require_annotations():
+tests\test_tool_execution_loop.py:371:        {"name": "future_unregistered_tool", "annotations": READ_ONLY},
+tests\test_tool_execution_loop.py:516:            return {"name": name, "annotations": READ_ONLY}
+tests\test_tool_execution_loop.py:540:                "annotations": READ_ONLY,
+tests\test_tool_execution_loop.py:566:                "annotations": READ_ONLY,
+
+
+
