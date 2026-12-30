@@ -1,0 +1,4 @@
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"e64fb0a9a36c47a6bda2c2ae6323c803","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T16:05:48.413Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"a57b515002294ad091f3b01cd960bb41","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T16:08:15.728Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"7ad16df041984aa4bf1583eccc0f19e6","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T16:09:27.614Z"}
+{"fallback_reason":null,"model_id":"Qwen3-8B-Local","outcome":"success","provider":"llama.cpp","request_id":"4fdb0bc6630f4e1dad6f1db7e075dbcd","schema_version":"1.0","tier":"local","timestamp":"2026-12-30T16:14:57.587Z"}
