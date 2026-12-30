@@ -1,0 +1,80 @@
+Rigby2D-Agent V5.0-E acceptance criteria patch
+Project: D:\AIProjects\Rigby2D-Agent
+Timestamp: 20261230-140630
+
+===== BASELINE HASH CHECK =====
+src/rigby2d_agent/task_verifier.py 0040ef01d957fded2e284a24206e791042c9af489447f8e39a632bc1a28656a8
+src/rigby2d_agent/execution_controller.py 388bac932b045504e1774441392cf0342ce1a4b84d458712ba45169f84034c8a
+tests/test_task_verifier.py a318533054ba789febf66f2439ff702e7ef27329d5b2aa0eee673abe9263dfa4
+tests/test_execution_controller.py 43d5bd0b5c2f20ead06a8974b3f9d17626ccbde777d5e0bc8b07ff5d96c36645
+===== AST PATCH PREPARATION =====
+===== PRE-WRITE SYNTAX AND CONTRACT CHECK =====
+AST OK: src/rigby2d_agent/task_verifier.py
+AST OK: src/rigby2d_agent/execution_controller.py
+AST OK: tests/test_task_verifier.py
+AST OK: tests/test_execution_controller.py
+PRE-WRITE CHECKS PASSED. No source files have been written yet.
+BACKUP CREATED: D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140630
+WROTE: src/rigby2d_agent/task_verifier.py
+WROTE: src/rigby2d_agent/execution_controller.py
+WROTE: tests/test_task_verifier.py
+WROTE: tests/test_execution_controller.py
+===== POST-WRITE HASHES =====
+src/rigby2d_agent/task_verifier.py d0d4a37ab2ceefc692825aef03250e2636e410162fd7bed11919c79029d807d1
+src/rigby2d_agent/execution_controller.py 796843256343834dc6875fa613f7dae86c54f5bdee1b185a19d89e549de8edc5
+tests/test_task_verifier.py dc9b8837cf08d9a62ce7aca0437a599561b29caa8d9dafbf192b6d16d84ca095
+tests/test_execution_controller.py 4c844278117b8bf57e2f8c297c5218193118c17b4cc2fb7a3af79589788c8449
+
+===== TARGETED TESTS =====
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest tests/test_task_verifier.py tests/test_execution_controller.py -q
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+............s................................                            [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:285: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-158\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-158\\test_resolve_path_rejects_syml0\\outside-link'
+44 passed, 1 skipped in 10.27s
+
+EXIT CODE: 0
+
+===== FULL TEST SUITE =====
+COMMAND: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 13%]
+.................................................................. [ 26%]
+........................................................................ [ 40%]
+........................................................................ [ 54%]
+........................................................................ [ 68%]
+........................................................................ [ 82%]
+.....................s.................................................. [ 96%]
+...................                                                      [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_task_verifier.py:285: Directory symlink creation is unavailable: [WinError 1314] �ͻ���û���������Ȩ��: 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-159\\test_resolve_path_rejects_syml0-outside' -> 'C:\\Users\\z1752\\AppData\\Local\\Temp\\pytest-of-z1752\\pytest-159\\test_resolve_path_rejects_syml0\\outside-link'
+516 passed, 1 skipped, 6 subtests passed in 17.06s
+
+EXIT CODE: 0
+
+===== GIT DIFF CHECK =====
+COMMAND: git diff --check
+warning: in the working copy of 'src/rigby2d_agent/dynamic_planner.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/mcp_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_understanding.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/rigby2d_agent/tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_local_tool_calling_integration.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_model_router.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_task_verifier.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_tool_execution_loop.py', LF will be replaced by CRLF the next time Git touches it
+
+EXIT CODE: 0
+
+RESULT: SUCCESS
+Backup: D:\AIProjects\Rigby2D-Agent\backups\v50e-acceptance-criteria-20261230-140630
+All four source files were patched and all quality gates passed.
