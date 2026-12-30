@@ -1,0 +1,314 @@
+﻿
+========== FILE: src\rigby2d_agent\model_tier_coordinator.py ==========
+SHA256=650B1BF07A001CDA9F543EF146B598F61C7ABB51A48B90597357974501480D5A
+LINE_COUNT=569
+--- LINES 130-260 ---
+  130:             raise ValueError("model_id must not be empty.")
+  131:         object.__setattr__(self, "model_id", model_id)
+  132: 
+  133:         if self.provider is not None:
+  134:             if not isinstance(self.provider, str):
+  135:                 raise TypeError("provider must be a string or None.")
+  136:             provider = self.provider.strip()
+  137:             if not provider:
+  138:                 raise ValueError("provider must not be empty.")
+  139:             object.__setattr__(self, "provider", provider)
+  140: 
+  141:         if not isinstance(self.outcome, str):
+  142:             raise TypeError("outcome must be a string.")
+  143:         if self.outcome not in {"success", "failure"}:
+  144:             raise ValueError("outcome must be 'success' or 'failure'.")
+  145: 
+  146:         if self.fallback_reason is not None:
+  147:             if not isinstance(self.fallback_reason, str):
+  148:                 raise TypeError("fallback_reason must be a string or None.")
+  149:             fallback_reason = self.fallback_reason.strip()
+  150:             if not fallback_reason:
+  151:                 raise ValueError("fallback_reason must not be empty.")
+  152:             object.__setattr__(self, "fallback_reason", fallback_reason)
+  153: 
+  154:         if not isinstance(self.request_id, str):
+  155:             raise TypeError("request_id must be a string.")
+  156:         request_id = self.request_id.strip()
+  157:         if not request_id:
+  158:             raise ValueError("request_id must not be empty.")
+  159:         object.__setattr__(self, "request_id", request_id)
+  160: 
+  161:         if not isinstance(self.timestamp, str):
+  162:             raise TypeError("timestamp must be a string.")
+  163:         timestamp = self.timestamp.strip()
+  164:         if not timestamp:
+  165:             raise ValueError("timestamp must not be empty.")
+  166:         try:
+  167:             parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+  168:         except ValueError as exc:
+  169:             raise ValueError("timestamp must be a valid ISO-8601 value.") from exc
+  170:         if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timedelta(0):
+  171:             raise ValueError("timestamp must use UTC.")
+  172:         object.__setattr__(self, "timestamp", timestamp)
+  173: 
+  174:     def to_dict(self) -> dict[str, str | None]:
+  175:         """Return the allowlisted audit representation."""
+  176:         return {
+  177:             "schema_version": "1.0",
+  178:             "request_id": self.request_id,
+  179:             "timestamp": self.timestamp,
+  180:             "tier": self.tier.value,
+  181:             "model_id": self.model_id,
+  182:             "provider": self.provider,
+  183:             "outcome": self.outcome,
+  184:             "fallback_reason": self.fallback_reason,
+  185:         }
+  186: 
+  187: 
+  188: EventCallback = Callable[[ModelTierEvent], None]
+  189: 
+  190: 
+  191: class ModelTierCoordinator:
+  192:     """Local-first LLM client with controlled cloud fallback.
+  193: 
+  194:     Same-model endpoint retries belong to ModelRouter.
+  195:     Cross-model tier fallback belongs to this coordinator.
+  196: 
+  197:     Runtime usage policy supports LOCAL_ONLY, CLOUD_ONLY, and AUTO.
+  198:     Each request snapshots its policy before making a model call.
+  199:     """
+  200: 
+  201:     def __init__(
+  202:         self,
+  203:         local: ModelTierEndpoint | None = None,
+  204:         cloud: ModelTierEndpoint | None = None,
+  205:         *,
+  206:         event_callback: EventCallback | None = None,
+  207:         usage_policy: ModelUsagePolicy = ModelUsagePolicy.AUTO,
+  208:     ):
+  209:         if local is not None:
+  210:             if not isinstance(local, ModelTierEndpoint):
+  211:                 raise TypeError("local must be a ModelTierEndpoint or None.")
+  212:             if local.tier is not ModelTier.LOCAL:
+  213:                 raise ValueError("local endpoint must have tier LOCAL.")
+  214: 
+  215:         if cloud is not None:
+  216:             if not isinstance(cloud, ModelTierEndpoint):
+  217:                 raise TypeError("cloud must be a ModelTierEndpoint or None.")
+  218:             if cloud.tier is not ModelTier.CLOUD:
+  219:                 raise ValueError("cloud endpoint must have tier CLOUD.")
+  220: 
+  221:         if event_callback is not None and not callable(event_callback):
+  222:             raise TypeError("event_callback must be callable or None.")
+  223: 
+  224:         if event_callback is not None and (
+  225:             inspect.iscoroutinefunction(event_callback)
+  226:             or inspect.iscoroutinefunction(
+  227:                 getattr(event_callback, "__call__", None)
+  228:             )
+  229:         ):
+  230:             raise TypeError("event_callback must be synchronous.")
+  231: 
+  232:         if not isinstance(usage_policy, ModelUsagePolicy):
+  233:             raise TypeError("usage_policy must be a ModelUsagePolicy."
+  234:             )
+  235: 
+  236:         self._local = local
+  237:         self._cloud = cloud
+  238:         self._event_callback = event_callback
+  239:         self._policy_lock = threading.Lock()
+  240:         self._usage_policy = usage_policy
+  241: 
+  242:     @property
+  243:     def local_endpoint(self) -> ModelTierEndpoint | None:
+  244:         return self._local
+  245: 
+  246:     @property
+  247:     def cloud_endpoint(self) -> ModelTierEndpoint | None:
+  248:         return self._cloud
+  249: 
+  250:     def create_escalation_session(self, *, event_callback=None):
+  251:         """Create an isolated task-scoped semantic escalation session."""
+  252:         from rigby2d_agent.model_escalation_session import (
+  253:             ModelEscalationSession,
+  254:         )
+  255: 
+  256:         return ModelEscalationSession(
+  257:             self,
+  258:             policy_snapshot=self._get_policy_snapshot(),
+  259:             event_callback=event_callback,
+  260:         )
+--- LINES 260-430 ---
+  260:         )
+  261: 
+  262:     @property
+  263:     def usage_policy(self) -> ModelUsagePolicy:
+  264:         """Return the current usage policy."""
+  265:         with self._policy_lock:
+  266:             return self._usage_policy
+  267: 
+  268:     def set_usage_policy(self, policy: ModelUsagePolicy) -> None:
+  269:         """Atomically change the policy for requests not yet started."""
+  270:         if not isinstance(policy, ModelUsagePolicy):
+  271:             raise TypeError("policy must be a ModelUsagePolicy.")
+  272: 
+  273:         with self._policy_lock:
+  274:             self._usage_policy = policy
+  275: 
+  276:     def _get_policy_snapshot(self) -> ModelUsagePolicy:
+  277:         """Read one policy snapshot without holding the lock over I/O."""
+  278:         with self._policy_lock:
+  279:             return self._usage_policy
+  280: 
+  281:     def _emit(
+  282:         self,
+  283:         event: ModelTierEvent,
+  284:         *,
+  285:         observer: Callable[[ModelTierEvent], None] | None = None,
+  286:     ) -> None:
+  287:         """Emit audit and request-scoped events without changing semantics."""
+  288:         for callback in (self._event_callback, observer):
+  289:             if callback is None:
+  290:                 continue
+  291: 
+  292:             try:
+  293:                 result = callback(event)
+  294:                 if inspect.isawaitable(result):
+  295:                     close = getattr(result, "close", None)
+  296:                     if callable(close):
+  297:                         close()
+  298:                     raise TypeError(
+  299:                         "event callbacks must be synchronous and return None."
+  300:                     )
+  301:             except Exception:
+  302:                 # Observability failures must not affect model execution.
+  303:                 continue
+  304: 
+  305:     async def _call_cloud(
+  306:         self,
+  307:         request: LLMRequest,
+  308:         *,
+  309:         fallback_reason: str | None,
+  310:         request_id: str,
+  311:     ) -> LLMResponse:
+  312:         endpoint = self._cloud
+  313: 
+  314:         if endpoint is None or not endpoint.enabled:
+  315:             raise ModelTierConfigurationError(
+  316:                 "Cloud tier is not configured or is disabled."
+  317:             )
+  318: 
+  319:         try:
+  320:             response = await endpoint.client.complete(request)
+  321: 
+  322:             if not isinstance(response, LLMResponse):
+  323:                 raise TypeError("Cloud client returned a non-LLMResponse value.")
+  324: 
+  325:         except Exception:
+  326:             self._emit(
+  327:                 ModelTierEvent(
+  328:                     tier=ModelTier.CLOUD,
+  329:                     model_id=endpoint.model_id,
+  330:                     provider=endpoint.provider,
+  331:                     outcome="failure",
+  332:                     request_id=request_id,
+  333:                     fallback_reason=fallback_reason,
+  334:                 )
+  335:             )
+  336:             raise
+  337: 
+  338:         self._emit(
+  339:             ModelTierEvent(
+  340:                 tier=ModelTier.CLOUD,
+  341:                 model_id=endpoint.model_id,
+  342:                 provider=endpoint.provider,
+  343:                 outcome="success",
+  344:                 request_id=request_id,
+  345:                 fallback_reason=fallback_reason,
+  346:             )
+  347:         )
+  348:         return response
+  349: 
+  350:     async def _complete_session_request(
+  351:         self,
+  352:         request: LLMRequest,
+  353:         *,
+  354:         policy_snapshot: ModelUsagePolicy,
+  355:         escalated: bool,
+  356:         event_observer: Callable[[ModelTierEvent], None] | None = None,
+  357:     ) -> LLMResponse:
+  358:         """Execute one request under a task-scoped policy snapshot."""
+  359:         return await self.complete(
+  360:             request,
+  361:             _policy_snapshot=policy_snapshot,
+  362:             _escalated=escalated,
+  363:             _event_observer=event_observer,
+  364:         )
+  365: 
+  366:     async def complete(
+  367:         self,
+  368:         request: LLMRequest,
+  369:         *,
+  370:         _policy_snapshot: ModelUsagePolicy | None = None,
+  371:         _escalated: bool = False,
+  372:         _event_observer: Callable[[ModelTierEvent], None] | None = None,
+  373:     ) -> LLMResponse:
+  374:         # A session supplies its immutable policy snapshot. Ordinary
+  375:         # callers snapshot the current coordinator policy exactly once.
+  376:         policy = (
+  377:             self._get_policy_snapshot()
+  378:             if _policy_snapshot is None
+  379:             else _policy_snapshot
+  380:         )
+  381: 
+  382:         if not isinstance(policy, ModelUsagePolicy):
+  383:             raise TypeError("policy snapshot must be a ModelUsagePolicy.")
+  384: 
+  385:         if not isinstance(_escalated, bool):
+  386:             raise TypeError("_escalated must be bool.")
+  387: 
+  388:         if not isinstance(request, LLMRequest):
+  389:             raise TypeError("request must be an LLMRequest.")
+  390: 
+  391:         request_id = uuid.uuid4().hex
+  392: 
+  393:         def emit(event: ModelTierEvent) -> None:
+  394:             self._emit(event, observer=_event_observer)
+  395: 
+  396:         local = self._local
+  397:         cloud = self._cloud
+  398: 
+  399:         if _escalated:
+  400:             if policy is not ModelUsagePolicy.AUTO:
+  401:                 raise ModelTierConfigurationError(
+  402:                     "Semantic escalation requires the AUTO policy."
+  403:                 )
+  404: 
+  405:             return await self._call_cloud(
+  406:                 request,
+  407:                 request_id=request_id,
+  408:                 fallback_reason="semantic_model_escalation",
+  409:             )
+  410: 
+  411:         if policy is ModelUsagePolicy.LOCAL_ONLY:
+  412:             if local is None or not local.enabled:
+  413:                 raise ModelTierConfigurationError(
+  414:                     "LOCAL_ONLY requires an enabled local tier."
+  415:                 )
+  416: 
+  417:         elif policy is ModelUsagePolicy.CLOUD_ONLY:
+  418:             if cloud is None or not cloud.enabled:
+  419:                 raise ModelTierConfigurationError(
+  420:                     "CLOUD_ONLY requires an enabled cloud tier."
+  421:                 )
+  422:             return await self._call_cloud(
+  423:                 request,
+  424:                 request_id=request_id,
+  425:                 fallback_reason=None,
+  426:             )
+  427: 
+  428:         elif policy is ModelUsagePolicy.AUTO:
+  429:             if local is None or not local.enabled:
+  430:                 if cloud is None or not cloud.enabled:
+
+========== FILE: src\rigby2d_agent\model_runtime_config.py ==========
+SHA256=55191A49C5DE494E48B49242A8633C6A32D97C0E2917B2DCD0F7C74091D994A2
+LINE_COUNT=308
+
+SOURCE_MODIFIED=False
