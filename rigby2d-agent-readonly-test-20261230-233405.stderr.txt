@@ -1,0 +1,1 @@
+rigby2d-mcp: ready (workspace: D:\AIProjects\RigbyProjects)

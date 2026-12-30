@@ -1,0 +1,16 @@
+[1/6] 初始化本地模型协调器
+[2/6] 连接 MCP
+[MCP] 协议初始化成功：2025-06-18
+[MCP] 工具缓存完成：70 个
+[MCP] 工具数量： 70
+[3/6] 构造只读任务定义
+[ERROR] TaskUnderstandingError("Unknown operation categories: ['project_inspection', 'rig_inspection']")
+
+========== FINAL RESULT ==========
+STATUS: exception
+AGENT_STATUS: None
+TOOL_CALLS: None
+FILES_UNCHANGED: True
+REPORT: D:\杂物\uploadFiles\rigby2d-agent-readonly-test-20261230-233405.result.json
+DIALOGUE: D:\杂物\uploadFiles\rigby-dialogue-session-20261230-233405.jsonl
+MODEL_AUDIT: D:\杂物\uploadFiles\rigby-model-audit-20261230-233405.jsonl
