@@ -1,0 +1,16 @@
+V5.0-F evidence boundary patch
+src/rigby2d_agent/task_verifier.py baseline SHA256: d0d4a37ab2ceefc692825aef03250e2636e410162fd7bed11919c79029d807d1
+src/rigby2d_agent/execution_controller.py baseline SHA256: 796843256343834dc6875fa613f7dae86c54f5bdee1b185a19d89e549de8edc5
+tests/test_task_verifier.py baseline SHA256: dc9b8837cf08d9a62ce7aca0437a599561b29caa8d9dafbf192b6d16d84ca095
+tests/test_execution_controller.py baseline SHA256: 4c844278117b8bf57e2f8c297c5218193118c17b4cc2fb7a3af79589788c8449
+
+FATAL
+Traceback (most recent call last):
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-20261230-143320.py", line 255, in <module>
+    main()
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-20261230-143320.py", line 133, in main
+    controller = replace_once(
+                 ^^^^^^^^^^^^^
+  File "D:\杂物\uploadFiles\rigby2d-v50f-evidence-boundary-20261230-143320.py", line 51, in replace_once
+    raise RuntimeError(
+RuntimeError: Controller stale acceptance warning anchor count 1, expected 2
