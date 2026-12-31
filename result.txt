@@ -1,0 +1,1439 @@
+PS D:\AIProjects\Rigby2D-Agent> $ErrorActionPreference = "Stop"
+PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> $File = "src\rigby2d_agent\execution_controller.py"
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== STEP LIMIT IMPLEMENTATION =========="
+
+========== STEP LIMIT IMPLEMENTATION ==========
+PS D:\AIProjects\Rigby2D-Agent> Select-String -LiteralPath $File `
+>>     -Pattern "max_steps|limit_reached|total_steps|steps_executed|step_count|execution_count" `
+>>     -Context 5,8
+
+  src\rigby2d_agent\execution_controller.py:95:        tool_retriever: Any,
+  src\rigby2d_agent\execution_controller.py:96:        task_understanding: Any,
+  src\rigby2d_agent\execution_controller.py:97:        dynamic_planner: Any,
+  src\rigby2d_agent\execution_controller.py:98:        task_verifier: Any = None,
+  src\rigby2d_agent\execution_controller.py:99:        *,
+> src\rigby2d_agent\execution_controller.py:100:        max_steps: int = 32,
+  src\rigby2d_agent\execution_controller.py:101:        max_replans: int = 2,
+  src\rigby2d_agent\execution_controller.py:102:        top_k: int = 8,
+  src\rigby2d_agent\execution_controller.py:103:        max_rounds_per_step: int = 6,
+  src\rigby2d_agent\execution_controller.py:104:        max_tool_calls_per_step: int = 12,
+  src\rigby2d_agent\execution_controller.py:105:        allow_project_edits: bool = False,
+  src\rigby2d_agent\execution_controller.py:106:        allow_destructive_actions: bool = False,
+  src\rigby2d_agent\execution_controller.py:107:        temperature: float | None = 0.1,
+  src\rigby2d_agent\execution_controller.py:108:        max_output_tokens: int | None = 1800,
+  src\rigby2d_agent\execution_controller.py:129:        ):
+  src\rigby2d_agent\execution_controller.py:130:            raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:131:                "task_understanding.understand is required."
+  src\rigby2d_agent\execution_controller.py:132:            )
+  src\rigby2d_agent\execution_controller.py:133:        for name, value in (
+> src\rigby2d_agent\execution_controller.py:134:            ("max_steps", max_steps),
+  src\rigby2d_agent\execution_controller.py:135:            ("max_replans", max_replans),
+  src\rigby2d_agent\execution_controller.py:136:            ("top_k", top_k),
+  src\rigby2d_agent\execution_controller.py:137:            ("max_rounds_per_step", max_rounds_per_step),
+  src\rigby2d_agent\execution_controller.py:138:            ("max_tool_calls_per_step", max_tool_calls_per_step),
+  src\rigby2d_agent\execution_controller.py:139:        ):
+  src\rigby2d_agent\execution_controller.py:140:            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+  src\rigby2d_agent\execution_controller.py:141:                raise ExecutionControllerError(f"{name} must be a positive integer.")
+  src\rigby2d_agent\execution_controller.py:142:        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+  src\rigby2d_agent\execution_controller.py:152:        self.mcp_runtime = mcp_runtime
+  src\rigby2d_agent\execution_controller.py:153:        self.tool_retriever = tool_retriever
+  src\rigby2d_agent\execution_controller.py:154:        self.task_understanding = task_understanding
+  src\rigby2d_agent\execution_controller.py:155:        self.dynamic_planner = dynamic_planner
+  src\rigby2d_agent\execution_controller.py:156:        self.task_verifier = task_verifier
+> src\rigby2d_agent\execution_controller.py:157:        self.max_steps = max_steps
+  src\rigby2d_agent\execution_controller.py:158:        self.max_replans = max_replans
+  src\rigby2d_agent\execution_controller.py:159:        self.top_k = top_k
+  src\rigby2d_agent\execution_controller.py:160:        self.max_rounds_per_step = max_rounds_per_step
+  src\rigby2d_agent\execution_controller.py:161:        self.max_tool_calls_per_step = max_tool_calls_per_step
+  src\rigby2d_agent\execution_controller.py:162:        self.allow_project_edits = allow_project_edits
+  src\rigby2d_agent\execution_controller.py:163:        self.allow_destructive_actions = allow_destructive_actions
+  src\rigby2d_agent\execution_controller.py:164:        self.temperature = temperature
+  src\rigby2d_agent\execution_controller.py:165:        self.max_output_tokens = max_output_tokens
+  src\rigby2d_agent\execution_controller.py:891:                    execution_status="resume_dependency_blocked",
+  src\rigby2d_agent\execution_controller.py:892:                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:893:                )
+  src\rigby2d_agent\execution_controller.py:894:                return make_resume_report("blocked", "resume_dependency_blocked", lat
+est)
+  src\rigby2d_agent\execution_controller.py:895:
+> src\rigby2d_agent\execution_controller.py:896:            if executed_steps >= self.max_steps:
+  src\rigby2d_agent\execution_controller.py:897:                errors.append("Maximum resume step execution limit reached.")
+  src\rigby2d_agent\execution_controller.py:898:                latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:899:                    task_id,
+  src\rigby2d_agent\execution_controller.py:900:                    "blocked",
+> src\rigby2d_agent\execution_controller.py:901:                    execution_status="resume_limit_reached",
+  src\rigby2d_agent\execution_controller.py:902:                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:903:                )
+> src\rigby2d_agent\execution_controller.py:904:                return make_resume_report("blocked", "resume_limit_reached", latest)
+  src\rigby2d_agent\execution_controller.py:905:
+  src\rigby2d_agent\execution_controller.py:906:            executed_steps += 1
+  src\rigby2d_agent\execution_controller.py:907:            step_record = {
+  src\rigby2d_agent\execution_controller.py:908:                "step_id": step.step_id,
+  src\rigby2d_agent\execution_controller.py:909:                "objective": step.objective,
+  src\rigby2d_agent\execution_controller.py:910:                "plan_revision": plan.revision,
+  src\rigby2d_agent\execution_controller.py:911:                "status": "started",
+  src\rigby2d_agent\execution_controller.py:912:                "tool_calls": 0,
+  src\rigby2d_agent\execution_controller.py:1352:                    step for step in plan.steps
+  src\rigby2d_agent\execution_controller.py:1353:                    if step.step_id not in completed
+  src\rigby2d_agent\execution_controller.py:1354:                ]
+  src\rigby2d_agent\execution_controller.py:1355:                if not pending:
+  src\rigby2d_agent\execution_controller.py:1356:                    break
+> src\rigby2d_agent\execution_controller.py:1357:                if executed_steps >= self.max_steps:
+  src\rigby2d_agent\execution_controller.py:1358:                    errors.append("Maximum total step execution limit reached.")
+  src\rigby2d_agent\execution_controller.py:1359:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1360:                        "blocked", "limit_reached", definition, plan,
+  src\rigby2d_agent\execution_controller.py:1361:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1362:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1363:                    )
+  src\rigby2d_agent\execution_controller.py:1364:
+  src\rigby2d_agent\execution_controller.py:1365:                ready = [
+  src\rigby2d_agent\execution_controller.py:1366:                    step for step in pending
+  src\rigby2d_agent\execution_controller.py:1367:                    if set(step.depends_on).issubset(completed)
+  src\rigby2d_agent\execution_controller.py:1368:                ]
+
+
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== STEP EXECUTION AND REPLAN FLOW =========="
+
+========== STEP EXECUTION AND REPLAN FLOW ==========
+PS D:\AIProjects\Rigby2D-Agent> Select-String -LiteralPath $File `
+>>     -Pattern "finish_reason|tool_calls_succeeded|failed|completed|replan|execute_step|_execute" `
+>>     -Context 3,6
+
+  src\rigby2d_agent\execution_controller.py:53:    plan: Mapping[str, Any] | None
+  src\rigby2d_agent\execution_controller.py:54:    steps: tuple[Mapping[str, Any], ...]
+  src\rigby2d_agent\execution_controller.py:55:    verification: Mapping[str, Any] | None
+> src\rigby2d_agent\execution_controller.py:56:    replans: int
+  src\rigby2d_agent\execution_controller.py:57:    tool_calls: int
+  src\rigby2d_agent\execution_controller.py:58:    errors: tuple[str, ...]
+  src\rigby2d_agent\execution_controller.py:59:    warnings: tuple[str, ...]
+  src\rigby2d_agent\execution_controller.py:60:    clarification_questions: tuple[str, ...]
+  src\rigby2d_agent\execution_controller.py:61:
+  src\rigby2d_agent\execution_controller.py:62:    def to_dict(self) -> dict[str, Any]:
+  src\rigby2d_agent\execution_controller.py:73:                dict(self.verification)
+  src\rigby2d_agent\execution_controller.py:74:                if self.verification is not None else None
+  src\rigby2d_agent\execution_controller.py:75:            ),
+> src\rigby2d_agent\execution_controller.py:76:            "replans": self.replans,
+  src\rigby2d_agent\execution_controller.py:77:            "tool_calls": self.tool_calls,
+  src\rigby2d_agent\execution_controller.py:78:            "errors": list(self.errors),
+  src\rigby2d_agent\execution_controller.py:79:            "warnings": list(self.warnings),
+  src\rigby2d_agent\execution_controller.py:80:            "clarification_questions": list(self.clarification_questions),
+  src\rigby2d_agent\execution_controller.py:81:        }
+  src\rigby2d_agent\execution_controller.py:82:
+  src\rigby2d_agent\execution_controller.py:98:        task_verifier: Any = None,
+  src\rigby2d_agent\execution_controller.py:99:        *,
+  src\rigby2d_agent\execution_controller.py:100:        max_steps: int = 32,
+> src\rigby2d_agent\execution_controller.py:101:        max_replans: int = 2,
+  src\rigby2d_agent\execution_controller.py:102:        top_k: int = 8,
+  src\rigby2d_agent\execution_controller.py:103:        max_rounds_per_step: int = 6,
+  src\rigby2d_agent\execution_controller.py:104:        max_tool_calls_per_step: int = 12,
+  src\rigby2d_agent\execution_controller.py:105:        allow_project_edits: bool = False,
+  src\rigby2d_agent\execution_controller.py:106:        allow_destructive_actions: bool = False,
+  src\rigby2d_agent\execution_controller.py:107:        temperature: float | None = 0.1,
+  src\rigby2d_agent\execution_controller.py:122:            raise ExecutionControllerError("tool_retriever.retrieve is required.")
+  src\rigby2d_agent\execution_controller.py:123:        if not callable(getattr(dynamic_planner, "plan", None)):
+  src\rigby2d_agent\execution_controller.py:124:            raise ExecutionControllerError("dynamic_planner.plan is required.")
+> src\rigby2d_agent\execution_controller.py:125:        if not callable(getattr(dynamic_planner, "replan", None)):
+> src\rigby2d_agent\execution_controller.py:126:            raise ExecutionControllerError("dynamic_planner.replan is required.")
+  src\rigby2d_agent\execution_controller.py:127:        if task_understanding is not None and not callable(
+  src\rigby2d_agent\execution_controller.py:128:            getattr(task_understanding, "understand", None)
+  src\rigby2d_agent\execution_controller.py:129:        ):
+  src\rigby2d_agent\execution_controller.py:130:            raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:131:                "task_understanding.understand is required."
+  src\rigby2d_agent\execution_controller.py:132:            )
+  src\rigby2d_agent\execution_controller.py:133:        for name, value in (
+  src\rigby2d_agent\execution_controller.py:134:            ("max_steps", max_steps),
+> src\rigby2d_agent\execution_controller.py:135:            ("max_replans", max_replans),
+  src\rigby2d_agent\execution_controller.py:136:            ("top_k", top_k),
+  src\rigby2d_agent\execution_controller.py:137:            ("max_rounds_per_step", max_rounds_per_step),
+  src\rigby2d_agent\execution_controller.py:138:            ("max_tool_calls_per_step", max_tool_calls_per_step),
+  src\rigby2d_agent\execution_controller.py:139:        ):
+  src\rigby2d_agent\execution_controller.py:140:            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+  src\rigby2d_agent\execution_controller.py:141:                raise ExecutionControllerError(f"{name} must be a positive integer.")
+> src\rigby2d_agent\execution_controller.py:142:        if isinstance(max_replans, bool) or not isinstance(max_replans, int):
+> src\rigby2d_agent\execution_controller.py:143:            raise ExecutionControllerError("max_replans must be an integer.")
+> src\rigby2d_agent\execution_controller.py:144:        if max_replans < 0:
+> src\rigby2d_agent\execution_controller.py:145:            raise ExecutionControllerError("max_replans cannot be negative.")
+  src\rigby2d_agent\execution_controller.py:146:        if not isinstance(allow_project_edits, bool):
+  src\rigby2d_agent\execution_controller.py:147:            raise ExecutionControllerError("allow_project_edits must be bool.")
+  src\rigby2d_agent\execution_controller.py:148:        if not isinstance(allow_destructive_actions, bool):
+  src\rigby2d_agent\execution_controller.py:149:            raise ExecutionControllerError("allow_destructive_actions must be bool.")
+  src\rigby2d_agent\execution_controller.py:150:
+  src\rigby2d_agent\execution_controller.py:151:        self.llm_client = llm_client
+  src\rigby2d_agent\execution_controller.py:155:        self.dynamic_planner = dynamic_planner
+  src\rigby2d_agent\execution_controller.py:156:        self.task_verifier = task_verifier
+  src\rigby2d_agent\execution_controller.py:157:        self.max_steps = max_steps
+> src\rigby2d_agent\execution_controller.py:158:        self.max_replans = max_replans
+  src\rigby2d_agent\execution_controller.py:159:        self.top_k = top_k
+  src\rigby2d_agent\execution_controller.py:160:        self.max_rounds_per_step = max_rounds_per_step
+  src\rigby2d_agent\execution_controller.py:161:        self.max_tool_calls_per_step = max_tool_calls_per_step
+  src\rigby2d_agent\execution_controller.py:162:        self.allow_project_edits = allow_project_edits
+  src\rigby2d_agent\execution_controller.py:163:        self.allow_destructive_actions = allow_destructive_actions
+  src\rigby2d_agent\execution_controller.py:164:        self.temperature = temperature
+  src\rigby2d_agent\execution_controller.py:172:                "transition_task",
+  src\rigby2d_agent\execution_controller.py:173:                "transition_step",
+  src\rigby2d_agent\execution_controller.py:174:                "record_step_progress",
+> src\rigby2d_agent\execution_controller.py:175:                "apply_replan",
+  src\rigby2d_agent\execution_controller.py:176:            ):
+  src\rigby2d_agent\execution_controller.py:177:                if not callable(getattr(task_state_store, method_name, None)):
+  src\rigby2d_agent\execution_controller.py:178:                    raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:179:                        f"task_state_store.{method_name} is required."
+  src\rigby2d_agent\execution_controller.py:180:                    )
+  src\rigby2d_agent\execution_controller.py:181:
+  src\rigby2d_agent\execution_controller.py:218:        return (step.step_id, step.objective)
+  src\rigby2d_agent\execution_controller.py:219:
+  src\rigby2d_agent\execution_controller.py:220:    @staticmethod
+> src\rigby2d_agent\execution_controller.py:221:    def _preserves_completed(old_plan, new_plan, completed_ids):
+  src\rigby2d_agent\execution_controller.py:222:        old_steps = {step.step_id: step for step in old_plan.steps}
+  src\rigby2d_agent\execution_controller.py:223:        new_steps = {step.step_id: step for step in new_plan.steps}
+> src\rigby2d_agent\execution_controller.py:224:        for step_id in completed_ids:
+  src\rigby2d_agent\execution_controller.py:225:            if step_id not in old_steps or step_id not in new_steps:
+  src\rigby2d_agent\execution_controller.py:226:                return False
+  src\rigby2d_agent\execution_controller.py:227:            if old_steps[step_id].to_dict() != new_steps[step_id].to_dict():
+  src\rigby2d_agent\execution_controller.py:228:                return False
+  src\rigby2d_agent\execution_controller.py:229:        return True
+  src\rigby2d_agent\execution_controller.py:230:
+  src\rigby2d_agent\execution_controller.py:287:        return self.execution_loop_factory(**options)
+  src\rigby2d_agent\execution_controller.py:288:
+  src\rigby2d_agent\execution_controller.py:289:    @staticmethod
+> src\rigby2d_agent\execution_controller.py:290:    def _step_prompt(task, plan, step, completed_reports):
+  src\rigby2d_agent\execution_controller.py:291:        context = {
+  src\rigby2d_agent\execution_controller.py:292:            "task": task.to_dict(),
+  src\rigby2d_agent\execution_controller.py:293:            "plan_revision": plan.revision,
+  src\rigby2d_agent\execution_controller.py:294:            "step": step.to_dict(),
+> src\rigby2d_agent\execution_controller.py:295:            "completed_steps": completed_reports,
+  src\rigby2d_agent\execution_controller.py:296:        }
+  src\rigby2d_agent\execution_controller.py:297:        return (
+  src\rigby2d_agent\execution_controller.py:298:            "Execute only the current plan step using the supplied tools. "
+  src\rigby2d_agent\execution_controller.py:299:            "Do not claim an operation succeeded unless a tool result supports it. "
+  src\rigby2d_agent\execution_controller.py:300:            "Do not invent tool names or parameters. If blocked, explain the blocker.
+ "
+  src\rigby2d_agent\execution_controller.py:301:            "The controller will independently review execution evidence.\n\n"
+  src\rigby2d_agent\execution_controller.py:311:        plan,
+  src\rigby2d_agent\execution_controller.py:312:        steps,
+  src\rigby2d_agent\execution_controller.py:313:        verification,
+> src\rigby2d_agent\execution_controller.py:314:        replans,
+  src\rigby2d_agent\execution_controller.py:315:        tool_calls,
+  src\rigby2d_agent\execution_controller.py:316:        errors,
+  src\rigby2d_agent\execution_controller.py:317:        warnings,
+  src\rigby2d_agent\execution_controller.py:318:        questions=(),
+  src\rigby2d_agent\execution_controller.py:319:    ):
+  src\rigby2d_agent\execution_controller.py:320:        return ExecutionReport(
+  src\rigby2d_agent\execution_controller.py:324:            plan=plan.to_dict() if plan is not None else None,
+  src\rigby2d_agent\execution_controller.py:325:            steps=tuple(dict(item) for item in steps),
+  src\rigby2d_agent\execution_controller.py:326:            verification=verification,
+> src\rigby2d_agent\execution_controller.py:327:            replans=replans,
+  src\rigby2d_agent\execution_controller.py:328:            tool_calls=tool_calls,
+  src\rigby2d_agent\execution_controller.py:329:            errors=tuple(errors),
+  src\rigby2d_agent\execution_controller.py:330:            warnings=tuple(warnings),
+  src\rigby2d_agent\execution_controller.py:331:            clarification_questions=tuple(questions),
+  src\rigby2d_agent\execution_controller.py:332:        )
+  src\rigby2d_agent\execution_controller.py:333:
+  src\rigby2d_agent\execution_controller.py:377:
+  src\rigby2d_agent\execution_controller.py:378:        step_state = state_steps[step.step_id]
+  src\rigby2d_agent\execution_controller.py:379:
+> src\rigby2d_agent\execution_controller.py:380:        # A previous worker may have durably completed the TaskState step
+> src\rigby2d_agent\execution_controller.py:381:        # but failed before terminally completing the handoff record.
+  src\rigby2d_agent\execution_controller.py:382:        # Reconcile that split outcome without restoring a model session,
+  src\rigby2d_agent\execution_controller.py:383:        # creating an execution loop, or replaying MCP side effects.
+> src\rigby2d_agent\execution_controller.py:384:        if step_state.get("status") == "completed":
+  src\rigby2d_agent\execution_controller.py:385:            evidence = step_state.get("evidence")
+  src\rigby2d_agent\execution_controller.py:386:            if not isinstance(evidence, dict):
+  src\rigby2d_agent\execution_controller.py:387:                raise ExecutionControllerError(
+> src\rigby2d_agent\execution_controller.py:388:                    "Completed step has no valid persisted completion evidence."
+  src\rigby2d_agent\execution_controller.py:389:                )
+  src\rigby2d_agent\execution_controller.py:390:
+  src\rigby2d_agent\execution_controller.py:391:            expected_evidence = {}
+  src\rigby2d_agent\execution_controller.py:392:            for field in (
+  src\rigby2d_agent\execution_controller.py:393:                "tool_calls",
+> src\rigby2d_agent\execution_controller.py:394:                "tool_calls_succeeded",
+> src\rigby2d_agent\execution_controller.py:395:                "tool_calls_failed",
+  src\rigby2d_agent\execution_controller.py:396:            ):
+  src\rigby2d_agent\execution_controller.py:397:                value = step_state.get(field)
+  src\rigby2d_agent\execution_controller.py:398:                if (
+  src\rigby2d_agent\execution_controller.py:399:                    isinstance(value, bool)
+  src\rigby2d_agent\execution_controller.py:400:                    or not isinstance(value, int)
+  src\rigby2d_agent\execution_controller.py:401:                    or value < 0
+  src\rigby2d_agent\execution_controller.py:402:                    or evidence.get(field) != value
+  src\rigby2d_agent\execution_controller.py:403:                ):
+  src\rigby2d_agent\execution_controller.py:404:                    raise ExecutionControllerError(
+> src\rigby2d_agent\execution_controller.py:405:                        "Completed step evidence does not match persisted counters."
+  src\rigby2d_agent\execution_controller.py:406:                    )
+  src\rigby2d_agent\execution_controller.py:407:                expected_evidence[field] = value
+  src\rigby2d_agent\execution_controller.py:408:
+  src\rigby2d_agent\execution_controller.py:409:            claim_id = uuid.uuid4().hex
+  src\rigby2d_agent\execution_controller.py:410:            common = {
+  src\rigby2d_agent\execution_controller.py:411:                "task_id": task_id,
+  src\rigby2d_agent\execution_controller.py:444:        first_incomplete = next(
+  src\rigby2d_agent\execution_controller.py:445:            (
+  src\rigby2d_agent\execution_controller.py:446:                item for item in plan.steps
+> src\rigby2d_agent\execution_controller.py:447:                if state_steps[item.step_id]["status"] != "completed"
+  src\rigby2d_agent\execution_controller.py:448:            ),
+  src\rigby2d_agent\execution_controller.py:449:            None,
+  src\rigby2d_agent\execution_controller.py:450:        )
+  src\rigby2d_agent\execution_controller.py:451:        if first_incomplete is None or first_incomplete.step_id != step.step_id:
+  src\rigby2d_agent\execution_controller.py:452:            raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:453:                "Active escalation handoff does not match the first incomplete plan s
+tep."
+  src\rigby2d_agent\execution_controller.py:554:                done, _ = await asyncio.wait(
+  src\rigby2d_agent\execution_controller.py:555:                    {execution},
+  src\rigby2d_agent\execution_controller.py:556:                    timeout=interval,
+> src\rigby2d_agent\execution_controller.py:557:                    return_when=asyncio.FIRST_COMPLETED,
+  src\rigby2d_agent\execution_controller.py:558:                )
+  src\rigby2d_agent\execution_controller.py:559:                if done:
+  src\rigby2d_agent\execution_controller.py:560:                    result = execution.result()
+  src\rigby2d_agent\execution_controller.py:561:                    # Refresh once more immediately before TaskState
+  src\rigby2d_agent\execution_controller.py:562:                    # completion and handoff terminalization.
+  src\rigby2d_agent\execution_controller.py:563:                    try:
+  src\rigby2d_agent\execution_controller.py:564:                        renew()
+  src\rigby2d_agent\execution_controller.py:565:                    except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:566:                        raise ExecutionControllerError(
+> src\rigby2d_agent\execution_controller.py:567:                            "Final handoff lease renewal failed."
+  src\rigby2d_agent\execution_controller.py:568:                        ) from exc
+  src\rigby2d_agent\execution_controller.py:569:                    return result, revision
+  src\rigby2d_agent\execution_controller.py:570:
+  src\rigby2d_agent\execution_controller.py:571:                try:
+  src\rigby2d_agent\execution_controller.py:572:                    renew()
+  src\rigby2d_agent\execution_controller.py:573:                except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:574:                    execution.cancel()
+  src\rigby2d_agent\execution_controller.py:575:                    await asyncio.gather(execution, return_exceptions=True)
+  src\rigby2d_agent\execution_controller.py:576:                    raise ExecutionControllerError(
+> src\rigby2d_agent\execution_controller.py:577:                        "Handoff lease renewal failed; resumed execution "
+  src\rigby2d_agent\execution_controller.py:578:                        "was cancelled and the claim was left recoverable."
+  src\rigby2d_agent\execution_controller.py:579:                    ) from exc
+  src\rigby2d_agent\execution_controller.py:580:        finally:
+  src\rigby2d_agent\execution_controller.py:581:            if not execution.done():
+  src\rigby2d_agent\execution_controller.py:582:                execution.cancel()
+  src\rigby2d_agent\execution_controller.py:583:                await asyncio.gather(execution, return_exceptions=True)
+  src\rigby2d_agent\execution_controller.py:591:    ) -> ExecutionReport:
+  src\rigby2d_agent\execution_controller.py:592:        """Resume a persisted task after explicit human authorization.
+  src\rigby2d_agent\execution_controller.py:593:
+> src\rigby2d_agent\execution_controller.py:594:        This method never re-understands or replans the task. Completed steps
+  src\rigby2d_agent\execution_controller.py:595:        are preserved, and only persisted ready/pending steps are considered.
+  src\rigby2d_agent\execution_controller.py:596:        """
+  src\rigby2d_agent\execution_controller.py:597:        if self.task_state_store is None:
+  src\rigby2d_agent\execution_controller.py:598:            raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:599:                "resume requires a configured task_state_store."
+  src\rigby2d_agent\execution_controller.py:600:            )
+  src\rigby2d_agent\execution_controller.py:775:            record = state_steps[step.step_id]
+  src\rigby2d_agent\execution_controller.py:776:            status = record["status"]
+  src\rigby2d_agent\execution_controller.py:777:
+> src\rigby2d_agent\execution_controller.py:778:            if status in {"failed", "running"}:
+  src\rigby2d_agent\execution_controller.py:779:                raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:780:                    f"Step {step.step_id!r} still requires individual retry authoriza
+tion."
+  src\rigby2d_agent\execution_controller.py:781:                )
+  src\rigby2d_agent\execution_controller.py:782:
+  src\rigby2d_agent\execution_controller.py:783:            if status == "ready" and any(
+  src\rigby2d_agent\execution_controller.py:784:                marker in str(error)
+  src\rigby2d_agent\execution_controller.py:801:                        f"Interrupted step {step.step_id!r} lacks valid prior retry a
+uthorization."
+  src\rigby2d_agent\execution_controller.py:802:                    )
+  src\rigby2d_agent\execution_controller.py:803:
+> src\rigby2d_agent\execution_controller.py:804:            if status not in {"completed", "ready", "pending"}:
+  src\rigby2d_agent\execution_controller.py:805:                raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:806:                    f"Step {step.step_id!r} has unsupported resume status {status!r}.
+"
+  src\rigby2d_agent\execution_controller.py:807:                )
+  src\rigby2d_agent\execution_controller.py:808:
+> src\rigby2d_agent\execution_controller.py:809:        # Authorization checks have completed before session creation.
+  src\rigby2d_agent\execution_controller.py:810:        escalation_session = self._create_escalation_session()
+  src\rigby2d_agent\execution_controller.py:811:        restored_handoff = self._restore_resume_handoff(
+  src\rigby2d_agent\execution_controller.py:812:            task_id=task_id,
+  src\rigby2d_agent\execution_controller.py:813:            plan=plan,
+  src\rigby2d_agent\execution_controller.py:814:            state=state,
+  src\rigby2d_agent\execution_controller.py:815:            state_steps=state_steps,
+  src\rigby2d_agent\execution_controller.py:817:        )
+  src\rigby2d_agent\execution_controller.py:818:
+  src\rigby2d_agent\execution_controller.py:819:        reports = []
+> src\rigby2d_agent\execution_controller.py:820:        completed = set()
+  src\rigby2d_agent\execution_controller.py:821:        for step in plan.steps:
+  src\rigby2d_agent\execution_controller.py:822:            record = state_steps[step.step_id]
+> src\rigby2d_agent\execution_controller.py:823:            if record["status"] == "completed":
+> src\rigby2d_agent\execution_controller.py:824:                completed.add(step.step_id)
+  src\rigby2d_agent\execution_controller.py:825:                reports.append({
+  src\rigby2d_agent\execution_controller.py:826:                    "step_id": step.step_id,
+  src\rigby2d_agent\execution_controller.py:827:                    "objective": step.objective,
+  src\rigby2d_agent\execution_controller.py:828:                    "plan_revision": plan.revision,
+> src\rigby2d_agent\execution_controller.py:829:                    "status": "completed",
+  src\rigby2d_agent\execution_controller.py:830:                    "tool_calls": record["tool_calls"],
+> src\rigby2d_agent\execution_controller.py:831:                    "tool_calls_succeeded": record["tool_calls_succeeded"],
+> src\rigby2d_agent\execution_controller.py:832:                    "tool_calls_failed": record["tool_calls_failed"],
+  src\rigby2d_agent\execution_controller.py:833:                    "final_message": record["final_message"],
+  src\rigby2d_agent\execution_controller.py:834:                    "evidence": record["evidence"],
+  src\rigby2d_agent\execution_controller.py:835:                })
+  src\rigby2d_agent\execution_controller.py:836:
+  src\rigby2d_agent\execution_controller.py:837:        errors = []
+  src\rigby2d_agent\execution_controller.py:838:        warnings = [
+  src\rigby2d_agent\execution_controller.py:857:                    if isinstance(verification, Mapping)
+  src\rigby2d_agent\execution_controller.py:858:                    else None
+  src\rigby2d_agent\execution_controller.py:859:                ),
+> src\rigby2d_agent\execution_controller.py:860:                replans=latest_state.replans,
+  src\rigby2d_agent\execution_controller.py:861:                tool_calls=latest_state.tool_calls,
+  src\rigby2d_agent\execution_controller.py:862:                errors=tuple(errors),
+  src\rigby2d_agent\execution_controller.py:863:                warnings=tuple(warnings),
+  src\rigby2d_agent\execution_controller.py:864:                clarification_questions=tuple(
+  src\rigby2d_agent\execution_controller.py:865:                    definition.clarification_questions
+  src\rigby2d_agent\execution_controller.py:866:                ),
+  src\rigby2d_agent\execution_controller.py:873:                if item["step_id"] == step.step_id
+  src\rigby2d_agent\execution_controller.py:874:            )
+  src\rigby2d_agent\execution_controller.py:875:
+> src\rigby2d_agent\execution_controller.py:876:            if record["status"] == "completed":
+  src\rigby2d_agent\execution_controller.py:877:                continue
+  src\rigby2d_agent\execution_controller.py:878:
+  src\rigby2d_agent\execution_controller.py:879:            if step.step_id not in resumable_ids:
+  src\rigby2d_agent\execution_controller.py:880:                raise ExecutionControllerError(
+  src\rigby2d_agent\execution_controller.py:881:                    f"Step {step.step_id!r} was not authorized for resume."
+  src\rigby2d_agent\execution_controller.py:882:                )
+  src\rigby2d_agent\execution_controller.py:883:
+> src\rigby2d_agent\execution_controller.py:884:            if not set(step.depends_on).issubset(completed):
+  src\rigby2d_agent\execution_controller.py:885:                errors.append(
+> src\rigby2d_agent\execution_controller.py:886:                    f"Dependencies are not completed for step {step.step_id}."
+  src\rigby2d_agent\execution_controller.py:887:                )
+  src\rigby2d_agent\execution_controller.py:888:                latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:889:                    task_id,
+  src\rigby2d_agent\execution_controller.py:890:                    "blocked",
+  src\rigby2d_agent\execution_controller.py:891:                    execution_status="resume_dependency_blocked",
+  src\rigby2d_agent\execution_controller.py:892:                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:910:                "plan_revision": plan.revision,
+  src\rigby2d_agent\execution_controller.py:911:                "status": "started",
+  src\rigby2d_agent\execution_controller.py:912:                "tool_calls": 0,
+> src\rigby2d_agent\execution_controller.py:913:                "tool_calls_succeeded": 0,
+> src\rigby2d_agent\execution_controller.py:914:                "tool_calls_failed": 0,
+  src\rigby2d_agent\execution_controller.py:915:                "final_message": "",
+  src\rigby2d_agent\execution_controller.py:916:            }
+  src\rigby2d_agent\execution_controller.py:917:
+  src\rigby2d_agent\execution_controller.py:918:            try:
+  src\rigby2d_agent\execution_controller.py:919:                if record["status"] == "pending":
+  src\rigby2d_agent\execution_controller.py:920:                    latest = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:963:                           task_id=task_id,
+  src\rigby2d_agent\execution_controller.py:964:                )
+  src\rigby2d_agent\execution_controller.py:965:
+> src\rigby2d_agent\execution_controller.py:966:                completed_context = [
+  src\rigby2d_agent\execution_controller.py:967:                    {
+  src\rigby2d_agent\execution_controller.py:968:                        "step_id": item["step_id"],
+  src\rigby2d_agent\execution_controller.py:969:                        "objective": item["objective"],
+  src\rigby2d_agent\execution_controller.py:970:                        "final_message": item["final_message"],
+  src\rigby2d_agent\execution_controller.py:971:                    }
+  src\rigby2d_agent\execution_controller.py:972:                    for item in reports
+> src\rigby2d_agent\execution_controller.py:973:                    if item["status"] == "completed"
+  src\rigby2d_agent\execution_controller.py:974:                ]
+  src\rigby2d_agent\execution_controller.py:975:
+  src\rigby2d_agent\execution_controller.py:976:                system_prompt = self._step_prompt(
+  src\rigby2d_agent\execution_controller.py:977:                    definition,
+  src\rigby2d_agent\execution_controller.py:978:                    plan,
+  src\rigby2d_agent\execution_controller.py:979:                    step,
+> src\rigby2d_agent\execution_controller.py:980:                    completed_context,
+  src\rigby2d_agent\execution_controller.py:981:                )
+  src\rigby2d_agent\execution_controller.py:982:
+  src\rigby2d_agent\execution_controller.py:983:                if (
+  src\rigby2d_agent\execution_controller.py:984:                    restored_handoff is not None
+  src\rigby2d_agent\execution_controller.py:985:                    and restored_handoff.step_id == step.step_id
+  src\rigby2d_agent\execution_controller.py:986:                ):
+  src\rigby2d_agent\execution_controller.py:998:                    }
+  src\rigby2d_agent\execution_controller.py:999:                    system_prompt += (
+  src\rigby2d_agent\execution_controller.py:1000:                        "\\n\\nPersisted model-escalation handoff context "
+> src\rigby2d_agent\execution_controller.py:1001:                        "(validated structured summary; do not repeat completed "
+  src\rigby2d_agent\execution_controller.py:1002:                        "tool calls):\\n"
+  src\rigby2d_agent\execution_controller.py:1003:                        + json.dumps(
+  src\rigby2d_agent\execution_controller.py:1004:                            handoff_context,
+  src\rigby2d_agent\execution_controller.py:1005:                            ensure_ascii=False,
+  src\rigby2d_agent\execution_controller.py:1006:                            allow_nan=False,
+  src\rigby2d_agent\execution_controller.py:1007:                        )
+  src\rigby2d_agent\execution_controller.py:1033:                )
+  src\rigby2d_agent\execution_controller.py:1034:
+  src\rigby2d_agent\execution_controller.py:1035:                cumulative_calls = persisted_step["tool_calls"]
+> src\rigby2d_agent\execution_controller.py:1036:                cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+> src\rigby2d_agent\execution_controller.py:1037:                cumulative_failed = persisted_step["tool_calls_failed"]
+  src\rigby2d_agent\execution_controller.py:1038:
+  src\rigby2d_agent\execution_controller.py:1039:                step_record.update({
+  src\rigby2d_agent\execution_controller.py:1040:                    "status": result.status,
+  src\rigby2d_agent\execution_controller.py:1041:                    "tool_calls": cumulative_calls,
+> src\rigby2d_agent\execution_controller.py:1042:                    "tool_calls_succeeded": cumulative_succeeded,
+> src\rigby2d_agent\execution_controller.py:1043:                    "tool_calls_failed": cumulative_failed,
+  src\rigby2d_agent\execution_controller.py:1044:                    "final_message": result.final_message or "",
+> src\rigby2d_agent\execution_controller.py:1045:                    "finish_reason": result.finish_reason,
+  src\rigby2d_agent\execution_controller.py:1046:                })
+  src\rigby2d_agent\execution_controller.py:1047:
+  src\rigby2d_agent\execution_controller.py:1048:                step_ok = (
+> src\rigby2d_agent\execution_controller.py:1049:                    result.status == "model_completed"
+  src\rigby2d_agent\execution_controller.py:1050:                    and cumulative_succeeded > 0
+> src\rigby2d_agent\execution_controller.py:1051:                    and cumulative_failed == 0
+  src\rigby2d_agent\execution_controller.py:1052:                    and bool(result.final_message)
+  src\rigby2d_agent\execution_controller.py:1053:                )
+  src\rigby2d_agent\execution_controller.py:1054:
+  src\rigby2d_agent\execution_controller.py:1055:                if step_ok:
+  src\rigby2d_agent\execution_controller.py:1056:                    evidence = {
+  src\rigby2d_agent\execution_controller.py:1057:                        "tool_calls": cumulative_calls,
+> src\rigby2d_agent\execution_controller.py:1058:                        "tool_calls_succeeded": cumulative_succeeded,
+> src\rigby2d_agent\execution_controller.py:1059:                        "tool_calls_failed": cumulative_failed,
+  src\rigby2d_agent\execution_controller.py:1060:                    }
+  src\rigby2d_agent\execution_controller.py:1061:                    latest = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1062:                        task_id,
+  src\rigby2d_agent\execution_controller.py:1063:                        step.step_id,
+> src\rigby2d_agent\execution_controller.py:1064:                        "completed",
+  src\rigby2d_agent\execution_controller.py:1065:                        evidence=evidence,
+  src\rigby2d_agent\execution_controller.py:1066:                        final_message=result.final_message,
+  src\rigby2d_agent\execution_controller.py:1067:                        tool_calls=cumulative_calls,
+> src\rigby2d_agent\execution_controller.py:1068:                        tool_calls_succeeded=cumulative_succeeded,
+> src\rigby2d_agent\execution_controller.py:1069:                        tool_calls_failed=cumulative_failed,
+  src\rigby2d_agent\execution_controller.py:1070:                        expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1071:                    )
+  src\rigby2d_agent\execution_controller.py:1072:                    state_revision = latest.revision
+  src\rigby2d_agent\execution_controller.py:1073:
+  src\rigby2d_agent\execution_controller.py:1074:                    if (
+  src\rigby2d_agent\execution_controller.py:1075:                        restored_handoff is not None
+  src\rigby2d_agent\execution_controller.py:1085:                        )
+  src\rigby2d_agent\execution_controller.py:1086:                        restored_handoff = None
+  src\rigby2d_agent\execution_controller.py:1087:
+> src\rigby2d_agent\execution_controller.py:1088:                    step_record["status"] = "completed"
+> src\rigby2d_agent\execution_controller.py:1089:                    completed.add(step.step_id)
+  src\rigby2d_agent\execution_controller.py:1090:                    reports.append(step_record)
+  src\rigby2d_agent\execution_controller.py:1091:                    continue
+  src\rigby2d_agent\execution_controller.py:1092:
+  src\rigby2d_agent\execution_controller.py:1093:                latest = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1094:                    task_id,
+  src\rigby2d_agent\execution_controller.py:1095:                    step.step_id,
+> src\rigby2d_agent\execution_controller.py:1096:                    "failed",
+  src\rigby2d_agent\execution_controller.py:1097:                    error=(
+  src\rigby2d_agent\execution_controller.py:1098:                        "Resumed step did not produce sufficient successful "
+  src\rigby2d_agent\execution_controller.py:1099:                        "tool execution evidence."
+  src\rigby2d_agent\execution_controller.py:1100:                    ),
+  src\rigby2d_agent\execution_controller.py:1101:                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1102:                )
+  src\rigby2d_agent\execution_controller.py:1103:                state_revision = latest.revision
+> src\rigby2d_agent\execution_controller.py:1104:                step_record["status"] = "failed"
+  src\rigby2d_agent\execution_controller.py:1105:                reports.append(step_record)
+  src\rigby2d_agent\execution_controller.py:1106:                errors.append(
+  src\rigby2d_agent\execution_controller.py:1107:                    f"Resumed step {step.step_id} did not produce sufficient evidenc
+e."
+  src\rigby2d_agent\execution_controller.py:1108:                )
+  src\rigby2d_agent\execution_controller.py:1109:
+  src\rigby2d_agent\execution_controller.py:1110:                latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:1111:                    task_id,
+  src\rigby2d_agent\execution_controller.py:1112:                    "blocked",
+> src\rigby2d_agent\execution_controller.py:1113:                    execution_status="resume_step_failed",
+  src\rigby2d_agent\execution_controller.py:1114:                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1115:                )
+> src\rigby2d_agent\execution_controller.py:1116:                return make_resume_report("blocked", "resume_step_failed", latest)
+  src\rigby2d_agent\execution_controller.py:1117:
+  src\rigby2d_agent\execution_controller.py:1118:            except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1119:                errors.append(
+  src\rigby2d_agent\execution_controller.py:1120:                    f"Resume step {step.step_id}: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1121:                )
+  src\rigby2d_agent\execution_controller.py:1122:                latest = self.task_state_store.load(task_id)
+  src\rigby2d_agent\execution_controller.py:1129:                    latest = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1130:                        task_id,
+  src\rigby2d_agent\execution_controller.py:1131:                        step.step_id,
+> src\rigby2d_agent\execution_controller.py:1132:                        "failed",
+  src\rigby2d_agent\execution_controller.py:1133:                        error=f"{type(exc).__name__}: {exc}",
+  src\rigby2d_agent\execution_controller.py:1134:                        expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1135:                    )
+  src\rigby2d_agent\execution_controller.py:1136:
+  src\rigby2d_agent\execution_controller.py:1137:                if latest.status == "executing":
+  src\rigby2d_agent\execution_controller.py:1138:                    latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:1141:                        execution_status=(
+  src\rigby2d_agent\execution_controller.py:1142:                            "interrupted_recovery_required"
+  src\rigby2d_agent\execution_controller.py:1143:                            if (
+> src\rigby2d_agent\execution_controller.py:1144:                                current["status"] == "completed"
+  src\rigby2d_agent\execution_controller.py:1145:                                and restored_handoff is not None
+  src\rigby2d_agent\execution_controller.py:1146:                                and restored_handoff.step_id == step.step_id
+  src\rigby2d_agent\execution_controller.py:1147:                            )
+> src\rigby2d_agent\execution_controller.py:1148:                            else "resume_step_failed"
+  src\rigby2d_agent\execution_controller.py:1149:                        ),
+  src\rigby2d_agent\execution_controller.py:1150:                        expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1151:                    )
+  src\rigby2d_agent\execution_controller.py:1152:
+> src\rigby2d_agent\execution_controller.py:1153:                step_record["status"] = "failed"
+  src\rigby2d_agent\execution_controller.py:1154:                step_record["error"] = f"{type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1155:                reports.append(step_record)
+> src\rigby2d_agent\execution_controller.py:1156:                return make_resume_report("blocked", "resume_step_failed", latest)
+  src\rigby2d_agent\execution_controller.py:1157:
+  src\rigby2d_agent\execution_controller.py:1158:        latest = self.task_state_store.load(task_id)
+  src\rigby2d_agent\execution_controller.py:1159:
+> src\rigby2d_agent\execution_controller.py:1160:        if any(item["status"] != "completed" for item in latest.steps):
+  src\rigby2d_agent\execution_controller.py:1161:            errors.append("Resume ended with one or more incomplete steps.")
+  src\rigby2d_agent\execution_controller.py:1162:            if latest.status == "executing":
+  src\rigby2d_agent\execution_controller.py:1163:                latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:1164:                    task_id,
+  src\rigby2d_agent\execution_controller.py:1165:                    "blocked",
+  src\rigby2d_agent\execution_controller.py:1166:                    execution_status="resume_incomplete",
+  src\rigby2d_agent\execution_controller.py:1183:                    verification = None
+  src\rigby2d_agent\execution_controller.py:1184:            except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1185:                warnings.append(
+> src\rigby2d_agent\execution_controller.py:1186:                    f"Task verification failed: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1187:                )
+  src\rigby2d_agent\execution_controller.py:1188:
+  src\rigby2d_agent\execution_controller.py:1189:
+  src\rigby2d_agent\execution_controller.py:1190:        latest = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:1191:            task_id,
+  src\rigby2d_agent\execution_controller.py:1192:            "needs_review",
+> src\rigby2d_agent\execution_controller.py:1193:            execution_status="execution_completed",
+  src\rigby2d_agent\execution_controller.py:1194:            expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1195:        )
+  src\rigby2d_agent\execution_controller.py:1196:
+> src\rigby2d_agent\execution_controller.py:1197:        return make_resume_report("needs_review", "execution_completed", latest)
+  src\rigby2d_agent\execution_controller.py:1198:
+  src\rigby2d_agent\execution_controller.py:1199:
+  src\rigby2d_agent\execution_controller.py:1200:    async def resume(self, task_id: str, *, project_path=None, animation_name=None):
+  src\rigby2d_agent\execution_controller.py:1201:        if self.task_state_store is None:
+  src\rigby2d_agent\execution_controller.py:1202:            raise ExecutionControllerError("TaskStateStore is required to resume a t
+ask.")
+  src\rigby2d_agent\execution_controller.py:1203:        if not isinstance(task_id, str) or not task_id.strip():
+  src\rigby2d_agent\execution_controller.py:1227:        reports: list[dict[str, Any]] = []
+  src\rigby2d_agent\execution_controller.py:1228:        verification = None
+  src\rigby2d_agent\execution_controller.py:1229:        total_tool_calls = 0
+> src\rigby2d_agent\execution_controller.py:1230:        replans = 0
+  src\rigby2d_agent\execution_controller.py:1231:        state_revision = None
+  src\rigby2d_agent\execution_controller.py:1232:        persisted = False
+  src\rigby2d_agent\execution_controller.py:1233:
+  src\rigby2d_agent\execution_controller.py:1234:        def make_report(*args, **kwargs):
+  src\rigby2d_agent\execution_controller.py:1235:            nonlocal state_revision
+  src\rigby2d_agent\execution_controller.py:1236:
+  src\rigby2d_agent\execution_controller.py:1242:            target = {
+  src\rigby2d_agent\execution_controller.py:1243:                "needs_review": "needs_review",
+  src\rigby2d_agent\execution_controller.py:1244:                "blocked": "blocked",
+> src\rigby2d_agent\execution_controller.py:1245:                "failed": "failed",
+  src\rigby2d_agent\execution_controller.py:1246:            }.get(report.status)
+  src\rigby2d_agent\execution_controller.py:1247:
+  src\rigby2d_agent\execution_controller.py:1248:            if target is not None:
+  src\rigby2d_agent\execution_controller.py:1249:                current = self.task_state_store.transition_task(
+  src\rigby2d_agent\execution_controller.py:1250:                    task_id,
+  src\rigby2d_agent\execution_controller.py:1251:                    target,
+  src\rigby2d_agent\execution_controller.py:1343:                state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1344:                persisted = True
+  src\rigby2d_agent\execution_controller.py:1345:
+> src\rigby2d_agent\execution_controller.py:1346:            completed: set[str] = set()
+> src\rigby2d_agent\execution_controller.py:1347:            failed_signatures: set[tuple[str, str]] = set()
+  src\rigby2d_agent\execution_controller.py:1348:            executed_steps = 0
+  src\rigby2d_agent\execution_controller.py:1349:
+  src\rigby2d_agent\execution_controller.py:1350:            while True:
+  src\rigby2d_agent\execution_controller.py:1351:                pending = [
+  src\rigby2d_agent\execution_controller.py:1352:                    step for step in plan.steps
+> src\rigby2d_agent\execution_controller.py:1353:                    if step.step_id not in completed
+  src\rigby2d_agent\execution_controller.py:1354:                ]
+  src\rigby2d_agent\execution_controller.py:1355:                if not pending:
+  src\rigby2d_agent\execution_controller.py:1356:                    break
+  src\rigby2d_agent\execution_controller.py:1357:                if executed_steps >= self.max_steps:
+  src\rigby2d_agent\execution_controller.py:1358:                    errors.append("Maximum total step execution limit reached.")
+  src\rigby2d_agent\execution_controller.py:1359:                    return make_report(
+  src\rigby2d_agent\execution_controller.py:1360:                        "blocked", "limit_reached", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1361:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1362:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1363:                    )
+  src\rigby2d_agent\execution_controller.py:1364:
+  src\rigby2d_agent\execution_controller.py:1365:                ready = [
+  src\rigby2d_agent\execution_controller.py:1366:                    step for step in pending
+> src\rigby2d_agent\execution_controller.py:1367:                    if set(step.depends_on).issubset(completed)
+  src\rigby2d_agent\execution_controller.py:1368:                ]
+  src\rigby2d_agent\execution_controller.py:1369:                if not ready:
+  src\rigby2d_agent\execution_controller.py:1370:                    errors.append(
+  src\rigby2d_agent\execution_controller.py:1371:                        "No executable step is ready; dependency graph is blocked."
+  src\rigby2d_agent\execution_controller.py:1372:                    )
+  src\rigby2d_agent\execution_controller.py:1373:                    return make_report(
+  src\rigby2d_agent\execution_controller.py:1374:                        "blocked", "blocked", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1375:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1376:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1377:                    )
+  src\rigby2d_agent\execution_controller.py:1378:
+  src\rigby2d_agent\execution_controller.py:1379:                step = ready[0]
+  src\rigby2d_agent\execution_controller.py:1380:                signature = self._step_signature(step)
+> src\rigby2d_agent\execution_controller.py:1381:                if signature in failed_signatures:
+  src\rigby2d_agent\execution_controller.py:1382:                    errors.append(
+> src\rigby2d_agent\execution_controller.py:1383:                        f"Refusing to repeat previously failed step: {step.step_id}"
+  src\rigby2d_agent\execution_controller.py:1384:                    )
+  src\rigby2d_agent\execution_controller.py:1385:                    return make_report(
+  src\rigby2d_agent\execution_controller.py:1386:                        "blocked", "blocked", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1387:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1388:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1389:                    )
+  src\rigby2d_agent\execution_controller.py:1390:
+  src\rigby2d_agent\execution_controller.py:1391:                executed_steps += 1
+  src\rigby2d_agent\execution_controller.py:1392:                step_record = {
+  src\rigby2d_agent\execution_controller.py:1393:                    "step_id": step.step_id,
+  src\rigby2d_agent\execution_controller.py:1395:                    "plan_revision": plan.revision,
+  src\rigby2d_agent\execution_controller.py:1396:                    "status": "started",
+  src\rigby2d_agent\execution_controller.py:1397:                    "tool_calls": 0,
+> src\rigby2d_agent\execution_controller.py:1398:                    "tool_calls_succeeded": 0,
+> src\rigby2d_agent\execution_controller.py:1399:                    "tool_calls_failed": 0,
+  src\rigby2d_agent\execution_controller.py:1400:                    "final_message": "",
+  src\rigby2d_agent\execution_controller.py:1401:                }
+  src\rigby2d_agent\execution_controller.py:1402:
+  src\rigby2d_agent\execution_controller.py:1403:                try:
+  src\rigby2d_agent\execution_controller.py:1404:                    if persisted:
+  src\rigby2d_agent\execution_controller.py:1405:                        state = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1466:                               task_id=task_id,
+  src\rigby2d_agent\execution_controller.py:1467:                               escalation_before_accept=escalation_before_accept,
+  src\rigby2d_agent\execution_controller.py:1468:                    )
+> src\rigby2d_agent\execution_controller.py:1469:                    completed_context = [
+  src\rigby2d_agent\execution_controller.py:1470:                        {
+  src\rigby2d_agent\execution_controller.py:1471:                            "step_id": item["step_id"],
+  src\rigby2d_agent\execution_controller.py:1472:                            "objective": item["objective"],
+  src\rigby2d_agent\execution_controller.py:1473:                            "final_message": item["final_message"],
+  src\rigby2d_agent\execution_controller.py:1474:                        }
+  src\rigby2d_agent\execution_controller.py:1475:                        for item in reports
+> src\rigby2d_agent\execution_controller.py:1476:                        if item["status"] == "completed"
+  src\rigby2d_agent\execution_controller.py:1477:                    ]
+  src\rigby2d_agent\execution_controller.py:1478:                    system_prompt = self._step_prompt(
+> src\rigby2d_agent\execution_controller.py:1479:                        definition, plan, step, completed_context
+  src\rigby2d_agent\execution_controller.py:1480:                    )
+  src\rigby2d_agent\execution_controller.py:1481:                    result = await loop.run(
+  src\rigby2d_agent\execution_controller.py:1482:                        task=step.objective,
+  src\rigby2d_agent\execution_controller.py:1483:                        system_prompt=system_prompt,
+  src\rigby2d_agent\execution_controller.py:1484:                    )
+  src\rigby2d_agent\execution_controller.py:1485:                    step_record.update({
+  src\rigby2d_agent\execution_controller.py:1486:                        "status": result.status,
+  src\rigby2d_agent\execution_controller.py:1487:                        "tool_calls": result.tool_calls,
+> src\rigby2d_agent\execution_controller.py:1488:                        "tool_calls_succeeded": result.tool_calls_succeeded,
+> src\rigby2d_agent\execution_controller.py:1489:                        "tool_calls_failed": result.tool_calls_failed,
+  src\rigby2d_agent\execution_controller.py:1490:                        "final_message": result.final_message or "",
+> src\rigby2d_agent\execution_controller.py:1491:                        "finish_reason": result.finish_reason,
+  src\rigby2d_agent\execution_controller.py:1492:                    })
+  src\rigby2d_agent\execution_controller.py:1493:                    total_tool_calls += result.tool_calls
+  src\rigby2d_agent\execution_controller.py:1494:
+  src\rigby2d_agent\execution_controller.py:1495:                    # A model's final text alone is not execution evidence.
+  src\rigby2d_agent\execution_controller.py:1496:                    step_ok = (
+> src\rigby2d_agent\execution_controller.py:1497:                        result.status == "model_completed"
+> src\rigby2d_agent\execution_controller.py:1498:                        and result.tool_calls_succeeded > 0
+> src\rigby2d_agent\execution_controller.py:1499:                        and result.tool_calls_failed == 0
+  src\rigby2d_agent\execution_controller.py:1500:                        and bool(result.final_message)
+  src\rigby2d_agent\execution_controller.py:1501:                    )
+  src\rigby2d_agent\execution_controller.py:1502:                    if step_ok:
+  src\rigby2d_agent\execution_controller.py:1503:                        if persisted:
+  src\rigby2d_agent\execution_controller.py:1504:                            state = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1505:                                task_id,
+  src\rigby2d_agent\execution_controller.py:1506:                                step.step_id,
+> src\rigby2d_agent\execution_controller.py:1507:                                "completed",
+  src\rigby2d_agent\execution_controller.py:1508:                                evidence={
+  src\rigby2d_agent\execution_controller.py:1509:                                    "tool_calls": result.tool_calls,
+> src\rigby2d_agent\execution_controller.py:1510:                                    "tool_calls_succeeded": result.tool_calls_succee
+ded,
+> src\rigby2d_agent\execution_controller.py:1511:                                    "tool_calls_failed": result.tool_calls_failed,
+  src\rigby2d_agent\execution_controller.py:1512:                                },
+  src\rigby2d_agent\execution_controller.py:1513:                                final_message=result.final_message,
+  src\rigby2d_agent\execution_controller.py:1514:                                tool_calls=result.tool_calls,
+> src\rigby2d_agent\execution_controller.py:1515:                                tool_calls_succeeded=result.tool_calls_succeeded,
+> src\rigby2d_agent\execution_controller.py:1516:                                tool_calls_failed=result.tool_calls_failed,
+  src\rigby2d_agent\execution_controller.py:1517:                                expected_revision=state_revision,
+  src\rigby2d_agent\execution_controller.py:1518:                            )
+  src\rigby2d_agent\execution_controller.py:1519:                            state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1520:
+> src\rigby2d_agent\execution_controller.py:1521:                        step_record["status"] = "completed"
+> src\rigby2d_agent\execution_controller.py:1522:                        completed.add(step.step_id)
+  src\rigby2d_agent\execution_controller.py:1523:                        reports.append(step_record)
+  src\rigby2d_agent\execution_controller.py:1524:                        continue
+  src\rigby2d_agent\execution_controller.py:1525:
+  src\rigby2d_agent\execution_controller.py:1526:                    if persisted:
+  src\rigby2d_agent\execution_controller.py:1527:                        state = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1528:                            task_id,
+  src\rigby2d_agent\execution_controller.py:1529:                            step.step_id,
+> src\rigby2d_agent\execution_controller.py:1530:                            "failed",
+  src\rigby2d_agent\execution_controller.py:1531:                            error=(
+  src\rigby2d_agent\execution_controller.py:1532:                                "Step did not produce sufficient successful "
+  src\rigby2d_agent\execution_controller.py:1533:                                "tool execution evidence."
+  src\rigby2d_agent\execution_controller.py:1534:                            ),
+  src\rigby2d_agent\execution_controller.py:1535:                            expected_revision=state_revision,
+  src\rigby2d_agent\execution_controller.py:1536:                        )
+  src\rigby2d_agent\execution_controller.py:1537:                        state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1538:
+> src\rigby2d_agent\execution_controller.py:1539:                    step_record["status"] = "failed"
+  src\rigby2d_agent\execution_controller.py:1540:                    reports.append(step_record)
+> src\rigby2d_agent\execution_controller.py:1541:                    failed_signatures.add(signature)
+  src\rigby2d_agent\execution_controller.py:1542:                    errors.append(
+  src\rigby2d_agent\execution_controller.py:1543:                        f"Step {step.step_id} did not produce sufficient "
+  src\rigby2d_agent\execution_controller.py:1544:                        "successful tool execution evidence."
+  src\rigby2d_agent\execution_controller.py:1545:                    )
+  src\rigby2d_agent\execution_controller.py:1546:
+  src\rigby2d_agent\execution_controller.py:1547:                except NoToolsRetrievedError as exc:
+  src\rigby2d_agent\execution_controller.py:1549:                        state = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1550:                            task_id,
+  src\rigby2d_agent\execution_controller.py:1551:                            step.step_id,
+> src\rigby2d_agent\execution_controller.py:1552:                            "failed",
+  src\rigby2d_agent\execution_controller.py:1553:                            error=f"{type(exc).__name__}: {exc}",
+  src\rigby2d_agent\execution_controller.py:1554:                            expected_revision=state_revision,
+  src\rigby2d_agent\execution_controller.py:1555:                        )
+  src\rigby2d_agent\execution_controller.py:1556:                        state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1557:
+> src\rigby2d_agent\execution_controller.py:1558:                    step_record["status"] = "failed"
+  src\rigby2d_agent\execution_controller.py:1559:                    step_record["error"] = f"{type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1560:                    reports.append(step_record)
+  src\rigby2d_agent\execution_controller.py:1561:                    errors.append(
+  src\rigby2d_agent\execution_controller.py:1562:                        f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1563:                    )
+  src\rigby2d_agent\execution_controller.py:1564:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1565:                        "blocked", "step_failed", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1566:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1567:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1568:                    )
+  src\rigby2d_agent\execution_controller.py:1569:                except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1570:                    if persisted:
+  src\rigby2d_agent\execution_controller.py:1571:                        try:
+  src\rigby2d_agent\execution_controller.py:1572:                            latest = self.task_state_store.load(task_id)
+  src\rigby2d_agent\execution_controller.py:1578:                                state = self.task_state_store.transition_step(
+  src\rigby2d_agent\execution_controller.py:1579:                                    task_id,
+  src\rigby2d_agent\execution_controller.py:1580:                                    step.step_id,
+> src\rigby2d_agent\execution_controller.py:1581:                                    "failed",
+  src\rigby2d_agent\execution_controller.py:1582:                                    error=f"{type(exc).__name__}: {exc}",
+  src\rigby2d_agent\execution_controller.py:1583:                                    expected_revision=latest.revision,
+  src\rigby2d_agent\execution_controller.py:1584:                                )
+  src\rigby2d_agent\execution_controller.py:1585:                                state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1586:                        except Exception:
+  src\rigby2d_agent\execution_controller.py:1587:                            # Preserve the original exception. A still-running
+> src\rigby2d_agent\execution_controller.py:1588:                            # state is safer than fabricating a completed result.
+  src\rigby2d_agent\execution_controller.py:1589:                            pass
+  src\rigby2d_agent\execution_controller.py:1590:
+> src\rigby2d_agent\execution_controller.py:1591:                    step_record["status"] = "failed"
+  src\rigby2d_agent\execution_controller.py:1592:                    step_record["error"] = f"{type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1593:                    reports.append(step_record)
+> src\rigby2d_agent\execution_controller.py:1594:                    failed_signatures.add(signature)
+  src\rigby2d_agent\execution_controller.py:1595:                    errors.append(
+  src\rigby2d_agent\execution_controller.py:1596:                        f"Step {step.step_id}: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1597:                    )
+  src\rigby2d_agent\execution_controller.py:1598:
+> src\rigby2d_agent\execution_controller.py:1599:                if replans >= self.max_replans:
+  src\rigby2d_agent\execution_controller.py:1600:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1601:                        "blocked", "step_failed", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1602:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1603:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1604:                    )
+  src\rigby2d_agent\execution_controller.py:1605:
+  src\rigby2d_agent\execution_controller.py:1606:                feedback = (
+> src\rigby2d_agent\execution_controller.py:1607:                    f"Step {step.step_id} failed. "
+  src\rigby2d_agent\execution_controller.py:1608:                    f"Objective: {step.objective}. "
+  src\rigby2d_agent\execution_controller.py:1609:                    f"Observed result: {step_record.get('error') or step_record.get(
+'final_message')}. "
+  src\rigby2d_agent\execution_controller.py:1610:                    "Do not assume the step succeeded. Propose a revised plan."
+  src\rigby2d_agent\execution_controller.py:1611:                )
+  src\rigby2d_agent\execution_controller.py:1612:                current_state = {
+> src\rigby2d_agent\execution_controller.py:1613:                    "completed_step_ids": sorted(completed),
+> src\rigby2d_agent\execution_controller.py:1614:                    "failed_step_id": step.step_id,
+> src\rigby2d_agent\execution_controller.py:1615:                    "failed_step_objective": step.objective,
+  src\rigby2d_agent\execution_controller.py:1616:                    "step_reports": reports[-12:],
+  src\rigby2d_agent\execution_controller.py:1617:                    "remaining_step_ids": [
+  src\rigby2d_agent\execution_controller.py:1618:                        item.step_id for item in plan.steps
+> src\rigby2d_agent\execution_controller.py:1619:                        if item.step_id not in completed
+  src\rigby2d_agent\execution_controller.py:1620:                    ],
+  src\rigby2d_agent\execution_controller.py:1621:                }
+  src\rigby2d_agent\execution_controller.py:1622:                try:
+  src\rigby2d_agent\execution_controller.py:1623:                    if escalation_session is None:
+> src\rigby2d_agent\execution_controller.py:1624:                        new_plan = await self.dynamic_planner.replan(
+  src\rigby2d_agent\execution_controller.py:1625:                            definition,
+  src\rigby2d_agent\execution_controller.py:1626:                            plan,
+  src\rigby2d_agent\execution_controller.py:1627:                            feedback,
+  src\rigby2d_agent\execution_controller.py:1628:                            current_state=current_state,
+  src\rigby2d_agent\execution_controller.py:1629:                        )
+  src\rigby2d_agent\execution_controller.py:1630:                    else:
+> src\rigby2d_agent\execution_controller.py:1631:                        new_plan = await self.dynamic_planner.replan(
+  src\rigby2d_agent\execution_controller.py:1632:                            definition,
+  src\rigby2d_agent\execution_controller.py:1633:                            plan,
+  src\rigby2d_agent\execution_controller.py:1634:                            feedback,
+  src\rigby2d_agent\execution_controller.py:1635:                            current_state=current_state,
+  src\rigby2d_agent\execution_controller.py:1636:                            escalation_session=escalation_session,
+  src\rigby2d_agent\execution_controller.py:1637:                            task_id=task_id,
+  src\rigby2d_agent\execution_controller.py:1638:                        )
+  src\rigby2d_agent\execution_controller.py:1639:                except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1640:                    errors.append(
+> src\rigby2d_agent\execution_controller.py:1641:                        f"Replanning failed: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1642:                    )
+  src\rigby2d_agent\execution_controller.py:1643:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1644:                        "blocked", "replanning_failed", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1645:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1646:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1647:                    )
+  src\rigby2d_agent\execution_controller.py:1648:
+  src\rigby2d_agent\execution_controller.py:1649:                if not isinstance(new_plan, ExecutionPlan):
+> src\rigby2d_agent\execution_controller.py:1650:                    errors.append("Replanner returned an invalid plan object.")
+  src\rigby2d_agent\execution_controller.py:1651:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1652:                        "blocked", "replanning_failed", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1653:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1654:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1655:                    )
+  src\rigby2d_agent\execution_controller.py:1656:                if new_plan.task_goal != definition.goal:
+> src\rigby2d_agent\execution_controller.py:1657:                    errors.append("Replanned goal differs from the original task.")
+  src\rigby2d_agent\execution_controller.py:1658:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1659:                        "blocked", "replanning_rejected", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1660:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1661:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1662:                    )
+  src\rigby2d_agent\execution_controller.py:1663:                if new_plan.revision != plan.revision + 1:
+> src\rigby2d_agent\execution_controller.py:1664:                    errors.append("Replanned revision is not sequential.")
+  src\rigby2d_agent\execution_controller.py:1665:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1666:                        "blocked", "replanning_rejected", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1667:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1668:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1669:                    )
+> src\rigby2d_agent\execution_controller.py:1670:                if not self._preserves_completed(plan, new_plan, completed):
+  src\rigby2d_agent\execution_controller.py:1671:                    errors.append(
+> src\rigby2d_agent\execution_controller.py:1672:                        "Replan attempted to remove or alter a completed step."
+  src\rigby2d_agent\execution_controller.py:1673:                    )
+  src\rigby2d_agent\execution_controller.py:1674:                    return make_report(
+> src\rigby2d_agent\execution_controller.py:1675:                        "blocked", "replanning_rejected", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1676:                        reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1677:                        errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1678:                    )
+  src\rigby2d_agent\execution_controller.py:1679:                self._plan_dict(new_plan)
+  src\rigby2d_agent\execution_controller.py:1680:
+  src\rigby2d_agent\execution_controller.py:1681:                if persisted:
+  src\rigby2d_agent\execution_controller.py:1682:                    try:
+> src\rigby2d_agent\execution_controller.py:1683:                        state = self.task_state_store.apply_replan(
+  src\rigby2d_agent\execution_controller.py:1684:                            task_id,
+  src\rigby2d_agent\execution_controller.py:1685:                            self._plan_dict(new_plan),
+  src\rigby2d_agent\execution_controller.py:1686:                            expected_revision=state_revision,
+  src\rigby2d_agent\execution_controller.py:1687:                        )
+  src\rigby2d_agent\execution_controller.py:1688:                        state_revision = state.revision
+  src\rigby2d_agent\execution_controller.py:1689:                    except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1690:                        errors.append(
+> src\rigby2d_agent\execution_controller.py:1691:                            "Replan persistence failed; in-memory plan was not "
+  src\rigby2d_agent\execution_controller.py:1692:                            f"changed: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1693:                        )
+  src\rigby2d_agent\execution_controller.py:1694:                        return make_report(
+> src\rigby2d_agent\execution_controller.py:1695:                            "blocked", "replanning_persistence_failed",
+  src\rigby2d_agent\execution_controller.py:1696:                            definition, plan, reports, verification,
+> src\rigby2d_agent\execution_controller.py:1697:                            replans, total_tool_calls, errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1698:                        )
+  src\rigby2d_agent\execution_controller.py:1699:
+  src\rigby2d_agent\execution_controller.py:1700:                # Memory is updated only after durable persistence succeeds.
+  src\rigby2d_agent\execution_controller.py:1701:                plan = new_plan
+> src\rigby2d_agent\execution_controller.py:1702:                replans += 1
+  src\rigby2d_agent\execution_controller.py:1703:
+  src\rigby2d_agent\execution_controller.py:1704:            if self.task_verifier is not None and project_path is not None:
+  src\rigby2d_agent\execution_controller.py:1705:                try:
+  src\rigby2d_agent\execution_controller.py:1706:                    verification = await self.task_verifier.verify(
+  src\rigby2d_agent\execution_controller.py:1707:                        definition.original_request,
+  src\rigby2d_agent\execution_controller.py:1708:                        project_path,
+  src\rigby2d_agent\execution_controller.py:1714:                        verification = None
+  src\rigby2d_agent\execution_controller.py:1715:                except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1716:                    warnings.append(
+> src\rigby2d_agent\execution_controller.py:1717:                        f"Task verification failed: {type(exc).__name__}: {exc}"
+  src\rigby2d_agent\execution_controller.py:1718:                    )
+  src\rigby2d_agent\execution_controller.py:1719:
+  src\rigby2d_agent\execution_controller.py:1720:            return make_report(
+> src\rigby2d_agent\execution_controller.py:1721:                "needs_review", "execution_completed", definition, plan,
+> src\rigby2d_agent\execution_controller.py:1722:                reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1723:                errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1724:            )
+  src\rigby2d_agent\execution_controller.py:1725:
+  src\rigby2d_agent\execution_controller.py:1726:        except Exception as exc:
+  src\rigby2d_agent\execution_controller.py:1727:            errors.append(f"{type(exc).__name__}: {exc}")
+  src\rigby2d_agent\execution_controller.py:1728:            return make_report(
+> src\rigby2d_agent\execution_controller.py:1729:                "failed", "not_completed", None, None,
+> src\rigby2d_agent\execution_controller.py:1730:                reports, verification, replans, total_tool_calls,
+  src\rigby2d_agent\execution_controller.py:1731:                errors, warnings,
+  src\rigby2d_agent\execution_controller.py:1732:            )
+
+
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== EXECUTION LOOP METHODS =========="
+
+========== EXECUTION LOOP METHODS ==========
+PS D:\AIProjects\Rigby2D-Agent> Get-Content -LiteralPath $File |
+>>     Select-Object -Skip 850 -First 260
+                execution_status=execution_status,
+                task_definition=dict(latest_state.task_definition),
+                plan=dict(latest_state.plan),
+                steps=tuple(dict(item) for item in reports),
+                verification=(
+                    dict(verification)
+                    if isinstance(verification, Mapping)
+                    else None
+                ),
+                replans=latest_state.replans,
+                tool_calls=latest_state.tool_calls,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+                clarification_questions=tuple(
+                    definition.clarification_questions
+                ),
+            )
+
+        for step in plan.steps:
+            latest = self.task_state_store.load(task_id)
+            record = next(
+                item for item in latest.steps
+                if item["step_id"] == step.step_id
+            )
+
+            if record["status"] == "completed":
+                continue
+
+            if step.step_id not in resumable_ids:
+                raise ExecutionControllerError(
+                    f"Step {step.step_id!r} was not authorized for resume."
+                )
+
+            if not set(step.depends_on).issubset(completed):
+                errors.append(
+                    f"Dependencies are not completed for step {step.step_id}."
+                )
+                latest = self.task_state_store.transition_task(
+                    task_id,
+                    "blocked",
+                    execution_status="resume_dependency_blocked",
+                    expected_revision=latest.revision,
+                )
+                return make_resume_report("blocked", "resume_dependency_blocked", latest)
+
+            if executed_steps >= self.max_steps:
+                errors.append("Maximum resume step execution limit reached.")
+                latest = self.task_state_store.transition_task(
+                    task_id,
+                    "blocked",
+                    execution_status="resume_limit_reached",
+                    expected_revision=latest.revision,
+                )
+                return make_resume_report("blocked", "resume_limit_reached", latest)
+
+            executed_steps += 1
+            step_record = {
+                "step_id": step.step_id,
+                "objective": step.objective,
+                "plan_revision": plan.revision,
+                "status": "started",
+                "tool_calls": 0,
+                "tool_calls_succeeded": 0,
+                "tool_calls_failed": 0,
+                "final_message": "",
+            }
+
+            try:
+                if record["status"] == "pending":
+                    latest = self.task_state_store.transition_step(
+                        task_id,
+                        step.step_id,
+                        "ready",
+                        expected_revision=latest.revision,
+                    )
+
+                latest = self.task_state_store.transition_step(
+                    task_id,
+                    step.step_id,
+                    "running",
+                    expected_revision=latest.revision,
+                )
+                state_revision = latest.revision
+
+                available_tools = self._available_tools_for_retrieval()
+                retrieval_query = self._retrieval_query(definition, step)
+                retrieval = self.tool_retriever.retrieve(
+                    retrieval_query,
+                    available_tools,
+                    top_k=self.top_k,
+                )
+
+                selected = retrieval.get("selected")
+                if not isinstance(selected, list) or not selected:
+                    raise NoToolsRetrievedError(
+                        "Tool retrieval returned no usable tools."
+                    )
+
+                async def event_callback(event, tool_call):
+                    nonlocal state_revision
+                    updated = self.task_state_store.record_step_progress(
+                        task_id,
+                        step.step_id,
+                        event,
+                        expected_revision=state_revision,
+                    )
+                    state_revision = updated.revision
+
+                loop = self._make_loop(
+                    retrieval,
+                    event_callback=event_callback,
+                           escalation_session=escalation_session,
+                           task_id=task_id,
+                )
+
+                completed_context = [
+                    {
+                        "step_id": item["step_id"],
+                        "objective": item["objective"],
+                        "final_message": item["final_message"],
+                    }
+                    for item in reports
+                    if item["status"] == "completed"
+                ]
+
+                system_prompt = self._step_prompt(
+                    definition,
+                    plan,
+                    step,
+                    completed_context,
+                )
+
+                if (
+                    restored_handoff is not None
+                    and restored_handoff.step_id == step.step_id
+                ):
+                    request = restored_handoff.request
+                    handoff_context = {
+                        "handoff_id": restored_handoff.handoff_id,
+                        "phase": restored_handoff.phase,
+                        "reason": request.reason,
+                        "unresolved_problem": request.unresolved_problem,
+                        "attempted_approaches": list(
+                            request.attempted_approaches
+                        ),
+                        "remaining_objective": request.remaining_objective,
+                        "context_summary": request.context_summary,
+                    }
+                    system_prompt += (
+                        "\\n\\nPersisted model-escalation handoff context "
+                        "(validated structured summary; do not repeat completed "
+                        "tool calls):\\n"
+                        + json.dumps(
+                            handoff_context,
+                            ensure_ascii=False,
+                            allow_nan=False,
+                        )
+                    )
+
+                handoff_revision = None
+                if (
+                    restored_handoff is not None
+                    and restored_handoff.step_id == step.step_id
+                ):
+                    result, handoff_revision = (
+                        await self._run_with_handoff_lease(
+                            loop=loop,
+                            task=step.objective,
+                            system_prompt=system_prompt,
+                            handoff=restored_handoff,
+                        )
+                    )
+                else:
+                    result = await loop.run(
+                        task=step.objective,
+                        system_prompt=system_prompt,
+                    )
+
+                latest = self.task_state_store.load(task_id)
+                persisted_step = next(
+                    item for item in latest.steps
+                    if item["step_id"] == step.step_id
+                )
+
+                cumulative_calls = persisted_step["tool_calls"]
+                cumulative_succeeded = persisted_step["tool_calls_succeeded"]
+                cumulative_failed = persisted_step["tool_calls_failed"]
+
+                step_record.update({
+                    "status": result.status,
+                    "tool_calls": cumulative_calls,
+                    "tool_calls_succeeded": cumulative_succeeded,
+                    "tool_calls_failed": cumulative_failed,
+                    "final_message": result.final_message or "",
+                    "finish_reason": result.finish_reason,
+                })
+
+                step_ok = (
+                    result.status == "model_completed"
+                    and cumulative_succeeded > 0
+                    and cumulative_failed == 0
+                    and bool(result.final_message)
+                )
+
+                if step_ok:
+                    evidence = {
+                        "tool_calls": cumulative_calls,
+                        "tool_calls_succeeded": cumulative_succeeded,
+                        "tool_calls_failed": cumulative_failed,
+                    }
+                    latest = self.task_state_store.transition_step(
+                        task_id,
+                        step.step_id,
+                        "completed",
+                        evidence=evidence,
+                        final_message=result.final_message,
+                        tool_calls=cumulative_calls,
+                        tool_calls_succeeded=cumulative_succeeded,
+                        tool_calls_failed=cumulative_failed,
+                        expected_revision=latest.revision,
+                    )
+                    state_revision = latest.revision
+
+                    if (
+                        restored_handoff is not None
+                        and restored_handoff.step_id == step.step_id
+                    ):
+                        self.handoff_store.complete(
+                            task_id=restored_handoff.task_id,
+                            step_id=restored_handoff.step_id,
+                            plan_revision=restored_handoff.plan_revision,
+                            expected_revision=handoff_revision,
+                            claim_id=restored_handoff.claim_id,
+                            fencing_token=restored_handoff.fencing_token,
+                        )
+                        restored_handoff = None
+
+                    step_record["status"] = "completed"
+                    completed.add(step.step_id)
+                    reports.append(step_record)
+                    continue
+
+                latest = self.task_state_store.transition_step(
+                    task_id,
+                    step.step_id,
+                    "failed",
+                    error=(
+                        "Resumed step did not produce sufficient successful "
+                        "tool execution evidence."
+                    ),
+                    expected_revision=latest.revision,
+                )
+                state_revision = latest.revision
+                step_record["status"] = "failed"
+                reports.append(step_record)
+                errors.append(
+                    f"Resumed step {step.step_id} did not produce sufficient evidence."
+                )
+
+                latest = self.task_state_store.transition_task(
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== REPLAN METHODS =========="
+
+========== REPLAN METHODS ==========
+PS D:\AIProjects\Rigby2D-Agent> Get-Content -LiteralPath $File |
+>>     Select-Object -Skip 1320 -First 240
+            if self.task_state_store is not None:
+                state = self.task_state_store.create(
+                    task_id,
+                    task_definition=self._task_dict(definition),
+                    plan=self._plan_dict(plan),
+                )
+                state_revision = state.revision
+
+                state = self.task_state_store.transition_task(
+                    task_id,
+                    "planning",
+                    execution_status="planning",
+                    expected_revision=state_revision,
+                )
+                state_revision = state.revision
+
+                state = self.task_state_store.transition_task(
+                    task_id,
+                    "executing",
+                    execution_status="executing",
+                    expected_revision=state_revision,
+                )
+                state_revision = state.revision
+                persisted = True
+
+            completed: set[str] = set()
+            failed_signatures: set[tuple[str, str]] = set()
+            executed_steps = 0
+
+            while True:
+                pending = [
+                    step for step in plan.steps
+                    if step.step_id not in completed
+                ]
+                if not pending:
+                    break
+                if executed_steps >= self.max_steps:
+                    errors.append("Maximum total step execution limit reached.")
+                    return make_report(
+                        "blocked", "limit_reached", definition, plan,
+                        reports, verification, replans, total_tool_calls,
+                        errors, warnings,
+                    )
+
+                ready = [
+                    step for step in pending
+                    if set(step.depends_on).issubset(completed)
+                ]
+                if not ready:
+                    errors.append(
+                        "No executable step is ready; dependency graph is blocked."
+                    )
+                    return make_report(
+                        "blocked", "blocked", definition, plan,
+                        reports, verification, replans, total_tool_calls,
+                        errors, warnings,
+                    )
+
+                step = ready[0]
+                signature = self._step_signature(step)
+                if signature in failed_signatures:
+                    errors.append(
+                        f"Refusing to repeat previously failed step: {step.step_id}"
+                    )
+                    return make_report(
+                        "blocked", "blocked", definition, plan,
+                        reports, verification, replans, total_tool_calls,
+                        errors, warnings,
+                    )
+
+                executed_steps += 1
+                step_record = {
+                    "step_id": step.step_id,
+                    "objective": step.objective,
+                    "plan_revision": plan.revision,
+                    "status": "started",
+                    "tool_calls": 0,
+                    "tool_calls_succeeded": 0,
+                    "tool_calls_failed": 0,
+                    "final_message": "",
+                }
+
+                try:
+                    if persisted:
+                        state = self.task_state_store.transition_step(
+                            task_id,
+                            step.step_id,
+                            "ready",
+                            expected_revision=state_revision,
+                        )
+                        state_revision = state.revision
+
+                        state = self.task_state_store.transition_step(
+                            task_id,
+                            step.step_id,
+                            "running",
+                            expected_revision=state_revision,
+                        )
+                        state_revision = state.revision
+
+                    available_tools = self._available_tools_for_retrieval()
+                    retrieval_query = self._retrieval_query(definition, step)
+                    retrieval = self.tool_retriever.retrieve(
+                        retrieval_query,
+                        available_tools,
+                        top_k=self.top_k,
+                    )
+                    selected = retrieval.get("selected")
+                    if not isinstance(selected, list) or not selected:
+                        raise NoToolsRetrievedError(
+                            "Tool retrieval returned no usable tools."
+                        )
+
+                    event_callback = None
+
+                    if persisted:
+                        async def event_callback(event, tool_call):
+                            nonlocal state_revision
+                            state = self.task_state_store.record_step_progress(
+                                task_id,
+                                step.step_id,
+                                event,
+                                expected_revision=state_revision,
+                            )
+                            state_revision = state.revision
+
+                    escalation_before_accept = None
+                    if self.handoff_store is not None:
+                        if not persisted:
+                            raise ExecutionControllerError(
+                                'Durable escalation handoff requires persisted task state.'
+                            )
+                        def escalation_before_accept(request, phase):
+                            self.handoff_store.create(
+                                task_id=task_id,
+                                step_id=step.step_id,
+                                plan_revision=plan.revision,
+                                source_task_revision=state_revision,
+                                request=request,
+                                phase=phase,
+                            )
+                    loop = self._make_loop(
+                        retrieval,
+                        event_callback=event_callback,
+                               escalation_session=escalation_session,
+                               task_id=task_id,
+                               escalation_before_accept=escalation_before_accept,
+                    )
+                    completed_context = [
+                        {
+                            "step_id": item["step_id"],
+                            "objective": item["objective"],
+                            "final_message": item["final_message"],
+                        }
+                        for item in reports
+                        if item["status"] == "completed"
+                    ]
+                    system_prompt = self._step_prompt(
+                        definition, plan, step, completed_context
+                    )
+                    result = await loop.run(
+                        task=step.objective,
+                        system_prompt=system_prompt,
+                    )
+                    step_record.update({
+                        "status": result.status,
+                        "tool_calls": result.tool_calls,
+                        "tool_calls_succeeded": result.tool_calls_succeeded,
+                        "tool_calls_failed": result.tool_calls_failed,
+                        "final_message": result.final_message or "",
+                        "finish_reason": result.finish_reason,
+                    })
+                    total_tool_calls += result.tool_calls
+
+                    # A model's final text alone is not execution evidence.
+                    step_ok = (
+                        result.status == "model_completed"
+                        and result.tool_calls_succeeded > 0
+                        and result.tool_calls_failed == 0
+                        and bool(result.final_message)
+                    )
+                    if step_ok:
+                        if persisted:
+                            state = self.task_state_store.transition_step(
+                                task_id,
+                                step.step_id,
+                                "completed",
+                                evidence={
+                                    "tool_calls": result.tool_calls,
+                                    "tool_calls_succeeded": result.tool_calls_succeeded,
+                                    "tool_calls_failed": result.tool_calls_failed,
+                                },
+                                final_message=result.final_message,
+                                tool_calls=result.tool_calls,
+                                tool_calls_succeeded=result.tool_calls_succeeded,
+                                tool_calls_failed=result.tool_calls_failed,
+                                expected_revision=state_revision,
+                            )
+                            state_revision = state.revision
+
+                        step_record["status"] = "completed"
+                        completed.add(step.step_id)
+                        reports.append(step_record)
+                        continue
+
+                    if persisted:
+                        state = self.task_state_store.transition_step(
+                            task_id,
+                            step.step_id,
+                            "failed",
+                            error=(
+                                "Step did not produce sufficient successful "
+                                "tool execution evidence."
+                            ),
+                            expected_revision=state_revision,
+                        )
+                        state_revision = state.revision
+
+                    step_record["status"] = "failed"
+                    reports.append(step_record)
+                    failed_signatures.add(signature)
+                    errors.append(
+                        f"Step {step.step_id} did not produce sufficient "
+                        "successful tool execution evidence."
+                    )
+
+                except NoToolsRetrievedError as exc:
+                    if persisted:
+                        state = self.task_state_store.transition_step(
+                            task_id,
+                            step.step_id,
+                            "failed",
+                            error=f"{type(exc).__name__}: {exc}",
+                            expected_revision=state_revision,
+                        )
+                        state_revision = state.revision
+
+                    step_record["status"] = "failed"
+                    step_record["error"] = f"{type(exc).__name__}: {exc}"
+                    reports.append(step_record)
+PS D:\AIProjects\Rigby2D-Agent>
