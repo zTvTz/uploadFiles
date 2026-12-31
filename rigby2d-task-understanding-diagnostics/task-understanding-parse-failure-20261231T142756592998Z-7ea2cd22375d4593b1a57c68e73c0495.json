@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "timestamp_utc": "2026-12-31T14:27:56.593995+00:00",
+  "finish_reason": null,
+  "usage": null,
+  "content_length": 425,
+  "content": "```json\n{\"schema_version\": \"1.0\", \"goal\": \"Inspect the project and report its structure.\", \"scope\": [\"Project structure\"], \"constraints\": [\"Do not modify project files\"], \"expected_artifacts\": [\"Inspection report\"], \"acceptance_criteria\": [\"Report bone and slot counts\", \"Report validation warnings\"], \"risk_level\": \"low\", \"allowed_operations\": [\"inspect\"], \"clarification_required\": false, \"clarification_questions\": []}\n```"
+}
