@@ -1,584 +1,2264 @@
-PS D:\AIProjects\Rigby2D-Agent> $ErrorActionPreference = "Stop"
-PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== LOCAL RESPONSE PARSER =========="
+...skipping...
 
-========== LOCAL RESPONSE PARSER ==========
-PS D:\AIProjects\Rigby2D-Agent> Get-Content "src\rigby2d_agent\openai_compatible.py" |
->>     Select-Object -Skip 185 -First 85
-        except urllib.error.URLError as exc:
-            reason = exc.reason
+                   SUMMARY OF LESS COMMANDS
 
-            if isinstance(reason, (TimeoutError, socket.timeout)):
-                raise TimeoutError(
-                    f"{self.provider} request timed out: {reason}"
-                ) from exc
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
 
-            raise ConnectionError(
-                f"{self.provider} connection failed: {reason}"
-            ) from exc
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
 
-        except socket.timeout as exc:
-            raise TimeoutError(
-                f"{self.provider} request timed out."
-            ) from exc
+                           MOVING
 
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                f"{self.provider} returned invalid JSON."
-            ) from exc
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
 
-        if not isinstance(data, dict):
-            raise ValueError(
-                f"{self.provider} response must be a JSON object."
-            )
+                          SEARCHING
 
-        return data
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
 
-    def _parse_response(self, data: Mapping[str, Any]) -> LLMResponse:
-        choices = data.get("choices")
+                           JUMPING
 
-        if not isinstance(choices, list) or not choices:
-            raise ValueError(
-                f"{self.provider} response has no choices."
-            )
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
 
-        choice = choices[0]
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
 
-        if not isinstance(choice, Mapping):
-            raise ValueError("Response choice must be an object.")
+                        CHANGING FILES
 
-        raw_message = choice.get("message")
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
 
-        if not isinstance(raw_message, Mapping):
-            raise ValueError("Response message must be an object.")
+                    MISCELLANEOUS COMMANDS
 
-        content = raw_message.get("content")
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
 
-        if content is not None and not isinstance(content, str):
-            raise ValueError(
-                "Only text or null assistant content is supported."
-            )
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
 
-        raw_calls = raw_message.get("tool_calls", [])
-        if raw_calls is None:
-            raw_calls = []
+                           OPTIONS
 
-        if not isinstance(raw_calls, list):
-            raise ValueError("tool_calls must be a list.")
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
 
-        tool_calls = []
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+/bin/sh: -c: line 1: unexpected EOF while looking for matching `"'
 
-        for raw_call in raw_calls:
-            if not isinstance(raw_call, Mapping):
-                raise ValueError("Tool call must be an object.")
+                   SUMMARY OF LESS COMMANDS
 
-            function = raw_call.get("function")
-            if not isinstance(function, Mapping):
-                raise ValueError("Tool call function must be an object.")
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
 
-            call_id = raw_call.get("id")
-            name = function.get("name")
-            arguments = function.get("arguments")
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
 
-            if not isinstance(call_id, str) or not call_id.strip():
-                raise ValueError("Tool call ID is missing.")
+                           MOVING
 
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError("Tool function name is missing.")
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+...skipping...
 
-            if isinstance(arguments, str):
-                try:
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== LOCAL PARSER TESTS =========="
+                   SUMMARY OF LESS COMMANDS
 
-========== LOCAL PARSER TESTS ==========
-PS D:\AIProjects\Rigby2D-Agent> if (Test-Path "tests\test_openai_compatible.py") {
->>     Select-String -Path "tests\test_openai_compatible.py" `
->>         -Pattern "invalid_tool_arguments|tool_call_response|finish_reason" `
->>         -Context 5, 12
->> }
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
 
-  tests\test_openai_compatible.py:53:    assert payload["tools"][0]["function"]["name"] == "inspect_project"
-  tests\test_openai_compatible.py:54:    assert payload["temperature"] == 0.2
-  tests\test_openai_compatible.py:55:    assert payload["max_tokens"] == 1024
-  tests\test_openai_compatible.py:56:
-  tests\test_openai_compatible.py:57:
-> tests\test_openai_compatible.py:58:def test_tool_call_response_is_normalized():
-  tests\test_openai_compatible.py:59:    client = make_client()
-  tests\test_openai_compatible.py:60:
-  tests\test_openai_compatible.py:61:    response = client._parse_response({
-  tests\test_openai_compatible.py:62:        "choices": [{
-  tests\test_openai_compatible.py:63:            "message": {
-  tests\test_openai_compatible.py:64:                "role": "assistant",
-  tests\test_openai_compatible.py:65:                "content": None,
-  tests\test_openai_compatible.py:66:                "tool_calls": [{
-  tests\test_openai_compatible.py:67:                    "id": "call_1",
-  tests\test_openai_compatible.py:68:                    "type": "function",
-  tests\test_openai_compatible.py:69:                    "function": {
-  tests\test_openai_compatible.py:70:                        "name": "inspect_project",
-  tests\test_openai_compatible.py:71:                        "arguments": '{"path":"TestCharacter"}',
-  tests\test_openai_compatible.py:72:                    },
-  tests\test_openai_compatible.py:73:                }],
-  tests\test_openai_compatible.py:74:            },
-> tests\test_openai_compatible.py:75:            "finish_reason": "tool_calls",
-  tests\test_openai_compatible.py:76:        }],
-  tests\test_openai_compatible.py:77:        "usage": {"total_tokens": 20},
-  tests\test_openai_compatible.py:78:    })
-  tests\test_openai_compatible.py:79:
-  tests\test_openai_compatible.py:80:    call = response.message.tool_calls[0]
-  tests\test_openai_compatible.py:81:
-  tests\test_openai_compatible.py:82:    assert call.id == "call_1"
-  tests\test_openai_compatible.py:83:    assert call.name == "inspect_project"
-  tests\test_openai_compatible.py:84:    assert call.arguments == {"path": "TestCharacter"}
-> tests\test_openai_compatible.py:85:    assert response.finish_reason == "tool_calls"
-  tests\test_openai_compatible.py:86:    assert response.usage["total_tokens"] == 20
-  tests\test_openai_compatible.py:87:
-  tests\test_openai_compatible.py:88:
-  tests\test_openai_compatible.py:89:def test_assistant_tool_call_message_serialization():
-  tests\test_openai_compatible.py:90:    client = make_client()
-  tests\test_openai_compatible.py:91:
-  tests\test_openai_compatible.py:92:    message = LLMMessage(
-  tests\test_openai_compatible.py:93:        role="assistant",
-  tests\test_openai_compatible.py:94:        content=None,
-  tests\test_openai_compatible.py:95:        tool_calls=(),
-  tests\test_openai_compatible.py:96:    ) if False else None
-  tests\test_openai_compatible.py:97:
-  tests\test_openai_compatible.py:115:    assert json.loads(
-  tests\test_openai_compatible.py:116:        result["tool_calls"][0]["function"]["arguments"]
-  tests\test_openai_compatible.py:117:    ) == {"path": "Demo"}
-  tests\test_openai_compatible.py:118:
-  tests\test_openai_compatible.py:119:
-> tests\test_openai_compatible.py:120:def test_invalid_tool_arguments_are_rejected():
-  tests\test_openai_compatible.py:121:    client = make_client()
-  tests\test_openai_compatible.py:122:
-  tests\test_openai_compatible.py:123:    with pytest.raises(ValueError, match="Invalid JSON arguments"):
-  tests\test_openai_compatible.py:124:        client._parse_response({
-  tests\test_openai_compatible.py:125:            "choices": [{
-  tests\test_openai_compatible.py:126:                "message": {
-  tests\test_openai_compatible.py:127:                    "content": None,
-  tests\test_openai_compatible.py:128:                    "tool_calls": [{
-  tests\test_openai_compatible.py:129:                        "id": "call_1",
-  tests\test_openai_compatible.py:130:                        "function": {
-  tests\test_openai_compatible.py:131:                            "name": "inspect_project",
-  tests\test_openai_compatible.py:132:                            "arguments": "{invalid",
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+...skipping...
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+...skipping...
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+...skipping...
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+...skipping...
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
+
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
+
+                           OPTIONS
+
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
+
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
+
+                           OPTIONS
+
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+                  Quit at end of file.
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+...skipping...
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+                  Quit at end of file.
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+                  Copy to log file (standard input only).
+  -O [file]  .  --LOG-FILE=[file]
+                  Copy to log file (unconditionally overwrite).
+  -p [pattern]  --pattern=[pattern]
+                  Start at pattern (from command line).
+  -P [prompt]   --prompt=[prompt]
+                  Define new prompt.
+  -q  -Q  ....  --quiet  --QUIET  --silent --SILENT
+                  Quiet the terminal bell.
+  -r  -R  ....  --raw-control-chars  --RAW-CONTROL-CHARS
+                  Output "raw" control characters.
+  -s  ........  --squeeze-blank-lines
+                  Squeeze multiple blank lines.
+  -S  ........  --chop-long-lines
+                  Chop (truncate) long lines rather than wrapping.
+  -t [tag]  ..  --tag=[tag]
+                  Find a tag.
+  -T [tagsfile] --tag-file=[tagsfile]
+                  Use an alternate tags file.
+  -u  -U  ....  --underline-special  --UNDERLINE-SPECIAL
+                  Change handling of backspaces, tabs and carriage returns.
+  -V  ........  --version
+                  Display the version number of "less".
+  -w  ........  --hilite-unread
+                  Highlight first new line after forward-screen.
+  -W  ........  --HILITE-UNREAD
+                  Highlight first new line after any forward movement.
+  -x [N[,...]]  --tabs=[N[,...]]
+                  Set tab stops.
+  -X  ........  --no-init
+                  Don't use termcap init/deinit strings.
+  -y [N]  ....  --max-forw-scroll=[N]
+                  Forward scroll limit.
+  -z [N]  ....  --window=[N]
+                  Set size of window.
+  -" [c[c]]  .  --quotes=[c[c]]
+                  Set shell quote characters.
+  -~  ........  --tilde
+                  Don't display tildes after end of file.
+  -# [N]  ....  --shift=[N]
+                  Set horizontal scroll amount (0 = one half screen width).
+                --exit-follow-on-close
+                  Exit F command on a pipe when writer closes pipe.
+                --file-size
+                  Automatically determine the size of the input file.
+                --follow-name
+                  The F command changes files if the input file is renamed.
+                --header=[N[,M]]
+                  Use N lines and M columns to display file headers.
+                --incsearch
+                  Search file as each pattern character is typed in.
+                --intr=C
+                  Use C instead of ^X to interrupt a read.
+                --line-num-width=N
+                  Set the width of the -N line number field to N characters.
+                --modelines=N
+                  Read N lines from the input file and look for vim modelines.
+                --mouse
+                  Enable mouse input.
+                --no-keypad
+                  Don't send termcap keypad init/deinit strings.
+                --no-histdups
+                  Remove duplicates from command history.
+                --no-number-headers
+                  Don't give line numbers to header lines.
+                --no-search-headers
+                  Don't search in header lines or columns.
+                --no-vbell
+                  Disable the terminal's visual bell.
+                --redraw-on-quit
+                  Redraw final screen when quitting.
+                --rscroll=C
+                  Set the character used to mark truncated lines.
+                --save-marks
+                  Retain marks across invocations of less.
+                --search-options=[EFKNRW-]
+                  Set default options for every search.
+                --show-preproc-errors
+                  Display a message if preprocessor exits with an error status.
+                --proc-backspace
+                  Process backspaces for bold/underline.
+                --SPECIAL-BACKSPACE
+                  Treat backspaces as control characters.
+                --proc-return
+                  Delete carriage returns before newline.
+                --SPECIAL-RETURN
+                  Treat carriage returns as control characters.
+                --proc-tab
+                  Expand tabs to spaces.
+                --SPECIAL-TAB
+                  Treat tabs as control characters.
+                --status-col-width=N
+                  Set the width of the -J status column to N characters.
+                --status-line
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
 
 
-PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n========== LOCAL MODEL RESPONSE LOG =========="
+ ---------------------------------------------------------------------------
 
-========== LOCAL MODEL RESPONSE LOG ==========
-PS D:\AIProjects\Rigby2D-Agent> $Log = "D:\杂物\uploadFiles\readonly-test-20270101-161449.dialogue.jsonl"
-PS D:\AIProjects\Rigby2D-Agent> Get-Content -LiteralPath $Log |
->>     Select-String -Pattern "model_error|finish_reason|read_tool_result" |
->>     Select-Object -Last 20
+                          LINE EDITING
 
-{"schema_version":"1.0","timestamp":"2027-01-01T08:23:53.317057+00:00","event":"tool_succeeded","task_id":"readonly-inspection-202701
-01081518574741","tool_call_id":"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse","tool_name":"inspect_project","arguments":{"path":"D:\\AIProjects\\
-RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby"},"payload":{"ok":true,"stored_result":{"artifact_id"
-:"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778","task_id":"readonly-inspection-20270101081518574741","step_id":"a
-_inspect_project_structure","tool_call_id":"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse","tool_name":"inspect_project","sha256":"0b16b93f1e3b4e6
-3d608154afff738409ec8fe3535e5b94aea374f3c6716ac43","size_bytes":2145,"top_level_keys":["content","isError","structuredContent","tool"
-]},"retrieval_tool":"read_tool_result","retrieval_hint":"The complete result is saved. Use read_tool_result with artifact_id and a fi
-eld path. Paginate arrays."}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:23:53.333575+00:00","event":"model_request","request_id":"3fb1cfecf9844c92b37fd349
-18477a22","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"Scan the project directo
-ry to identify file organization and folder hierarchy","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content"
-:"","tool_calls":[{"id":"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse","name":"inspect_project","arguments":{"path":"D:\\AIProjects\\RigbyProject
-s\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby"}}]},{"role":"tool","name":"inspect_project","tool_call_id":"5jns
-XA3FFPEqcZVHbvNxPxGf4YJKYxse","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25f
-f7986c5169013e4c739778\",\"task_id\":\"readonly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_
-call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3
-535e5b94aea374f3c6716ac43\",\"size_bytes\":2145,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]},\"retrie
-val_tool\":\"read_tool_result\",\"retrieval_hint\":\"The complete result is saved. Use read_tool_result with artifact_id and a field
-path. Paginate arrays.\"}","tool_calls":[]}],"tools":[{"name":"inspect_project","description":"Summarize a Rigby2D project file: form
-at and version, counts of bones, slots, skins, constraints, events and images, the animations with their durations, 2.5D turns, slot
-groups and any read warnings."},{"name":"validate_project","description":"Check a project for problems: structure, images missing fro
-m its work file, atlas or images folder, animations without keys, state machines runtimes would refuse (and lint warnings about them)
-, whether skeleton JSON 4.3 round-trips the data exactly, and whether binary .skel export is possible."},{"name":"describe_rig","desc
-ription":"List the bone hierarchy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachments, the att
-achments of each extra skin, 2.5D turns with part depths, slot groups and viewport visibility and locks."},{"name":"lint_animations",
-"description":"Check animations for common motion problems. Warnings: frame_jump (a bone moves more than 'jump_threshold' world units
- or turns more than 'rotation_threshold' degrees between frames), loop_seam and loop_attachment (a looping animation's last frame doe
-sn't match its first; animations named idle, breath, walk, run or loop count as loops unless 'loop' says otherwise), missing_attachme
-nt (a key shows an attachment the slot doesn't have), overridden_keys (rotate keys on bones a full-mix IK constraint moves). Advisory
- only."},{"name":"lint_state_machines","description":"Check a project's state machines. 'problems' are what runtimes refuse (fix thes
-e first; a machine with problems is not linted). 'findings' are what they accept but is likely a mistake: states no transition reache
-s, transitions that can never fire (contradicting conditions, or an earlier transition that always fires first), conditions that over
-lap so only the order decides, once states with no way out, layers that change nothing, unused inputs. Each finding has a severity (w
-arning or info), a code, a path and its target (state, transition index from 0, input or layer)."},{"name":"read_tool_result","descri
-ption":"Read a previously stored MCP result by artifact_id. Use path to select a JSON object field. Arrays are paginated with offset
-and limit. This does not execute an MCP operation."},{"name":"request_model_escalation","description":"Request escalation to a strong
-er model when the current model cannot make sufficient progress. This request does not execute project tools or perform external side
- effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:27:26.275864+00:00","event":"model_response","request_id":"3fb1cfecf9844c92b37fd34
-918477a22","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":
-"Qwen3-8B-Local","duration_ms":212953,"finish_reason":"tool_calls","usage":{"completion_tokens":885,"prompt_tokens":2249,"total_token
-s":3134,"prompt_tokens_details":{"cached_tokens":1916}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"","t
-ool_calls":[{"id":"gMINR00iGmVDe5CO2M9ZyPvV7FYtrKLl","name":"read_tool_result","arguments":{"artifact_id":"2b062e7efc0dd3091d3270320e
-f8f396a7d42fd25ff7986c5169013e4c739778","path":"structuredContent"}}]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:27:26.277856+00:00","event":"tool_started","task_id":"readonly-inspection-20270101
-081518574741","tool_call_id":"gMINR00iGmVDe5CO2M9ZyPvV7FYtrKLl","tool_name":"read_tool_result","arguments":{"artifact_id":"2b062e7efc
-0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778","path":"structuredContent"},"payload":null}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:27:26.304854+00:00","event":"tool_succeeded","task_id":"readonly-inspection-202701
-01081518574741","tool_call_id":"gMINR00iGmVDe5CO2M9ZyPvV7FYtrKLl","tool_name":"read_tool_result","arguments":{"artifact_id":"2b062e7e
-fc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778","path":"structuredContent"},"payload":{"ok":true,"stored_result":{"artifact
-_id":"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778","path":"structuredContent","value":{"animations":[{"duration"
-:4,"events":0,"name":"idle","timelines":16}],"constraints":[{"name":"ik_hand_l","type":"ik"},{"name":"ik_foot_l","type":"ik"},{"name"
-:"ik_hand_r","type":"ik"},{"name":"ik_foot_r","type":"ik"}],"counts":{"animations":1,"bones":36,"constraints":4,"events":0,"images":5
-1,"skins":1,"slots":51},"events":[],"file":"D:\\AIProjects\\RigbyProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character
-.rigby","film":{"audio":[],"effects":{"active":false},"faceControls":[],"output":{"background":"transparent","fps":30,"framing":"auto
-","height":1080,"width":1920},"poses":[]},"format":"rigby","name":"Character","skins":["default"],"slotGroups":[],"turns":[],"version
-":"rigby-snapshot/1","warnings":[],"workspace":"default"}}}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:27:26.321866+00:00","event":"model_request","request_id":"00ffc65e8b24492586842f4f
-5b9a6796","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"Scan the project directo
-ry to identify file organization and folder hierarchy","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content"
-:"","tool_calls":[{"id":"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse","name":"inspect_project","arguments":{"path":"D:\\AIProjects\\RigbyProject
-s\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby"}}]},{"role":"tool","name":"inspect_project","tool_call_id":"5jns
-XA3FFPEqcZVHbvNxPxGf4YJKYxse","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25f
-f7986c5169013e4c739778\",\"task_id\":\"readonly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_
-call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3
-535e5b94aea374f3c6716ac43\",\"size_bytes\":2145,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]},\"retrie
-val_tool\":\"read_tool_result\",\"retrieval_hint\":\"The complete result is saved. Use read_tool_result with artifact_id and a field
-path. Paginate arrays.\"}","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_calls":[{"id":"gMI
-NR00iGmVDe5CO2M9ZyPvV7FYtrKLl","name":"read_tool_result","arguments":{"artifact_id":"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c
-5169013e4c739778","path":"structuredContent"}}]},{"role":"tool","name":"read_tool_result","tool_call_id":"gMINR00iGmVDe5CO2M9ZyPvV7FY
-trKLl","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778\
-",\"path\":\"structuredContent\",\"value\":{\"animations\":[{\"duration\":4,\"events\":0,\"name\":\"idle\",\"timelines\":16}],\"const
-raints\":[{\"name\":\"ik_hand_l\",\"type\":\"ik\"},{\"name\":\"ik_foot_l\",\"type\":\"ik\"},{\"name\":\"ik_hand_r\",\"type\":\"ik\"},
-{\"name\":\"ik_foot_r\",\"type\":\"ik\"}],\"counts\":{\"animations\":1,\"bones\":36,\"constraints\":4,\"events\":0,\"images\":51,\"sk
-ins\":1,\"slots\":51},\"events\":[],\"file\":\"D:\\\\AIProjects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output
-\\\\Character.rigby\",\"film\":{\"audio\":[],\"effects\":{\"active\":false},\"faceControls\":[],\"output\":{\"background\":\"transpar
-ent\",\"fps\":30,\"framing\":\"auto\",\"height\":1080,\"width\":1920},\"poses\":[]},\"format\":\"rigby\",\"name\":\"Character\",\"ski
-ns\":[\"default\"],\"slotGroups\":[],\"turns\":[],\"version\":\"rigby-snapshot/1\",\"warnings\":[],\"workspace\":\"default\"}}}","too
-l_calls":[]}],"tools":[{"name":"inspect_project","description":"Summarize a Rigby2D project file: format and version, counts of bones
-, slots, skins, constraints, events and images, the animations with their durations, 2.5D turns, slot groups and any read warnings."}
-,{"name":"validate_project","description":"Check a project for problems: structure, images missing from its work file, atlas or image
-s folder, animations without keys, state machines runtimes would refuse (and lint warnings about them), whether skeleton JSON 4.3 rou
-nd-trips the data exactly, and whether binary .skel export is possible."},{"name":"describe_rig","description":"List the bone hierarc
-hy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachments, the attachments of each extra skin, 2.
-5D turns with part depths, slot groups and viewport visibility and locks."},{"name":"lint_animations","description":"Check animations
- for common motion problems. Warnings: frame_jump (a bone moves more than 'jump_threshold' world units or turns more than 'rotation_t
-hreshold' degrees between frames), loop_seam and loop_attachment (a looping animation's last frame doesn't match its first; animation
-s named idle, breath, walk, run or loop count as loops unless 'loop' says otherwise), missing_attachment (a key shows an attachment t
-he slot doesn't have), overridden_keys (rotate keys on bones a full-mix IK constraint moves). Advisory only."},{"name":"lint_state_ma
-chines","description":"Check a project's state machines. 'problems' are what runtimes refuse (fix these first; a machine with problem
-s is not linted). 'findings' are what they accept but is likely a mistake: states no transition reaches, transitions that can never f
-ire (contradicting conditions, or an earlier transition that always fires first), conditions that overlap so only the order decides,
-once states with no way out, layers that change nothing, unused inputs. Each finding has a severity (warning or info), a code, a path
- and its target (state, transition index from 0, input or layer)."},{"name":"read_tool_result","description":"Read a previously store
-d MCP result by artifact_id. Use path to select a JSON object field. Arrays are paginated with offset and limit. This does not execut
-e an MCP operation."},{"name":"request_model_escalation","description":"Request escalation to a stronger model when the current model
- cannot make sufficient progress. This request does not execute project tools or perform external side effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:30:15.366683+00:00","event":"model_response","request_id":"00ffc65e8b24492586842f4
-f5b9a6796","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":
-"Qwen3-8B-Local","duration_ms":169047,"finish_reason":"length","usage":{"completion_tokens":611,"prompt_tokens":2654,"total_tokens":3
-265,"prompt_tokens_details":{"cached_tokens":2249}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_
-calls":[]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:30:15.367686+00:00","event":"model_request","request_id":"c338d44d944d4f56a213f006
-ba37830c","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"Scan the project directo
-ry to identify file organization and folder hierarchy","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content"
-:"","tool_calls":[{"id":"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse","name":"inspect_project","arguments":{"path":"D:\\AIProjects\\RigbyProject
-s\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby"}}]},{"role":"tool","name":"inspect_project","tool_call_id":"5jns
-XA3FFPEqcZVHbvNxPxGf4YJKYxse","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25f
-f7986c5169013e4c739778\",\"task_id\":\"readonly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_
-call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3
-535e5b94aea374f3c6716ac43\",\"size_bytes\":2145,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]},\"retrie
-val_tool\":\"read_tool_result\",\"retrieval_hint\":\"The complete result is saved. Use read_tool_result with artifact_id and a field
-path. Paginate arrays.\"}","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_calls":[{"id":"gMI
-NR00iGmVDe5CO2M9ZyPvV7FYtrKLl","name":"read_tool_result","arguments":{"artifact_id":"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c
-5169013e4c739778","path":"structuredContent"}}]},{"role":"tool","name":"read_tool_result","tool_call_id":"gMINR00iGmVDe5CO2M9ZyPvV7FY
-trKLl","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778\
-",\"path\":\"structuredContent\",\"value\":{\"animations\":[{\"duration\":4,\"events\":0,\"name\":\"idle\",\"timelines\":16}],\"const
-raints\":[{\"name\":\"ik_hand_l\",\"type\":\"ik\"},{\"name\":\"ik_foot_l\",\"type\":\"ik\"},{\"name\":\"ik_hand_r\",\"type\":\"ik\"},
-{\"name\":\"ik_foot_r\",\"type\":\"ik\"}],\"counts\":{\"animations\":1,\"bones\":36,\"constraints\":4,\"events\":0,\"images\":51,\"sk
-ins\":1,\"slots\":51},\"events\":[],\"file\":\"D:\\\\AIProjects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output
-\\\\Character.rigby\",\"film\":{\"audio\":[],\"effects\":{\"active\":false},\"faceControls\":[],\"output\":{\"background\":\"transpar
-ent\",\"fps\":30,\"framing\":\"auto\",\"height\":1080,\"width\":1920},\"poses\":[]},\"format\":\"rigby\",\"name\":\"Character\",\"ski
-ns\":[\"default\"],\"slotGroups\":[],\"turns\":[],\"version\":\"rigby-snapshot/1\",\"warnings\":[],\"workspace\":\"default\"}}}","too
-l_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_calls":[]},{"role":"user","name":null,"tool_call_
-id":null,"content":"Your previous final response was truncated. Complete the task summary using only the tool results already present
- in this conversation. Do not call tools, do not repeat tool operations, and do not claim results that are not supported by those res
-ults. Provide the complete final answer now.","tool_calls":[]}],"tools":[]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:33:33.109428+00:00","event":"model_response","request_id":"c338d44d944d4f56a213f00
-6ba37830c","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":
-"Qwen3-8B-Local","duration_ms":197750,"finish_reason":"stop","usage":{"completion_tokens":858,"prompt_tokens":1311,"total_tokens":216
-9,"prompt_tokens_details":{"cached_tokens":488}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"**Rigby2D P
-roject Inspection Summary**  \n\n1. **Project Structure**  \n   - The primary project file is `Character.rigby`, located at `D:\\\\AI
-Projects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output\\\\Character.rigby`.  \n   - No directory structure or
- additional files were explicitly listed in the inspection results.  \n\n2. **Rig and Bone Hierarchy**  \n   - **Bones**: 36 bones ar
-e defined in the rig.  \n   - **Constraints**: 4 inverse-kinematics (IK) constraints are present:  \n     - `ik_hand_l`  \n     - `ik
-_foot_l`  \n     - `ik_hand_r`  \n     - `ik_foot_r`  \n\n3. **Slots and Attachments**  \n   - **Slots**: 51 slots are defined, likel
-y representing attachment points for textures or UI elements.  \n   - **Skins**: 1 skin (`default`) is associated with the rig.  \n\n
-4. **Animation Inventory**  \n   - **Animations**: 1 animation named `idle` is recorded:  \n     - **Duration**: 4 seconds  \n     -
-**Timelines**: 16 timelines (likely representing motion paths or keyframe sequences)  \n   - **Events**: No events are recorded.  \n\
-n5. **Additional Metadata**  \n   - **Film Output Settings**:  \n     - Resolution: 1920脳1080  \n     - Frame rate: 30 FPS  \n     -
-Background: Transparent  \n   - **Format**: Rigby2D format (`rigby-snapshot/1`).  \n   - **Version**: `rigby-snapshot/1`.  \n\nNo mod
-ifications or file operations were performed during the inspection. The results are based solely on the provided tool outputs.","tool
-_calls":[]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:33:33.182224+00:00","event":"model_request","request_id":"be938ef4b0504e0898e9093d
-0a467e0f","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"Analyze the Character.ri
-gby file's bone hierarchy structure","tool_calls":[]}],"tools":[{"name":"inspect_project","description":"Summarize a Rigby2D project
-file: format and version, counts of bones, slots, skins, constraints, events and images, the animations with their durations, 2.5D tu
-rns, slot groups and any read warnings."},{"name":"validate_project","description":"Check a project for problems: structure, images m
-issing from its work file, atlas or images folder, animations without keys, state machines runtimes would refuse (and lint warnings a
-bout them), whether skeleton JSON 4.3 round-trips the data exactly, and whether binary .skel export is possible."},{"name":"describe_
-rig","description":"List the bone hierarchy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachment
-s, the attachments of each extra skin, 2.5D turns with part depths, slot groups and viewport visibility and locks."},{"name":"sample_
-pose","description":"Evaluate the skeleton with the Rigby2D runtime: the setup pose, or an animation at a time. Returns world transfo
-rms of every bone, the visible attachment of each slot, the draw order, events up to that time and the bounds of everything drawn."},
-{"name":"describe_animation","description":"Show one animation: its duration, the key times of every bone, slot, deform, IK and draw-
-order timeline, its events, and other timelines it holds."},{"name":"read_tool_result","description":"Read a previously stored MCP re
-sult by artifact_id. Use path to select a JSON object field. Arrays are paginated with offset and limit. This does not execute an MCP
- operation."},{"name":"request_model_escalation","description":"Request escalation to a stronger model when the current model cannot
-make sufficient progress. This request does not execute project tools or perform external side effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:34:59.182024+00:00","event":"model_response","request_id":"be938ef4b0504e0898e9093
-d0a467e0f","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":
-"Qwen3-8B-Local","duration_ms":86000,"finish_reason":"tool_calls","usage":{"completion_tokens":345,"prompt_tokens":2481,"total_tokens
-":2826,"prompt_tokens_details":{"cached_tokens":411}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"","too
-l_calls":[{"id":"Iemi1q8nxDAQvsmhD8xBLb6oYbOtfNv6","name":"describe_rig","arguments":{"path":"D:\\AIProjects\\RigbyProjects\\TestChar
-acter_AgentDemo_20261230-151148\\Output\\Character.rigby"}}]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:34:59.225306+00:00","event":"tool_succeeded","task_id":"readonly-inspection-202701
-01081518574741","tool_call_id":"Iemi1q8nxDAQvsmhD8xBLb6oYbOtfNv6","tool_name":"describe_rig","arguments":{"path":"D:\\AIProjects\\Rig
-byProjects\\TestCharacter_AgentDemo_20261230-151148\\Output\\Character.rigby"},"payload":{"ok":true,"stored_result":{"artifact_id":"a
-3945a97995ffc329fcd6cdf5f2f9df1b617c1b9f5e67c4a11cfa1c77dc687e6","task_id":"readonly-inspection-20270101081518574741","step_id":"b_in
-spect_rig_hierarchy","tool_call_id":"Iemi1q8nxDAQvsmhD8xBLb6oYbOtfNv6","tool_name":"describe_rig","sha256":"2dbef0452c7cf2896e9104326
-b90869b4e153f180f6b7484ffa1cae3cc7d9c48","size_bytes":39717,"top_level_keys":["content","isError","structuredContent","tool"]},"retri
-eval_tool":"read_tool_result","retrieval_hint":"The complete result is saved. Use read_tool_result with artifact_id and a field path.
- Paginate arrays."}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:34:59.241305+00:00","event":"model_request","request_id":"dfbe097ed84e47efb4ce0eb4
-72b2d277","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"Analyze the Character.ri
-gby file's bone hierarchy structure","tool_calls":[]},{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_calls":[
-{"id":"Iemi1q8nxDAQvsmhD8xBLb6oYbOtfNv6","name":"describe_rig","arguments":{"path":"D:\\AIProjects\\RigbyProjects\\TestCharacter_Agen
-tDemo_20261230-151148\\Output\\Character.rigby"}}]},{"role":"tool","name":"describe_rig","tool_call_id":"Iemi1q8nxDAQvsmhD8xBLb6oYbOt
-fNv6","content":"{\"ok\":true,\"stored_result\":{\"artifact_id\":\"a3945a97995ffc329fcd6cdf5f2f9df1b617c1b9f5e67c4a11cfa1c77dc687e6\"
-,\"task_id\":\"readonly-inspection-20270101081518574741\",\"step_id\":\"b_inspect_rig_hierarchy\",\"tool_call_id\":\"Iemi1q8nxDAQvsmh
-D8xBLb6oYbOtfNv6\",\"tool_name\":\"describe_rig\",\"sha256\":\"2dbef0452c7cf2896e9104326b90869b4e153f180f6b7484ffa1cae3cc7d9c48\",\"s
-ize_bytes\":39717,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]},\"retrieval_tool\":\"read_tool_result\
-",\"retrieval_hint\":\"The complete result is saved. Use read_tool_result with artifact_id and a field path. Paginate arrays.\"}","to
-ol_calls":[]}],"tools":[{"name":"inspect_project","description":"Summarize a Rigby2D project file: format and version, counts of bone
-s, slots, skins, constraints, events and images, the animations with their durations, 2.5D turns, slot groups and any read warnings."
-},{"name":"validate_project","description":"Check a project for problems: structure, images missing from its work file, atlas or imag
-es folder, animations without keys, state machines runtimes would refuse (and lint warnings about them), whether skeleton JSON 4.3 ro
-und-trips the data exactly, and whether binary .skel export is possible."},{"name":"describe_rig","description":"List the bone hierar
-chy with setup-pose transforms (Y up, degrees), the slots in draw order with their attachments, the attachments of each extra skin, 2
-.5D turns with part depths, slot groups and viewport visibility and locks."},{"name":"sample_pose","description":"Evaluate the skelet
-on with the Rigby2D runtime: the setup pose, or an animation at a time. Returns world transforms of every bone, the visible attachmen
-t of each slot, the draw order, events up to that time and the bounds of everything drawn."},{"name":"describe_animation","descriptio
-n":"Show one animation: its duration, the key times of every bone, slot, deform, IK and draw-order timeline, its events, and other ti
-melines it holds."},{"name":"read_tool_result","description":"Read a previously stored MCP result by artifact_id. Use path to select
-a JSON object field. Arrays are paginated with offset and limit. This does not execute an MCP operation."},{"name":"request_model_esc
-alation","description":"Request escalation to a stronger model when the current model cannot make sufficient progress. This request d
-oes not execute project tools or perform external side effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:37:11.987982+00:00","event":"model_error","request_id":"dfbe097ed84e47efb4ce0eb472
-b2d277","phase":"execution","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"Qw
-en3-8B-Local","duration_ms":132750,"error_type":"ValueError","error":"Invalid JSON arguments for tool 'read_tool_result'."}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:37:12.008985+00:00","event":"model_request","request_id":"76f4d1cfa6724a7896bae6da
-15a192cc","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"Q
-wen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"{\"mode\":\"replan\",\"ta
-sk_definition\":{\"schema_version\":\"1.0\",\"original_request\":\"鍙妫€鏌ヨ繖涓?Rigby2D 椤圭洰锛屾鎷」鐩粨鏋勩€侀楠煎眰绾с€佹彃妲戒俊鎭拰鍔ㄧ敾姒傚喌銆備笉寰椾慨鏀广€佸
-鍑恒€佸垹闄ゆ垨瑕嗙洊浠讳綍鏂囦欢銆俓",\"goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots, and animation inventor
-y without edits.\",\"scope\":[\"D:\\\\AIProjects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output\\\\Character.r
-igby\",\"Project structure\",\"Rig and bone hierarchy\",\"Slots and attachments\",\"Animation inventory\"],\"constraints\":[\"Read-on
-ly inspection only.\",\"Do not modify project files.\",\"Do not create, delete, export, or overwrite files.\",\"Use only tools permit
-ted by the local read-only permission policy.\",\"When a tool result is stored, use read_tool_result to retrieve only required fields
- and paginated slices.\"],\"expected_artifacts\":[\"A concise project inspection summary.\",\"A summary of the rig and animation inve
-ntory.\"],\"acceptance_criteria\":[\"The report is based on actual MCP inspection results.\",\"No project or PSD file is modified.\"]
-,\"risk_level\":\"low\",\"allowed_operations\":[\"inspect\"],\"clarification_required\":false,\"clarification_questions\":[]},\"curre
-nt_plan\":{\"schema_version\":\"1.0\",\"task_goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots,
-and animation inventory without edits.\",\"rationale\":\"This sequence systematically examines the project's core components while re
-specting read-only constraints. Each step builds on prior findings to ensure comprehensive yet compliant inspection.\",\"steps\":[{\"
-step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to identify file organization and folder hierarc
-hy\",\"depends_on\":[],\"expected_outputs\":[\"Directory structure diagram\",\"List of top-level files\"],\"verification_criteria\":[
-\"Output shows only existing files\",\"No new files created\"],\"risk_notes\":[\"Ensure no directory traversal attempts\"]},{\"step_i
-d\":\"b_inspect_rig_hierarchy\",\"objective\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"depends_on\":[\"a_ins
-pect_project_structure\"],\"expected_outputs\":[\"Bone hierarchy tree\",\"Joint connection diagram\"],\"verification_criteria\":[\"Hi
-erarchy matches file contents\",\"No structural modifications\"],\"risk_notes\":[\"Verify file access permissions\"]},{\"step_id\":\"
-c_inspect_slots_attachments\",\"objective\":\"Identify slot definitions and attachment points in the rig\",\"depends_on\":[\"b_inspec
-t_rig_hierarchy\"],\"expected_outputs\":[\"Slot name list\",\"Attachment point coordinates\"],\"verification_criteria\":[\"Slots matc
-h rigby file definitions\",\"No new slots created\"],\"risk_notes\":[\"Confirm slot data accessibility\"]},{\"step_id\":\"d_inspect_a
-nimation_inventory\",\"objective\":\"Catalog all animations in the project directory\",\"depends_on\":[\"a_inspect_project_structure\
-"],\"expected_outputs\":[\"Animation file list\",\"Animation type distribution\"],\"verification_criteria\":[\"Files exist in specifi
-ed location\",\"No file modifications\"],\"risk_notes\":[\"Ensure animation file format recognition\"]},{\"step_id\":\"e_compile_summ
-ary\",\"objective\":\"Aggregate findings into a structured inspection report\",\"depends_on\":[\"d_inspect_animation_inventory\",\"c_
-inspect_slots_attachments\",\"b_inspect_rig_hierarchy\"],\"expected_outputs\":[\"Structured summary document\",\"Key metrics table\"]
-,\"verification_criteria\":[\"Consistent with inspection data\",\"No additional analysis performed\"],\"risk_notes\":[\"Maintain read
--only output format\"]}],\"replan_rationale\":\"\",\"revision\":1},\"execution_feedback\":\"Step b_inspect_rig_hierarchy failed. Obje
-ctive: Analyze the Character.rigby file's bone hierarchy structure. Observed result: ValueError: Invalid JSON arguments for tool 'rea
-d_tool_result'.. Do not assume the step succeeded. Propose a revised plan.\",\"current_state\":{\"completed_step_ids\":[\"a_inspect_p
-roject_structure\"],\"failed_step_id\":\"b_inspect_rig_hierarchy\",\"failed_step_objective\":\"Analyze the Character.rigby file's bon
-e hierarchy structure\",\"step_reports\":[{\"step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to
-identify file organization and folder hierarchy\",\"plan_revision\":1,\"status\":\"completed\",\"tool_calls\":2,\"tool_calls_succeede
-d\":2,\"tool_calls_failed\":0,\"final_message\":\"**Rigby2D Project Inspection Summary**  \\n\\n1. **Project Structure**  \\n   - The
- primary project file is `Character.rigby`, located at `D:\\\\\\\\AIProjects\\\\\\\\RigbyProjects\\\\\\\\TestCharacter_AgentDemo_2026
-1230-151148\\\\\\\\Output\\\\\\\\Character.rigby`.  \\n   - No directory structure or additional files were explicitly listed in the
-inspection results.  \\n\\n2. **Rig and Bone Hierarchy**  \\n   - **Bones**: 36 bones are defined in the rig.  \\n   - **Constraints*
-*: 4 inverse-kinematics (IK) constraints are present:  \\n     - `ik_hand_l`  \\n     - `ik_foot_l`  \\n     - `ik_hand_r`  \\n     -
- `ik_foot_r`  \\n\\n3. **Slots and Attachments**  \\n   - **Slots**: 51 slots are defined, likely representing attachment points for
-textures or UI elements.  \\n   - **Skins**: 1 skin (`default`) is associated with the rig.  \\n\\n4. **Animation Inventory**  \\n
-- **Animations**: 1 animation named `idle` is recorded:  \\n     - **Duration**: 4 seconds  \\n     - **Timelines**: 16 timelines (li
-kely representing motion paths or keyframe sequences)  \\n   - **Events**: No events are recorded.  \\n\\n5. **Additional Metadata**
- \\n   - **Film Output Settings**:  \\n     - Resolution: 1920脳1080  \\n     - Frame rate: 30 FPS  \\n     - Background: Transparent
- \\n   - **Format**: Rigby2D format (`rigby-snapshot/1`).  \\n   - **Version**: `rigby-snapshot/1`.  \\n\\nNo modifications or file o
-perations were performed during the inspection. The results are based solely on the provided tool outputs.\",\"finish_reason\":\"stop
-\",\"artifact_manifests\":[{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778\",\"task_id\":\"readon
-ly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\
-",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3535e5b94aea374f3c6716ac43\",\"size_bytes\":21
-45,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]}]},{\"step_id\":\"b_inspect_rig_hierarchy\",\"objectiv
-e\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"plan_revision\":1,\"status\":\"failed\",\"tool_calls\":1,\"tool
-_calls_succeeded\":1,\"tool_calls_failed\":0,\"final_message\":\"\",\"error\":\"ValueError: Invalid JSON arguments for tool 'read_too
-l_result'.\"}],\"remaining_step_ids\":[\"b_inspect_rig_hierarchy\",\"c_inspect_slots_attachments\",\"d_inspect_animation_inventory\",
-\"e_compile_summary\"]},\"instructions\":\"Revise only what is necessary. Preserve completed work where appropriate. Account for fail
-ures and new evidence. Explain the changes in replan_rationale.\"}","tool_calls":[]}],"tools":[{"name":"request_model_escalation","de
-scription":"Request escalation to a stronger model when the current model cannot make sufficient progress. This request does not exec
-ute project tools or perform external side effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:39:16.436534+00:00","event":"model_response","request_id":"76f4d1cfa6724a7896bae6d
-a15a192cc","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","duration_ms":124437,"finish_reason":"length","usage":{"completion_tokens":573,"prompt_tokens":2382,"total_tokens":29
-55,"prompt_tokens_details":{"cached_tokens":915}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"{\n  \"","
-tool_calls":[]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:39:16.438718+00:00","event":"model_request","request_id":"7e6170a3d88e4ea7bc61d7db
-57c7806c","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"Q
-wen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"{\"mode\":\"replan\",\"ta
-sk_definition\":{\"schema_version\":\"1.0\",\"original_request\":\"鍙妫€鏌ヨ繖涓?Rigby2D 椤圭洰锛屾鎷」鐩粨鏋勩€侀楠煎眰绾с€佹彃妲戒俊鎭拰鍔ㄧ敾姒傚喌銆備笉寰椾慨鏀广€佸
-鍑恒€佸垹闄ゆ垨瑕嗙洊浠讳綍鏂囦欢銆俓",\"goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots, and animation inventor
-y without edits.\",\"scope\":[\"D:\\\\AIProjects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output\\\\Character.r
-igby\",\"Project structure\",\"Rig and bone hierarchy\",\"Slots and attachments\",\"Animation inventory\"],\"constraints\":[\"Read-on
-ly inspection only.\",\"Do not modify project files.\",\"Do not create, delete, export, or overwrite files.\",\"Use only tools permit
-ted by the local read-only permission policy.\",\"When a tool result is stored, use read_tool_result to retrieve only required fields
- and paginated slices.\"],\"expected_artifacts\":[\"A concise project inspection summary.\",\"A summary of the rig and animation inve
-ntory.\"],\"acceptance_criteria\":[\"The report is based on actual MCP inspection results.\",\"No project or PSD file is modified.\"]
-,\"risk_level\":\"low\",\"allowed_operations\":[\"inspect\"],\"clarification_required\":false,\"clarification_questions\":[]},\"curre
-nt_plan\":{\"schema_version\":\"1.0\",\"task_goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots,
-and animation inventory without edits.\",\"rationale\":\"This sequence systematically examines the project's core components while re
-specting read-only constraints. Each step builds on prior findings to ensure comprehensive yet compliant inspection.\",\"steps\":[{\"
-step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to identify file organization and folder hierarc
-hy\",\"depends_on\":[],\"expected_outputs\":[\"Directory structure diagram\",\"List of top-level files\"],\"verification_criteria\":[
-\"Output shows only existing files\",\"No new files created\"],\"risk_notes\":[\"Ensure no directory traversal attempts\"]},{\"step_i
-d\":\"b_inspect_rig_hierarchy\",\"objective\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"depends_on\":[\"a_ins
-pect_project_structure\"],\"expected_outputs\":[\"Bone hierarchy tree\",\"Joint connection diagram\"],\"verification_criteria\":[\"Hi
-erarchy matches file contents\",\"No structural modifications\"],\"risk_notes\":[\"Verify file access permissions\"]},{\"step_id\":\"
-c_inspect_slots_attachments\",\"objective\":\"Identify slot definitions and attachment points in the rig\",\"depends_on\":[\"b_inspec
-t_rig_hierarchy\"],\"expected_outputs\":[\"Slot name list\",\"Attachment point coordinates\"],\"verification_criteria\":[\"Slots matc
-h rigby file definitions\",\"No new slots created\"],\"risk_notes\":[\"Confirm slot data accessibility\"]},{\"step_id\":\"d_inspect_a
-nimation_inventory\",\"objective\":\"Catalog all animations in the project directory\",\"depends_on\":[\"a_inspect_project_structure\
-"],\"expected_outputs\":[\"Animation file list\",\"Animation type distribution\"],\"verification_criteria\":[\"Files exist in specifi
-ed location\",\"No file modifications\"],\"risk_notes\":[\"Ensure animation file format recognition\"]},{\"step_id\":\"e_compile_summ
-ary\",\"objective\":\"Aggregate findings into a structured inspection report\",\"depends_on\":[\"d_inspect_animation_inventory\",\"c_
-inspect_slots_attachments\",\"b_inspect_rig_hierarchy\"],\"expected_outputs\":[\"Structured summary document\",\"Key metrics table\"]
-,\"verification_criteria\":[\"Consistent with inspection data\",\"No additional analysis performed\"],\"risk_notes\":[\"Maintain read
--only output format\"]}],\"replan_rationale\":\"\",\"revision\":1},\"execution_feedback\":\"Step b_inspect_rig_hierarchy failed. Obje
-ctive: Analyze the Character.rigby file's bone hierarchy structure. Observed result: ValueError: Invalid JSON arguments for tool 'rea
-d_tool_result'.. Do not assume the step succeeded. Propose a revised plan.\",\"current_state\":{\"completed_step_ids\":[\"a_inspect_p
-roject_structure\"],\"failed_step_id\":\"b_inspect_rig_hierarchy\",\"failed_step_objective\":\"Analyze the Character.rigby file's bon
-e hierarchy structure\",\"step_reports\":[{\"step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to
-identify file organization and folder hierarchy\",\"plan_revision\":1,\"status\":\"completed\",\"tool_calls\":2,\"tool_calls_succeede
-d\":2,\"tool_calls_failed\":0,\"final_message\":\"**Rigby2D Project Inspection Summary**  \\n\\n1. **Project Structure**  \\n   - The
- primary project file is `Character.rigby`, located at `D:\\\\\\\\AIProjects\\\\\\\\RigbyProjects\\\\\\\\TestCharacter_AgentDemo_2026
-1230-151148\\\\\\\\Output\\\\\\\\Character.rigby`.  \\n   - No directory structure or additional files were explicitly listed in the
-inspection results.  \\n\\n2. **Rig and Bone Hierarchy**  \\n   - **Bones**: 36 bones are defined in the rig.  \\n   - **Constraints*
-*: 4 inverse-kinematics (IK) constraints are present:  \\n     - `ik_hand_l`  \\n     - `ik_foot_l`  \\n     - `ik_hand_r`  \\n     -
- `ik_foot_r`  \\n\\n3. **Slots and Attachments**  \\n   - **Slots**: 51 slots are defined, likely representing attachment points for
-textures or UI elements.  \\n   - **Skins**: 1 skin (`default`) is associated with the rig.  \\n\\n4. **Animation Inventory**  \\n
-- **Animations**: 1 animation named `idle` is recorded:  \\n     - **Duration**: 4 seconds  \\n     - **Timelines**: 16 timelines (li
-kely representing motion paths or keyframe sequences)  \\n   - **Events**: No events are recorded.  \\n\\n5. **Additional Metadata**
- \\n   - **Film Output Settings**:  \\n     - Resolution: 1920脳1080  \\n     - Frame rate: 30 FPS  \\n     - Background: Transparent
- \\n   - **Format**: Rigby2D format (`rigby-snapshot/1`).  \\n   - **Version**: `rigby-snapshot/1`.  \\n\\nNo modifications or file o
-perations were performed during the inspection. The results are based solely on the provided tool outputs.\",\"finish_reason\":\"stop
-\",\"artifact_manifests\":[{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778\",\"task_id\":\"readon
-ly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\
-",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3535e5b94aea374f3c6716ac43\",\"size_bytes\":21
-45,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]}]},{\"step_id\":\"b_inspect_rig_hierarchy\",\"objectiv
-e\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"plan_revision\":1,\"status\":\"failed\",\"tool_calls\":1,\"tool
-_calls_succeeded\":1,\"tool_calls_failed\":0,\"final_message\":\"\",\"error\":\"ValueError: Invalid JSON arguments for tool 'read_too
-l_result'.\"}],\"remaining_step_ids\":[\"b_inspect_rig_hierarchy\",\"c_inspect_slots_attachments\",\"d_inspect_animation_inventory\",
-\"e_compile_summary\"]},\"instructions\":\"Revise only what is necessary. Preserve completed work where appropriate. Account for fail
-ures and new evidence. Explain the changes in replan_rationale.\"}","tool_calls":[]},{"role":"user","name":null,"tool_call_id":null,"
-content":"The previous plan response was truncated. Discard it and regenerate the entire plan as one complete raw JSON object. Do not
- continue or append to the partial response. Follow the exact planning schema and all original task constraints.","tool_calls":[]}],"
-tools":[{"name":"request_model_escalation","description":"Request escalation to a stronger model when the current model cannot make s
-ufficient progress. This request does not execute project tools or perform external side effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:40:48.463046+00:00","event":"model_response","request_id":"7e6170a3d88e4ea7bc61d7d
-b57c7806c","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","duration_ms":92031,"finish_reason":"length","usage":{"completion_tokens":475,"prompt_tokens":2430,"total_tokens":290
-5,"prompt_tokens_details":{"cached_tokens":2380}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_ca
-lls":[]}}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:40:48.465046+00:00","event":"model_request","request_id":"e6059e16c2814b30bc779033
-41660ea8","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"Q
-wen3-8B-Local","fallback_reason":null,"messages":[{"role":"user","name":null,"tool_call_id":null,"content":"{\"mode\":\"replan\",\"ta
-sk_definition\":{\"schema_version\":\"1.0\",\"original_request\":\"鍙妫€鏌ヨ繖涓?Rigby2D 椤圭洰锛屾鎷」鐩粨鏋勩€侀楠煎眰绾с€佹彃妲戒俊鎭拰鍔ㄧ敾姒傚喌銆備笉寰椾慨鏀广€佸
-鍑恒€佸垹闄ゆ垨瑕嗙洊浠讳綍鏂囦欢銆俓",\"goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots, and animation inventor
-y without edits.\",\"scope\":[\"D:\\\\AIProjects\\\\RigbyProjects\\\\TestCharacter_AgentDemo_20261230-151148\\\\Output\\\\Character.r
-igby\",\"Project structure\",\"Rig and bone hierarchy\",\"Slots and attachments\",\"Animation inventory\"],\"constraints\":[\"Read-on
-ly inspection only.\",\"Do not modify project files.\",\"Do not create, delete, export, or overwrite files.\",\"Use only tools permit
-ted by the local read-only permission policy.\",\"When a tool result is stored, use read_tool_result to retrieve only required fields
- and paginated slices.\"],\"expected_artifacts\":[\"A concise project inspection summary.\",\"A summary of the rig and animation inve
-ntory.\"],\"acceptance_criteria\":[\"The report is based on actual MCP inspection results.\",\"No project or PSD file is modified.\"]
-,\"risk_level\":\"low\",\"allowed_operations\":[\"inspect\"],\"clarification_required\":false,\"clarification_questions\":[]},\"curre
-nt_plan\":{\"schema_version\":\"1.0\",\"task_goal\":\"Inspect the Rigby2D project and summarize its structure, rig hierarchy, slots,
-and animation inventory without edits.\",\"rationale\":\"This sequence systematically examines the project's core components while re
-specting read-only constraints. Each step builds on prior findings to ensure comprehensive yet compliant inspection.\",\"steps\":[{\"
-step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to identify file organization and folder hierarc
-hy\",\"depends_on\":[],\"expected_outputs\":[\"Directory structure diagram\",\"List of top-level files\"],\"verification_criteria\":[
-\"Output shows only existing files\",\"No new files created\"],\"risk_notes\":[\"Ensure no directory traversal attempts\"]},{\"step_i
-d\":\"b_inspect_rig_hierarchy\",\"objective\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"depends_on\":[\"a_ins
-pect_project_structure\"],\"expected_outputs\":[\"Bone hierarchy tree\",\"Joint connection diagram\"],\"verification_criteria\":[\"Hi
-erarchy matches file contents\",\"No structural modifications\"],\"risk_notes\":[\"Verify file access permissions\"]},{\"step_id\":\"
-c_inspect_slots_attachments\",\"objective\":\"Identify slot definitions and attachment points in the rig\",\"depends_on\":[\"b_inspec
-t_rig_hierarchy\"],\"expected_outputs\":[\"Slot name list\",\"Attachment point coordinates\"],\"verification_criteria\":[\"Slots matc
-h rigby file definitions\",\"No new slots created\"],\"risk_notes\":[\"Confirm slot data accessibility\"]},{\"step_id\":\"d_inspect_a
-nimation_inventory\",\"objective\":\"Catalog all animations in the project directory\",\"depends_on\":[\"a_inspect_project_structure\
-"],\"expected_outputs\":[\"Animation file list\",\"Animation type distribution\"],\"verification_criteria\":[\"Files exist in specifi
-ed location\",\"No file modifications\"],\"risk_notes\":[\"Ensure animation file format recognition\"]},{\"step_id\":\"e_compile_summ
-ary\",\"objective\":\"Aggregate findings into a structured inspection report\",\"depends_on\":[\"d_inspect_animation_inventory\",\"c_
-inspect_slots_attachments\",\"b_inspect_rig_hierarchy\"],\"expected_outputs\":[\"Structured summary document\",\"Key metrics table\"]
-,\"verification_criteria\":[\"Consistent with inspection data\",\"No additional analysis performed\"],\"risk_notes\":[\"Maintain read
--only output format\"]}],\"replan_rationale\":\"\",\"revision\":1},\"execution_feedback\":\"Step b_inspect_rig_hierarchy failed. Obje
-ctive: Analyze the Character.rigby file's bone hierarchy structure. Observed result: ValueError: Invalid JSON arguments for tool 'rea
-d_tool_result'.. Do not assume the step succeeded. Propose a revised plan.\",\"current_state\":{\"completed_step_ids\":[\"a_inspect_p
-roject_structure\"],\"failed_step_id\":\"b_inspect_rig_hierarchy\",\"failed_step_objective\":\"Analyze the Character.rigby file's bon
-e hierarchy structure\",\"step_reports\":[{\"step_id\":\"a_inspect_project_structure\",\"objective\":\"Scan the project directory to
-identify file organization and folder hierarchy\",\"plan_revision\":1,\"status\":\"completed\",\"tool_calls\":2,\"tool_calls_succeede
-d\":2,\"tool_calls_failed\":0,\"final_message\":\"**Rigby2D Project Inspection Summary**  \\n\\n1. **Project Structure**  \\n   - The
- primary project file is `Character.rigby`, located at `D:\\\\\\\\AIProjects\\\\\\\\RigbyProjects\\\\\\\\TestCharacter_AgentDemo_2026
-1230-151148\\\\\\\\Output\\\\\\\\Character.rigby`.  \\n   - No directory structure or additional files were explicitly listed in the
-inspection results.  \\n\\n2. **Rig and Bone Hierarchy**  \\n   - **Bones**: 36 bones are defined in the rig.  \\n   - **Constraints*
-*: 4 inverse-kinematics (IK) constraints are present:  \\n     - `ik_hand_l`  \\n     - `ik_foot_l`  \\n     - `ik_hand_r`  \\n     -
- `ik_foot_r`  \\n\\n3. **Slots and Attachments**  \\n   - **Slots**: 51 slots are defined, likely representing attachment points for
-textures or UI elements.  \\n   - **Skins**: 1 skin (`default`) is associated with the rig.  \\n\\n4. **Animation Inventory**  \\n
-- **Animations**: 1 animation named `idle` is recorded:  \\n     - **Duration**: 4 seconds  \\n     - **Timelines**: 16 timelines (li
-kely representing motion paths or keyframe sequences)  \\n   - **Events**: No events are recorded.  \\n\\n5. **Additional Metadata**
- \\n   - **Film Output Settings**:  \\n     - Resolution: 1920脳1080  \\n     - Frame rate: 30 FPS  \\n     - Background: Transparent
- \\n   - **Format**: Rigby2D format (`rigby-snapshot/1`).  \\n   - **Version**: `rigby-snapshot/1`.  \\n\\nNo modifications or file o
-perations were performed during the inspection. The results are based solely on the provided tool outputs.\",\"finish_reason\":\"stop
-\",\"artifact_manifests\":[{\"artifact_id\":\"2b062e7efc0dd3091d3270320ef8f396a7d42fd25ff7986c5169013e4c739778\",\"task_id\":\"readon
-ly-inspection-20270101081518574741\",\"step_id\":\"a_inspect_project_structure\",\"tool_call_id\":\"5jnsXA3FFPEqcZVHbvNxPxGf4YJKYxse\
-",\"tool_name\":\"inspect_project\",\"sha256\":\"0b16b93f1e3b4e63d608154afff738409ec8fe3535e5b94aea374f3c6716ac43\",\"size_bytes\":21
-45,\"top_level_keys\":[\"content\",\"isError\",\"structuredContent\",\"tool\"]}]},{\"step_id\":\"b_inspect_rig_hierarchy\",\"objectiv
-e\":\"Analyze the Character.rigby file's bone hierarchy structure\",\"plan_revision\":1,\"status\":\"failed\",\"tool_calls\":1,\"tool
-_calls_succeeded\":1,\"tool_calls_failed\":0,\"final_message\":\"\",\"error\":\"ValueError: Invalid JSON arguments for tool 'read_too
-l_result'.\"}],\"remaining_step_ids\":[\"b_inspect_rig_hierarchy\",\"c_inspect_slots_attachments\",\"d_inspect_animation_inventory\",
-\"e_compile_summary\"]},\"instructions\":\"Revise only what is necessary. Preserve completed work where appropriate. Account for fail
-ures and new evidence. Explain the changes in replan_rationale.\"}","tool_calls":[]},{"role":"user","name":null,"tool_call_id":null,"
-content":"The previous plan response was truncated. Discard it and regenerate the entire plan as one complete raw JSON object. Do not
- continue or append to the partial response. Follow the exact planning schema and all original task constraints.","tool_calls":[]},{"
-role":"user","name":null,"tool_call_id":null,"content":"The previous plan response was truncated. Discard it and regenerate the entir
-e plan as one complete raw JSON object. Do not continue or append to the partial response. Follow the exact planning schema and all o
-riginal task constraints.","tool_calls":[]}],"tools":[{"name":"request_model_escalation","description":"Request escalation to a stron
-ger model when the current model cannot make sufficient progress. This request does not execute project tools or perform external sid
-e effects."}]}
-{"schema_version":"1.0","timestamp":"2027-01-01T08:42:03.028786+00:00","event":"model_response","request_id":"e6059e16c2814b30bc77903
-341660ea8","phase":"planning","task_id":"readonly-inspection-20270101081518574741","tier":"local","provider":"llama.cpp","model_id":"
-Qwen3-8B-Local","duration_ms":74563,"finish_reason":"length","usage":{"completion_tokens":378,"prompt_tokens":2478,"total_tokens":285
-6,"prompt_tokens_details":{"cached_tokens":2428}},"message":{"role":"assistant","name":null,"tool_call_id":null,"content":"","tool_ca
-lls":[]}}
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+...skipping...
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
 
 
-PS D:\AIProjects\Rigby2D-Agent>
+ ---------------------------------------------------------------------------
+
+                          LINE EDITING
+
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+...skipping...
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
+
+
+ ---------------------------------------------------------------------------
+
+                          LINE EDITING
+
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+...skipping...
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
+
+
+ ---------------------------------------------------------------------------
+
+                          LINE EDITING
+
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+...skipping...
+
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+...skipping...
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+...skipping...
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+...skipping...
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+/bin/sh: -c: line 1: unexpected EOF while looking for matching `"'
+...skipping...
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+...skipping...
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+/bin/sh: -c: line 1: unexpected EOF while looking for matching `"'
+...skipping...
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+/bin/sh: -c: line 1: syntax error near unexpected token `)'
+/bin/sh: -c: line 1: `lessecho -p0x22 -d0x22 -e\\ -n0x3b -n0x20 -n0x2a -n0x3f -n0x9 -n0xa -n0x27 -n0x22 -n0x28 -n0x29 -n0x3c -n0x3e -n0x5b -n0x5d -n0x7c -n0x26 -n0x5e -n0x60 -n0x23 -n0x5c -n0x24 -n0x25 -n0x3d -n0x7e -n0x7b -n0x7d -n0x2c -- 0)'
+...skipping...
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+...skipping...
+                  Set the width of the -J status column to N characters.
+                --status-line
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
+
+
+ ---------------------------------------------------------------------------
+
+                          LINE EDITING
+
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+
+
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+/bin/sh: -c: line 1: unexpected EOF while looking for matching `"'
+                   SUMMARY OF LESS COMMANDS
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+/bin/sh: -c: line 1: syntax error near unexpected token `)'
+/bin/sh: -c: line 1: `lessecho -p0x22 -d0x22 -e\\ -n0x3b -n0x20 -n0x2a -n0x3f -n0x9 -n0xa -n0x27 -n0x22 -n0x28 -n0x29 -n0x3c -n0x3e -n0x5b -n0x5d -n0x7c -n0x26 -n0x5e -n0x60 -n0x23 -n0x5c -n0x24 -n0x25 -n0x3d -n0x7e -n0x7b -n0x7d -n0x2c -- 0)'
+...skipping...
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+...skipping...
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
+
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
+
+                           OPTIONS
+
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+                  Quit at end of file.
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+                  Copy to log file (standard input only).
+  -O [file]  .  --LOG-FILE=[file]
+                  Copy to log file (unconditionally overwrite).
+/bin/sh: -c: line 1: syntax error near unexpected token `)'
+/bin/sh: -c: line 1: `lessecho -p0x22 -d0x22 -e\\ -n0x3b -n0x20 -n0x2a -n0x3f -n0x9 -n0xa -n0x27 -n0x22 -n0x28 -n0x29 -n0x3c -n0x3e -n0x5b -n0x5d -n0x7c -n0x26 -n0x5e -n0x60 -n0x23 -n0x5c -n0x24 -n0x25 -n0x3d -n0x7e -n0x7b -n0x7d -n0x2c -- 0)'
+...skipping...
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+                  Copy to log file (standard input only).
+  -O [file]  .  --LOG-FILE=[file]
+                  Copy to log file (unconditionally overwrite).
+...skipping...
+
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
+
+                           OPTIONS
+
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+                  Quit at end of file.
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+                  Copy to log file (standard input only).
+  -O [file]  .  --LOG-FILE=[file]
+                  Copy to log file (unconditionally overwrite).
+
+
+                   SUMMARY OF LESS COMMANDS
+
+
+      Commands marked with * may be preceded by a number, N.
+      Notes in parentheses indicate the behavior if N is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           MOVING
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or N lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or N lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or N lines).
+  b  ^B  ESC-v      *  Backward one window (or N lines).
+  z                 *  Forward  one window (and set window to N).
+  w                 *  Backward one window (and set window to N).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to N).
+  u  ^U             *  Backward one half-window (and set half-window to N).
+  ESC-)  RightArrow *  Right one half screen width (or N positions).
+  ESC-(  LeftArrow  *  Left  one half screen width (or N positions).
+  ESC-}  ^RightArrow   Right to last column displayed.
+  ESC-{  ^LeftArrow    Left  to first column.
+  F                    Forward forever; like "tail -f".
+  ESC-F                Like F but stop when search pattern is found.
+  r  ^R  ^L            Repaint screen.
+  R                    Repaint screen, discarding buffered input.
+        ---------------------------------------------------
+        Default "window" is the screen height.
+        Default "half-window" is half of the screen height.
+ ---------------------------------------------------------------------------
+/bin/sh: -c: line 1: unexpected EOF while looking for matching `"'
+
+                          SEARCHING
+
+  /pattern          *  Search forward for (N-th) matching line.
+  ?pattern          *  Search backward for (N-th) matching line.
+  n                 *  Repeat previous search (for N-th occurrence).
+  N                 *  Repeat previous search in reverse direction.
+  ESC-n             *  Repeat previous search, spanning files.
+  ESC-N             *  Repeat previous search, reverse dir. & spanning files.
+  ESC-u                Undo (toggle) search highlighting.
+  ESC-U                Clear search highlighting.
+  &pattern          *  Display only matching lines.
+        ---------------------------------------------------
+        A search pattern may begin with one or more of:
+        ^N or !  Search for NON-matching lines.
+        ^E or *  Search multiple files (pass thru END OF FILE).
+        ^F or @  Start search at FIRST file (for /) or last file (for ?).
+        ^K       Highlight matches, but don't move (KEEP position).
+        ^R       Don't use REGULAR EXPRESSIONS.
+        ^S n     Search for match in n-th parenthesized subpattern.
+        ^W       WRAP search if no match found.
+ ---------------------------------------------------------------------------
+
+                           JUMPING
+
+  g  <  ESC-<       *  Go to first line in file (or line N).
+  G  >  ESC->       *  Go to last line in file (or line N).
+  p  %              *  Go to beginning of file (or N percent into file).
+  t                 *  Go to the (N-th) next tag.
+  T                 *  Go to the (N-th) previous tag.
+  {  (  [           *  Find close bracket } ) ].
+  }  )  ]           *  Find open bracket { ( [.
+  ESC-^F <c1> <c2>  *  Find close bracket <c2>.
+  ESC-^B <c1> <c2>  *  Find open bracket <c1>.
+        ---------------------------------------------------
+        Each "find close bracket" command goes forward to the close bracket
+          matching the (N-th) open bracket in the top line.
+        Each "find open bracket" command goes backward to the open bracket
+          matching the (N-th) close bracket in the bottom line.
+
+  m<letter>            Mark the current top line with <letter>.
+  M<letter>            Mark the current bottom line with <letter>.
+  '<letter>            Go to a previously marked position.
+  ''                   Go to the previous position.
+  ^X^X                 Same as '.
+  ESC-m<letter>        Clear a mark.
+        ---------------------------------------------------
+        A mark is any upper-case or lower-case letter.
+        Certain marks are predefined:
+             ^  means  beginning of the file
+             $  means  end of the file
+ ---------------------------------------------------------------------------
+
+                        CHANGING FILES
+
+  :e [file]            Examine a new file.
+  ^X^V                 Same as :e.
+  :n                *  Examine the (N-th) next file from the command line.
+  :p                *  Examine the (N-th) previous file from the command line.
+  :x                *  Examine the first (or N-th) file from the command line.
+  :d                   Delete the current file from the command line list.
+  =  ^G  :f            Print current file name.
+ ---------------------------------------------------------------------------
+
+                    MISCELLANEOUS COMMANDS
+
+  -<flag>              Toggle a command line option [see OPTIONS below].
+  --<name>             Toggle a command line option, by name.
+  _<flag>              Display the setting of a command line option.
+  __<name>             Display the setting of an option, by name.
+  +cmd                 Execute the less cmd each time a new file is examined.
+
+  !command             Execute the shell command with $SHELL.
+  #command             Execute the shell command, expanded like a prompt.
+  |Xcommand            Pipe file between current pos & mark X to shell command.
+  s file               Save input to a file.
+  v                    Edit the current file with $VISUAL or $EDITOR.
+  V                    Print version number of "less".
+ ---------------------------------------------------------------------------
+
+                           OPTIONS
+
+        Most options may be changed either on the command line,
+        or from within less by using the - or -- command.
+        Options may be given in one of two forms: either a single
+        character preceded by a -, or a name preceded by --.
+
+  -?  ........  --help
+                  Display help (from command line).
+  -a  ........  --search-skip-screen
+                  Search skips current screen.
+  -A  ........  --SEARCH-SKIP-SCREEN
+                  Search starts just after target line.
+  -b [N]  ....  --buffers=[N]
+                  Number of buffers.
+  -B  ........  --auto-buffers
+                  Don't automatically allocate buffers for pipes.
+  -c  ........  --clear-screen
+                  Repaint by clearing rather than scrolling.
+  -d  ........  --dumb
+                  Dumb terminal.
+  -D xcolor  .  --color=xcolor
+                  Set screen colors.
+  -e  -E  ....  --quit-at-eof  --QUIT-AT-EOF
+                  Quit at end of file.
+  -f  ........  --force
+                  Force open non-regular files.
+  -F  ........  --quit-if-one-screen
+                  Quit if entire file fits on first screen.
+  -g  ........  --hilite-search
+                  Highlight only last match for searches.
+  -G  ........  --HILITE-SEARCH
+                  Don't highlight any matches for searches.
+  -h [N]  ....  --max-back-scroll=[N]
+                  Backward scroll limit.
+  -i  ........  --ignore-case
+                  Ignore case in searches that do not contain uppercase.
+  -I  ........  --IGNORE-CASE
+                  Ignore case in all searches.
+  -j [N]  ....  --jump-target=[N]
+                  Screen position of target lines.
+  -J  ........  --status-column
+                  Display a status column at left edge of screen.
+  -k [file]  .  --lesskey-file=[file]
+                  Use a lesskey file.
+  -K  ........  --quit-on-intr
+                  Exit less in response to ctrl-C.
+  -L  ........  --no-lessopen
+                  Ignore the LESSOPEN environment variable.
+  -m  -M  ....  --long-prompt  --LONG-PROMPT
+                  Set prompt style.
+  -n .........  --line-numbers
+                  Suppress line numbers in prompts and messages.
+  -N .........  --LINE-NUMBERS
+                  Display line number at start of each line.
+  -o [file]  .  --log-file=[file]
+                  Copy to log file (standard input only).
+  -O [file]  .  --LOG-FILE=[file]
+                  Copy to log file (unconditionally overwrite).
+  -p [pattern]  --pattern=[pattern]
+                  Start at pattern (from command line).
+  -P [prompt]   --prompt=[prompt]
+                  Define new prompt.
+  -q  -Q  ....  --quiet  --QUIET  --silent --SILENT
+                  Quiet the terminal bell.
+  -r  -R  ....  --raw-control-chars  --RAW-CONTROL-CHARS
+                  Output "raw" control characters.
+  -s  ........  --squeeze-blank-lines
+                  Squeeze multiple blank lines.
+  -S  ........  --chop-long-lines
+                  Chop (truncate) long lines rather than wrapping.
+  -t [tag]  ..  --tag=[tag]
+                  Find a tag.
+  -T [tagsfile] --tag-file=[tagsfile]
+                  Use an alternate tags file.
+  -u  -U  ....  --underline-special  --UNDERLINE-SPECIAL
+                  Change handling of backspaces, tabs and carriage returns.
+  -V  ........  --version
+                  Display the version number of "less".
+  -w  ........  --hilite-unread
+                  Highlight first new line after forward-screen.
+  -W  ........  --HILITE-UNREAD
+                  Highlight first new line after any forward movement.
+  -x [N[,...]]  --tabs=[N[,...]]
+                  Set tab stops.
+  -X  ........  --no-init
+                  Don't use termcap init/deinit strings.
+  -y [N]  ....  --max-forw-scroll=[N]
+                  Forward scroll limit.
+  -z [N]  ....  --window=[N]
+                  Set size of window.
+  -" [c[c]]  .  --quotes=[c[c]]
+                  Set shell quote characters.
+  -~  ........  --tilde
+                  Don't display tildes after end of file.
+  -# [N]  ....  --shift=[N]
+                  Set horizontal scroll amount (0 = one half screen width).
+                --exit-follow-on-close
+                  Exit F command on a pipe when writer closes pipe.
+                --file-size
+                  Automatically determine the size of the input file.
+                --follow-name
+                  The F command changes files if the input file is renamed.
+                --header=[N[,M]]
+                  Use N lines and M columns to display file headers.
+                --incsearch
+                  Search file as each pattern character is typed in.
+                --intr=C
+                  Use C instead of ^X to interrupt a read.
+                --line-num-width=N
+                  Set the width of the -N line number field to N characters.
+                --modelines=N
+                  Read N lines from the input file and look for vim modelines.
+                --mouse
+                  Enable mouse input.
+                --no-keypad
+                  Don't send termcap keypad init/deinit strings.
+                --no-histdups
+                  Remove duplicates from command history.
+                --no-number-headers
+                  Don't give line numbers to header lines.
+                --no-search-headers
+                  Don't search in header lines or columns.
+                --no-vbell
+                  Disable the terminal's visual bell.
+                --redraw-on-quit
+                  Redraw final screen when quitting.
+                --rscroll=C
+                  Set the character used to mark truncated lines.
+                --save-marks
+                  Retain marks across invocations of less.
+                --search-options=[EFKNRW-]
+                  Set default options for every search.
+                --show-preproc-errors
+                  Display a message if preprocessor exits with an error status.
+                --proc-backspace
+                  Process backspaces for bold/underline.
+                --SPECIAL-BACKSPACE
+                  Treat backspaces as control characters.
+                --proc-return
+                  Delete carriage returns before newline.
+                --SPECIAL-RETURN
+                  Treat carriage returns as control characters.
+                --proc-tab
+                  Expand tabs to spaces.
+                --SPECIAL-TAB
+                  Treat tabs as control characters.
+                --status-col-width=N
+                  Set the width of the -J status column to N characters.
+                --status-line
+                  Highlight or color the entire line containing a mark.
+                --use-backslash
+                  Subsequent options use backslash as escape char.
+                --use-color
+                  Enables colored text.
+                --wheel-lines=N
+                  Each click of the mouse wheel moves N lines.
+                --wordwrap
+                  Wrap lines at spaces.
+
+
+ ---------------------------------------------------------------------------
+
+                          LINE EDITING
+
+        These keys can be used to edit text being entered
+        on the "command line" at the bottom of the screen.
+
+ RightArrow ..................... ESC-l ... Move cursor right one character.
+ LeftArrow ...................... ESC-h ... Move cursor left one character.
+ ctrl-RightArrow  ESC-RightArrow  ESC-w ... Move cursor right one word.
+ ctrl-LeftArrow   ESC-LeftArrow   ESC-b ... Move cursor left one word.
+ HOME ........................... ESC-0 ... Move cursor to start of line.
+ END ............................ ESC-$ ... Move cursor to end of line.
+ BACKSPACE ................................ Delete char to left of cursor.
+ DELETE ......................... ESC-x ... Delete char under cursor.
+ ctrl-BACKSPACE   ESC-BACKSPACE ........... Delete word to left of cursor.
+ ctrl-DELETE .... ESC-DELETE .... ESC-X ... Delete word under cursor.
+ ctrl-U ......... ESC (MS-DOS only) ....... Delete entire line.
+ UpArrow ........................ ESC-k ... Retrieve previous command line.
+ DownArrow ...................... ESC-j ... Retrieve next command line.
+ TAB ...................................... Complete filename & cycle.
+ SHIFT-TAB ...................... ESC-TAB   Complete filename & reverse cycle.
+ ctrl-L ................................... Complete filename, list all.
+HELP -- END -- Press g to see it again, or q when done
