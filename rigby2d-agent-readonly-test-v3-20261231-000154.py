@@ -68,6 +68,7 @@ async def main():
         from rigby2d_agent.tool_retriever import ToolRetriever
         from rigby2d_agent.task_verifier import TaskVerifier
         from rigby2d_agent.execution_controller import ExecutionController
+        from rigby2d_agent.task_state import TaskStateStore
 
         print("[1/6] 初始化本地模型协调器")
         llm = build_model_tier_coordinator_from_env()
@@ -102,6 +103,7 @@ async def main():
                 "Do not modify project files.",
                 "Do not create, delete, export, or overwrite files.",
                 "Use only tools permitted by the local read-only permission policy.",
+                "When a tool result is stored, use read_tool_result to retrieve only required fields and paginated slices.",
             ],
             "expected_artifacts": [
                 "A concise project inspection summary.",
@@ -133,6 +135,10 @@ async def main():
         verifier = TaskVerifier(runtime)
 
         print("[5/6] 启动 Agent，只读权限")
+        state_root = PROJECT.parent / "Rigby2D-Agent-runtime"
+        task_state_store = TaskStateStore(state_root / "task_state")
+        result["task_state_directory"] = str(task_state_store.directory)
+        result["tool_result_directory"] = str(state_root / "tool_results")
         controller = ExecutionController(
             llm_client=llm,
             mcp_runtime=runtime,
@@ -140,21 +146,24 @@ async def main():
             task_understanding=None,
             dynamic_planner=planner,
             task_verifier=verifier,
-            max_steps=2,
+            task_state_store=task_state_store,
+            max_steps=6,
             max_replans=1,
             top_k=5,
-            max_rounds_per_step=2,
-            max_tool_calls_per_step=2,
+            max_rounds_per_step=8,
+            max_tool_calls_per_step=8,
             allow_project_edits=False,
             allow_destructive_actions=False,
             temperature=0.1,
             max_output_tokens=1400,
         )
 
+        task_id = "readonly-inspection-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+        result["task_id"] = task_id
         report = await controller.run(
             task,
             project_path=str(PROJECT_FILE),
-            task_id="readonly-inspection-" + datetime.now().strftime("%Y%m%d%H%M%S"),
+            task_id=task_id,
         )
 
         report_data = report.to_dict()
