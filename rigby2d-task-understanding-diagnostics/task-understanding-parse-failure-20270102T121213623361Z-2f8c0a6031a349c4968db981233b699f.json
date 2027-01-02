@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "timestamp_utc": "2027-01-02T12:12:13.623361+00:00",
+  "finish_reason": null,
+  "usage": null,
+  "content_length": 13,
+  "content": "{invalid json"
+}

@@ -1,222 +1,249 @@
+PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> $Patch | & $Python -
-GIT_BLOB src/rigby2d_agent/dynamic_planner.py 6fdc180b4b1aa65037daee2b460e3603ab9773b4
-GIT_BLOB src/rigby2d_agent/execution_controller.py 9dd3845037ad6b15a7cf0aafe0fac5bddc46770b
-GIT_BLOB tests/test_dynamic_planner.py c65f4f99461ca66190d301f9f4f9e97625984e68
-GIT_BLOB tests/test_execution_controller.py eb5076c0dde6c694e0e4e8e79a1b5ecb6a541fa3
-AST_OK src/rigby2d_agent/dynamic_planner.py
-AST_OK src/rigby2d_agent/execution_controller.py
-AST_OK tests/test_dynamic_planner.py
-AST_OK tests/test_execution_controller.py
-FILES_WRITTEN 4
-PY_COMPILE_PASS
-D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
-The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n=== DIFF CHECK ==="
 
-  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
-.................................F.............                                                                                [100%]
-============================================================= FAILURES ==============================================================
-___________________________________ test_replan_prompt_uses_compacted_state_and_bounded_feedback ____________________________________
-
-    def test_replan_prompt_uses_compacted_state_and_bounded_feedback():
-        planner, client = planner_for()
-        original = run(planner.plan(make_task()))
-        client.content = json.dumps(make_payload(
-            replan_rationale="Continue with the remaining work."
-        ))
-
-        reports = [
-            {
-                "step_id": f"step_{index}",
-                "status": "failed" if index == 11 else "completed",
-                "final_message": "x" * 3000,
-                "artifact_manifests": [{
-                    "artifact_id": f"artifact_{index}",
-                    "tool_name": "inspect_project",
-                    "sha256": "b" * 64,
-                    "size_bytes": 1024,
-                    "raw_result": "large raw result",
-                }],
-            }
-            for index in range(12)
-        ]
-
->       run(planner.replan(
-            make_task(),
-            original,
-            "failure details " * 500,
-            current_state={
-                "completed_step_ids": [f"step_{i}" for i in range(11)],
-                "failed_step_id": "step_11",
-                "remaining_step_ids": ["retry"],
-                "step_reports": reports,
-            },
-        ))
-
-tests\test_dynamic_planner.py:510:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-tests\test_dynamic_planner.py:85: in run
-    return asyncio.run(coro)
-           ^^^^^^^^^^^^^^^^^
-C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:195: in run
-    return runner.run(main)
-           ^^^^^^^^^^^^^^^^
-C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:118: in run
-    return self._loop.run_until_complete(task)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-C:\Users\z1752\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:691: in run_until_complete
-    return future.result()
-           ^^^^^^^^^^^^^^^
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-
-self = <rigby2d_agent.dynamic_planner.DynamicPlanner object at 0x000001CCD4CDDA60>
-task = TaskDefinition(schema_version='1.0', original_request='Create a character animation.', goal='Create a character animat...tly.',), risk_level='medium', allowed_operations=('modify',), clarification_required=False, clarification_questions=())
-current_plan = ExecutionPlan(schema_version='1.1', task_goal='Create a character animation.', rationale='Inspect prerequisites before...t.',), risk_notes=('Preserve existing rig relationships.',), verification_checks=())), replan_rationale='', revision=1)
-execution_feedback = 'failure details failure details failure details failure details failure details failure details failure details failu...tails failure details failure details failure details failure details failure details failure details failure details '
-current_state = {'completed_step_ids': ['step_0', 'step_1', 'step_2', 'step_3', 'step_4', 'step_5', ...], 'failed_step_id': 'step_11',...oject', 'sha256': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'size_bytes': 1024, ...}]}, ...]}
-escalation_session = None, task_id = None, tool_capabilities = None
-
-    async def replan(
-        self,
-        task: TaskDefinition,
-        current_plan: ExecutionPlan,
-        execution_feedback: str,
-        *,
-        current_state: Mapping[str, Any] | None = None,
-        escalation_session=None,
-        task_id: str | None = None,
-        tool_capabilities: Mapping[str, Any] | None = None,
-    ) -> ExecutionPlan:
-        """Generate a revised plan using execution feedback and current state."""
-        self._validate_task(task)
-
-        if not isinstance(current_plan, ExecutionPlan):
-            raise TypeError("current_plan must be an ExecutionPlan")
-
-        if current_plan.task_goal != task.goal:
-            raise PlanningError(
-                "Current plan does not belong to this task goal"
-            )
-
-        feedback = _require_text(
-            execution_feedback,
-            "execution_feedback",
-            max_length=20000,
-        )
-
-        prompt_state: dict[str, Any] = {}
-        if current_state is not None:
-            if not isinstance(current_state, Mapping):
-                raise TypeError("current_state must be a mapping or None")
-            try:
-                json.dumps(
-                    dict(current_state),
-                    ensure_ascii=False,
-                    allow_nan=False,
-                )
-                prompt_state = _compact_replan_state(current_state)
-                state_json = json.dumps(
-                    prompt_state,
-                    ensure_ascii=False,
-                    allow_nan=False,
-                )
-            except (TypeError, ValueError) as exc:
-                raise PlanningError(
-                    f"current_state must be JSON serializable: {exc}"
-                ) from exc
-            if len(state_json) > 12000:
-                raise PlanningError(
-                    "Compacted current_state exceeds 12000 characters"
-                )
-
-        if len(feedback) > 1200:
-            feedback = feedback[:1200] + " ...[truncated]"
-
-        user_content = json.dumps(
-            {
-                "mode": "replan",
-                "task_definition": task.to_dict(),
-                "available_tool_capabilities": _normalize_tool_capabilities(tool_capabilities),
-                "current_plan": current_plan.to_dict(),
-                "execution_feedback": feedback,
-                "current_state": prompt_state,
-                "instructions": (
-                    "Revise only what is necessary. Preserve completed work "
-                    "where appropriate. Account for failures and new evidence. "
-                    "Keep independent remaining objectives independent; do not "
-                    "chain them unless one truly requires another's output. "
-                    "Do not claim unavailable evidence was obtained. "
-                    "Explain the changes in replan_rationale."
-                ),
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-
-        revised_plan = await self._request_plan(
-            user_content=user_content,
-            task=task,
-            revision=current_plan.revision + 1,
-            is_replan=True,
-            escalation_session=escalation_session,
-            task_id=task_id,
-        )
-
-        completed_ids = prompt_state.get("completed_step_ids", [])
-        if not isinstance(completed_ids, list):
-            raise PlanningError(
-                "completed_step_ids must be an array"
-            )
-        if (
-            any(not isinstance(item, str) or not item for item in completed_ids)
-            or len(completed_ids) != len(set(completed_ids))
-        ):
-            raise PlanningError(
-                "completed_step_ids contains invalid or duplicate IDs"
-            )
-
-        original_by_id = {
-            item.step_id: item for item in current_plan.steps
-        }
-        revised_by_id = {
-            item.step_id: item for item in revised_plan.steps
-        }
-
-        for completed_id in completed_ids:
-            original_step = original_by_id.get(completed_id)
-            revised_step = revised_by_id.get(completed_id)
-            if original_step is None:
->               raise PlanningError(
-                    "Completed step is not present in the current plan: "
-                    + completed_id
-                )
-E               rigby2d_agent.dynamic_planner.PlanningError: Completed step is not present in the current plan: step_0
-
-src\rigby2d_agent\dynamic_planner.py:933: PlanningError
-====================================================== short test summary info ======================================================
-FAILED tests/test_dynamic_planner.py::test_replan_prompt_uses_compacted_state_and_bounded_feedback - rigby2d_agent.dynamic_planner.PlanningError: Completed step is not present in the current plan: step_0
-1 failed, 46 passed in 0.55s
-PATCH_FAILED_ROLLING_BACK
-ROLLED_BACK tests/test_execution_controller.py
-ROLLED_BACK tests/test_dynamic_planner.py
-ROLLED_BACK src/rigby2d_agent/execution_controller.py
-ROLLED_BACK src/rigby2d_agent/dynamic_planner.py
-Traceback (most recent call last):
-  File "<stdin>", line 804, in <module>
-  File "<stdin>", line 34, in require
-RuntimeError: PYTEST_FAILED: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q tests/test_dynamic_planner.py
-PS D:\AIProjects\Rigby2D-Agent> $PatchExitCode = $LASTEXITCODE
+=== DIFF CHECK ===
+PS D:\AIProjects\Rigby2D-Agent> git diff --check
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+PS D:\AIProjects\Rigby2D-Agent> if ($LASTEXITCODE -ne 0) { throw "DIFF_CHECK_FAILED" }
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> if ($PatchExitCode -ne 0) {
->>     throw "SCHEMA_11_PATCH_FAILED exit=$PatchExitCode"
->> }
-SCHEMA_11_PATCH_FAILED exit=1
-所在位置 行:2 字符: 5
-+     throw "SCHEMA_11_PATCH_FAILED exit=$PatchExitCode"
-+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (SCHEMA_11_PATCH_FAILED exit=1:String) [], RuntimeException
-    + FullyQualifiedErrorId : SCHEMA_11_PATCH_FAILED exit=1
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n=== CONTROLLER DIFF ==="
+
+=== CONTROLLER DIFF ===
+PS D:\AIProjects\Rigby2D-Agent> git diff --unified=4 -- src/rigby2d_agent/execution_controller.py
+warning: in the working copy of 'src/rigby2d_agent/execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+diff --git a/src/rigby2d_agent/execution_controller.py b/src/rigby2d_agent/execution_controller.py
+index 4beaf11..09692c6 100644
+--- a/src/rigby2d_agent/execution_controller.py
++++ b/src/rigby2d_agent/execution_controller.py
+@@ -47,10 +47,17 @@ class ExecutionControllerError(RuntimeError):
+ class NoToolsRetrievedError(ExecutionControllerError):
+     """Raised when retrieval produces no executable tools."""
+
+
+-def _build_step_verification(step, evidence):
+-    """Build conservative criterion-level verification evidence."""
++def _build_step_verification(
++    step,
++    evidence,
++    *,
++    tool_result_store=None,
++    task_id=None,
++    step_id=None,
++):
++    """Build conservative criterion evidence and execute registered checks."""
+     if not isinstance(evidence, Mapping):
+         evidence = {}
+
+     criteria = tuple(
+@@ -58,15 +65,17 @@ def _build_step_verification(step, evidence):
+         if isinstance(item, str) and item.strip()
+     )
+
+     manifests = evidence.get("artifact_manifests", [])
++    if not isinstance(manifests, (list, tuple)):
++        manifests = []
++
+     artifact_ids = []
+-    if isinstance(manifests, (list, tuple)):
+-        for item in manifests:
+-            if isinstance(item, Mapping):
+-                artifact_id = item.get("artifact_id")
+-                if isinstance(artifact_id, str) and artifact_id:
+-                    artifact_ids.append(artifact_id)
++    for item in manifests:
++        if isinstance(item, Mapping):
++            artifact_id = item.get("artifact_id")
++            if isinstance(artifact_id, str) and artifact_id:
++                artifact_ids.append(artifact_id)
+
+     succeeded = evidence.get("tool_calls_succeeded")
+     if (
+         isinstance(succeeded, bool)
+@@ -79,8 +88,93 @@ def _build_step_verification(step, evidence):
+     event_count = (
+         len(events) if isinstance(events, (list, tuple)) else None
+     )
+
++    check_results = []
++    for check in getattr(step, "verification_checks", ()):
++        check_id = getattr(check, "check_id", None)
++        check_type = getattr(check, "check_type", None)
++        criterion_index = getattr(
++            check, "acceptance_criterion_index", None
++        )
++
++        result = {
++            "check_id": check_id,
++            "check_type": check_type,
++            "acceptance_criterion_index": criterion_index,
++            "status": "failed",
++            "reason": "The registered check could not be verified.",
++            "artifact_id": None,
++        }
++
++        if check_type != "artifact_manifest_exists":
++            result["reason"] = "Unsupported verification check."
++            check_results.append(result)
++            continue
++
++        if (
++            not isinstance(task_id, str)
++            or not task_id
++            or not isinstance(step_id, str)
++            or not step_id
++            or tool_result_store is None
++            or not callable(getattr(tool_result_store, "manifest", None))
++        ):
++            result["reason"] = (
++                "Task identity or manifest verification service is unavailable."
++            )
++            check_results.append(result)
++            continue
++
++        matching = [
++            item for item in manifests
++            if isinstance(item, Mapping)
++            and item.get("task_id") == task_id
++            and item.get("step_id") == step_id
++            and isinstance(item.get("artifact_id"), str)
++        ]
++
++        verified = None
++        errors = []
++        for candidate in matching:
++            artifact_id = candidate["artifact_id"]
++            try:
++                canonical = tool_result_store.manifest(
++                    task_id, artifact_id
++                )
++                if canonical != dict(candidate):
++                    errors.append(
++                        "Stored manifest metadata does not match recorded evidence."
++                    )
++                    continue
++                verified = artifact_id
++                break
++            except Exception as exc:
++                errors.append(
++                    "{}: {}".format(type(exc).__name__, exc)
++                )
++
++        if verified is not None:
++            result.update({
++                "status": "passed",
++                "reason": (
++                    "Manifest was reloaded and its result integrity "
++                    "metadata was verified for this task and step."
++                ),
++                "artifact_id": verified,
++            })
++        elif not matching:
++            result["reason"] = (
++                "No artifact manifest is recorded for this task and step."
++            )
++        else:
++            result["reason"] = (
++                "No matching manifest passed integrity verification: "
++                + "; ".join(errors[:3])
++            )
++
++        check_results.append(result)
++
+     return {
+         "status": "needs_review",
+         "method": "evidence_inventory",
+         "criteria": [
+@@ -93,16 +187,24 @@ def _build_step_verification(step, evidence):
+                 ),
+             }
+             for criterion in criteria
+         ],
++        "checks": check_results,
+         "evidence_summary": {
+             "tool_calls_succeeded": succeeded,
+             "artifact_ids": artifact_ids[:32],
+             "artifact_read_event_count": event_count,
++            "checks_passed": sum(
++                item["status"] == "passed" for item in check_results
++            ),
++            "checks_failed": sum(
++                item["status"] == "failed" for item in check_results
++            ),
+         },
+         "reason": (
+-            "Execution evidence is recorded, but successful tool calls "
+-            "do not independently prove the step criteria."
++            "Registered evidence checks are reported separately. "
++            "Passing an artifact manifest check does not prove a "
++            "natural-language acceptance criterion."
+         ),
+     }
+
+
+@@ -1131,12 +1233,15 @@ class ExecutionController:
+                     persisted_evidence.get("step_verification")
+                     if isinstance(persisted_evidence, Mapping)
+                     else None
+                 )
+-                if not isinstance(persisted_verification, Mapping):
+-                    persisted_verification = _build_step_verification(
+-                        step, persisted_evidence
+-                    )
++                persisted_verification = _build_step_verification(
++                    step,
++                    persisted_evidence,
++                    tool_result_store=self.tool_result_store,
++                    task_id=task_id,
++                    step_id=step.step_id,
++                )
+                 reports.append({
+                     "step_id": step.step_id,
+                     "objective": step.objective,
+                     "plan_revision": plan.revision,
+@@ -1395,8 +1500,11 @@ class ExecutionController:
+                             else []
+                         ),
+                         "artifact_read_events": persisted_events,
+                     },
++                    tool_result_store=self.tool_result_store,
++                    task_id=task_id,
++                    step_id=step.step_id,
+                 )
+                 step_record["verification"] = step_verification
+
+                 step_record.update({
+@@ -1988,8 +2096,11 @@ class ExecutionController:
+                             "artifact_read_events": failure_audit.get(
+                                 "events", []
+                             ),
+                         },
++                        tool_result_store=self.tool_result_store,
++                        task_id=task_id,
++                        step_id=step.step_id,
+                     )
+                     step_record["verification"] = step_verification
+
+                     # Keep raw failure counters unchanged. A read failure is
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n=== NEW TEST NAMES ==="
+
+=== NEW TEST NAMES ===
+PS D:\AIProjects\Rigby2D-Agent> git diff --unified=0 -- tests/test_execution_controller.py |
+>>     Select-String '^\+def test_|^\+async def test_'
+warning: in the working copy of 'tests/test_execution_controller.py', LF will be replaced by CRLF the next time Git touches it
+
++def test_artifact_manifest_check_reloads_and_verifies_matching_step(tmp_path):
++def test_artifact_manifest_check_rejects_wrong_step_and_missing_store(tmp_path):
++def test_artifact_manifest_check_rejects_corrupted_artifact(tmp_path):
+
 
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> Write-Host "SCHEMA_11_PATCH_AND_TEST_PASS"
+PS D:\AIProjects\Rigby2D-Agent> Write-Host "`n=== STATUS ==="
+
+=== STATUS ===
+PS D:\AIProjects\Rigby2D-Agent> git status --short
+ M src/rigby2d_agent/execution_controller.py
+ M tests/test_execution_controller.py
+PS D:\AIProjects\Rigby2D-Agent>
