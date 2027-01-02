@@ -1,10 +1,7 @@
 PS D:\AIProjects\Rigby2D-Agent> $ErrorActionPreference = "Stop"
 PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
-PS D:\AIProjects\Rigby2D-Agent>
 PS D:\AIProjects\Rigby2D-Agent> $Python = Join-Path (Get-Location) ".venv\Scripts\python.exe"
-PS D:\AIProjects\Rigby2D-Agent> if (-not (Test-Path -LiteralPath $Python)) {
->>     throw "Python不存在：$Python"
->> }
+PS D:\AIProjects\Rigby2D-Agent> if (-not (Test-Path -LiteralPath $Python)) { throw "Python不存在" }
 PS D:\AIProjects\Rigby2D-Agent>
 PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >> import ast
@@ -16,78 +13,365 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >> from pathlib import Path
 >>
 >> root = Path.cwd()
->> cp = root / "src/rigby2d_agent/execution_controller.py"
->> tp = root / "tests/test_execution_controller.py"
+>> files = {
+>>     "loop": root / "src/rigby2d_agent/tool_execution_loop.py",
+>>     "state": root / "src/rigby2d_agent/task_state.py",
+>>     "controller": root / "src/rigby2d_agent/execution_controller.py",
+>>     "tests": root / "tests/test_execution_controller.py",
+>> }
+>> src = {k: p.read_text(encoding="utf-8") for k, p in files.items()}
 >>
->> controller = cp.read_text(encoding="utf-8")
->> tests = tp.read_text(encoding="utf-8")
+>> def once(key, old, new, label):
+>>     n = src[key].count(old)
+>>     if n != 1:
+>>         raise RuntimeError(f"ANCHOR_FAILED {label}: expected 1, got {n}")
+>>     src[key] = src[key].replace(old, new, 1)
 >>
->> def replace_once(source, old, new, label):
->>     count = source.count(old)
->>     if count != 1:
->>         raise RuntimeError(
->>             f"ANCHOR_CHECK_FAILED {label}: expected 1, got {count}"
->>         )
->>     return source.replace(old, new, 1)
+>> # ToolExecutionResult: expose the ordered event stream.
+>> once("loop",
+>> '''    artifact_read_failures: tuple[Mapping[str, Any], ...] = ()
 >>
->> # 1. Restore persisted audit data for completed steps on resume.
->> controller = replace_once(
->>     controller,
->>     '''                persisted_manifests = (
->>                     persisted_evidence.get("artifact_manifests", [])
->>                     if isinstance(persisted_evidence, Mapping)
->>                     else []
+>>     @property''',
+>> '''    artifact_read_failures: tuple[Mapping[str, Any], ...] = ()
+>>     artifact_read_events: tuple[Mapping[str, Any], ...] = ()
+>>
+>>     @property''',
+>> "loop_result_field")
+>>
+>> once("loop",
+>> '''        self._artifact_read_failures = []
+>>
+>>         self.tools = tuple(''',
+>> '''        self._artifact_read_failures = []
+>>         self._artifact_read_events = []
+>>
+>>         self.tools = tuple(''',
+>> "loop_init_events")
+>>
+>> once("loop",
+>> '''        self._artifact_read_failures = []
+>>         rounds = 0''',
+>> '''        self._artifact_read_failures = []
+>>         self._artifact_read_events = []
+>>         rounds = 0''',
+>> "loop_run_reset_events")
+>>
+>> once("loop",
+>> '''            "repeated_failure_blocked": repeated,
+>>         })
+>>
+>>     def _artifact_reads_snapshot''',
+>> '''            "repeated_failure_blocked": repeated,
+>>         })
+>>         self._artifact_read_events.append({
+>>             "audit_sequence": len(self._artifact_read_events) + 1,
+>>             "event_type": "read_failure",
+>>             "tool_call_id": tool_call.id,
+>>             "artifact_id": artifact_id if isinstance(artifact_id, str) else None,
+>>             "path": arguments.get("path", ""),
+>>             "offset": arguments.get("offset", 0),
+>>             "limit": arguments.get("limit", 100),
+>>             "max_bytes": arguments.get("max_bytes", 8192),
+>>             "repeated_failure_blocked": repeated,
+>>         })
+>>
+>>     def _artifact_reads_snapshot''',
+>> "loop_failure_event")
+>>
+>> once("loop",
+>> '''            artifact_read_failures=tuple(
+>>                 dict(item) for item in self._artifact_read_failures
+>>             ),
+>>         )''',
+>> '''            artifact_read_failures=tuple(
+>>                 dict(item) for item in self._artifact_read_failures
+>>             ),
+>>             artifact_read_events=tuple(
+>>                 dict(item) for item in self._artifact_read_events
+>>             ),
+>>         )''',
+>> "loop_result_events")
+>>
+>> once("loop",
+>> '''                        self._artifact_reads.append({
+>>                             "tool_call_id": tool_call.id,''',
+>> '''                        self._artifact_reads.append({
+>>                             "tool_call_id": tool_call.id,''',
+>> "loop_success_anchor")
+>>
+>> once("loop",
+>> '''                            ),
+>>                         })
+>>
+>>                         payload = {
+>>                             "ok": True,''',
+>> '''                            ),
+>>                         })
+>>                         self._artifact_read_events.append({
+>>                             "audit_sequence": len(self._artifact_read_events) + 1,
+>>                             "event_type": "read_success",
+>>                             "tool_call_id": tool_call.id,
+>>                             "artifact_id": artifact_id,
+>>                             "path": read_path,
+>>                             "offset": read_offset,
+>>                             "limit": read_limit,
+>>                             "max_bytes": read_max_bytes,
+>>                         })
+>>
+>>                         payload = {
+>>                             "ok": True,''',
+>> "loop_success_event")
+>>
+>> # TaskStateStore: append the event in the same atomic write as counters.
+>> once("state",
+>> '''        *,
+>>         expected_revision: int,
+>>     ) -> TaskState:
+>>         """Atomically persist one tool-call lifecycle event.''',
+>> '''        *,
+>>         expected_revision: int,
+>>         audit_event: Mapping[str, Any] | None = None,
+>>     ) -> TaskState:
+>>         """Atomically persist one tool-call lifecycle event and optional read audit.''',
+>> "state_signature")
+>>
+>> once("state",
+>> '''            if event == "started":
+>>                 item["tool_calls"] += 1
+>>             else:''',
+>> '''            if audit_event is not None:
+>>                 if event not in {"succeeded", "failed"}:
+>>                     raise TaskStateError(
+>>                         "Audit events require a terminal tool-call event."
+>>                     )
+>>                 if not isinstance(audit_event, Mapping):
+>>                     raise TaskStateError("audit_event must be a mapping.")
+>>                 event_copy = _json_copy(dict(audit_event), "audit_event")
+>>                 event_type = event_copy.get("event_type")
+>>                 if event_type not in {"read_success", "read_failure"}:
+>>                     raise TaskStateError("Invalid artifact read audit event.")
+>>                 if (event == "succeeded") != (event_type == "read_success"):
+>>                     raise TaskStateError("Audit event does not match tool outcome.")
+>>                 evidence = item.get("evidence")
+>>                 if evidence is None:
+>>                     evidence = {}
+>>                 if not isinstance(evidence, dict):
+>>                     raise TaskStateError("Step evidence is invalid.")
+>>                 evidence = dict(evidence)
+>>                 events = evidence.get("artifact_read_events", [])
+>>                 if not isinstance(events, list):
+>>                     raise TaskStateError("Artifact read event history is invalid.")
+>>                 event_copy["audit_sequence"] = len(events) + 1
+>>                 events = list(events)
+>>                 events.append(event_copy)
+>>                 evidence["artifact_read_events"] = events
+>>                 item["evidence"] = evidence
+>>
+>>             if event == "started":
+>>                 item["tool_calls"] += 1
+>>             else:''',
+>> "state_append_event")
+>>
+>> # Controller: deterministic failure-resolution evaluator.
+>> once("controller",
+>> '''class NoToolsRetrievedError(ExecutionControllerError):
+>>     """Raised when retrieval produces no executable tools."""
+>>
+>>
+>> @dataclass''',
+>> '''class NoToolsRetrievedError(ExecutionControllerError):
+>>     """Raised when retrieval produces no executable tools."""
+>>
+>>
+>> def _summarize_artifact_read_events(events):
+>>     """Resolve read failures only against later successes for the same artifact."""
+>>     if not isinstance(events, list):
+>>         return {"valid": False, "read_failure_count": 0,
+>>                 "unresolved_count": 0, "events": []}
+>>
+>>     normalized = []
+>>     failures = []
+>>     for index, raw in enumerate(events):
+>>         if not isinstance(raw, Mapping):
+>>             return {"valid": False, "read_failure_count": 0,
+>>                     "unresolved_count": 0, "events": []}
+>>         event = dict(raw)
+>>         kind = event.get("event_type")
+>>         if kind not in {"read_success", "read_failure"}:
+>>             return {"valid": False, "read_failure_count": 0,
+>>                     "unresolved_count": 0, "events": []}
+>>         sequence = event.get("audit_sequence")
+>>         if isinstance(sequence, bool) or not isinstance(sequence, int):
+>>             return {"valid": False, "read_failure_count": 0,
+>>                     "unresolved_count": 0, "events": []}
+>>         if index and sequence <= normalized[-1]["audit_sequence"]:
+>>             return {"valid": False, "read_failure_count": 0,
+>>                     "unresolved_count": 0, "events": []}
+>>         normalized.append(event)
+>>         if kind == "read_failure":
+>>             failures.append({
+>>                 "event": event,
+>>                 "resolved": False,
+>>                 "resolved_by_sequence": None,
+>>                 "same_request_retried_successfully": False,
+>>             })
+>>         else:
+>>             artifact_id = event.get("artifact_id")
+>>             if not isinstance(artifact_id, str) or not artifact_id:
+>>                 continue
+>>             for failure in failures:
+>>                 failed_event = failure["event"]
+>>                 if failure["resolved"]:
+>>                     continue
+>>                 if failed_event.get("artifact_id") != artifact_id:
+>>                     continue
+>>                 failure["resolved"] = True
+>>                 failure["resolved_by_sequence"] = sequence
+>>                 request_fields = ("path", "offset", "limit", "max_bytes")
+>>                 failure["same_request_retried_successfully"] = all(
+>>                     failed_event.get(field) == event.get(field)
+>>                     for field in request_fields
 >>                 )
->>                 reports.append({''',
->>     '''                persisted_manifests = (
->>                     persisted_evidence.get("artifact_manifests", [])
->>                     if isinstance(persisted_evidence, Mapping)
->>                     else []
->>                 )
->>                 persisted_reads = (
->>                     persisted_evidence.get("artifact_reads", [])
->>                     if isinstance(persisted_evidence, Mapping)
->>                     else []
->>                 )
->>                 persisted_read_failures = (
->>                     persisted_evidence.get("artifact_read_failures", [])
->>                     if isinstance(persisted_evidence, Mapping)
->>                     else []
->>                 )
->>                 reports.append({''',
->>     "resume_persisted_audit_load",
->> )
 >>
->> controller = replace_once(
->>     controller,
->>     '''                    "artifact_manifests": list(persisted_manifests),
->>                 })''',
->>     '''                    "artifact_manifests": list(persisted_manifests),
->>                     "artifact_reads": list(persisted_reads),
->>                     "artifact_read_failures": list(persisted_read_failures),
->>                 })''',
->>     "resume_completed_report",
->> )
+>>     unresolved = [
+>>         item for item in failures
+>>         if not item["resolved"]
+>>         or not isinstance(item["event"].get("artifact_id"), str)
+>>         or not item["event"].get("artifact_id")
+>>     ]
+>>     return {
+>>         "valid": True,
+>>         "read_failure_count": len(failures),
+>>         "resolved_count": len(failures) - len(unresolved),
+>>         "unresolved_count": len(unresolved),
+>>         "failures": failures,
+>>         "events": normalized,
+>>     }
 >>
->> # 2. Add current loop audit data to the resume report.
->> controller = replace_once(
->>     controller,
->>     '''                    "artifact_manifests": [
->>                         dict(item)
->>                         for item in (getattr(result, "artifact_manifests", ()) or ())
->>                     ],
->>                 })
 >>
->>                 step_ok = (''',
->>     '''                    "artifact_manifests": [
->>                         dict(item)
->>                         for item in (getattr(result, "artifact_manifests", ()) or ())
->>                     ],
->>                     "artifact_reads": [
->>                         dict(item)
->>                         for item in (getattr(result, "artifact_reads", ()) or ())
->>                     ],
->>                     "artifact_read_failures": [
+>> def _step_failure_audit(events, cumulative_failed):
+>>     summary = _summarize_artifact_read_events(events)
+>>     if not summary["valid"]:
+>>         return {**summary, "non_read_failures": cumulative_failed,
+>>                 "safe_to_complete": False}
+>>     read_failures = summary["read_failure_count"]
+>>     if read_failures > cumulative_failed:
+>>         return {**summary, "non_read_failures": cumulative_failed,
+>>                 "safe_to_complete": False}
+>>     non_read = cumulative_failed - read_failures
+>>     # A read failure is excused only if a later same-artifact read succeeded.
+>>     safe = non_read == 0 and summary["unresolved_count"] == 0
+>>     return {**summary, "non_read_failures": non_read,
+>>             "safe_to_complete": safe}
+>>
+>>
+>> @dataclass''',
+>> "controller_audit_helpers")
+>>
+>> # Both controller event callbacks atomically persist read terminal events.
+>> once("controller",
+>> '''                async def event_callback(event, tool_call):
+>>                     nonlocal state_revision
+>>                     updated = self.task_state_store.record_step_progress(
+>>                         task_id,
+>>                         step.step_id,
+>>                         event,
+>>                         expected_revision=state_revision,
+>>                     )
+>>                     state_revision = updated.revision''',
+>> '''                async def event_callback(event, tool_call):
+>>                     nonlocal state_revision
+>>                     audit_event = None
+>>                     if (
+>>                         getattr(tool_call, "name", None) == "read_tool_result"
+>>                         and event in {"succeeded", "failed"}
+>>                     ):
+>>                         arguments = getattr(tool_call, "arguments", {})
+>>                         if not isinstance(arguments, Mapping):
+>>                             arguments = {}
+>>                         audit_event = {
+>>                             "event_type": (
+>>                                 "read_success" if event == "succeeded"
+>>                                 else "read_failure"
+>>                             ),
+>>                             "tool_call_id": getattr(tool_call, "id", None),
+>>                             "artifact_id": arguments.get("artifact_id"),
+>>                             "path": arguments.get("path", ""),
+>>                             "offset": arguments.get("offset", 0),
+>>                             "limit": arguments.get("limit", 100),
+>>                             "max_bytes": arguments.get("max_bytes", 8192),
+>>                         }
+>>                     kwargs = {"expected_revision": state_revision}
+>>                     if audit_event is not None:
+>>                         kwargs["audit_event"] = audit_event
+>>                     updated = self.task_state_store.record_step_progress(
+>>                         task_id, step.step_id, event, **kwargs
+>>                     )
+>>                     state_revision = updated.revision''',
+>> "resume_event_callback")
+>>
+>> once("controller",
+>> '''                        async def event_callback(event, tool_call):
+>>                             nonlocal state_revision
+>>                             state = self.task_state_store.record_step_progress(
+>>                                 task_id,
+>>                                 step.step_id,
+>>                                 event,
+>>                                 expected_revision=state_revision,
+>>                             )
+>>                             state_revision = state.revision''',
+>> '''                        async def event_callback(event, tool_call):
+>>                             nonlocal state_revision
+>>                             audit_event = None
+>>                             if (
+>>                                 getattr(tool_call, "name", None) == "read_tool_result"
+>>                                 and event in {"succeeded", "failed"}
+>>                             ):
+>>                                 arguments = getattr(tool_call, "arguments", {})
+>>                                 if not isinstance(arguments, Mapping):
+>>                                     arguments = {}
+>>                                 audit_event = {
+>>                                     "event_type": (
+>>                                         "read_success" if event == "succeeded"
+>>                                         else "read_failure"
+>>                                     ),
+>>                                     "tool_call_id": getattr(tool_call, "id", None),
+>>                                     "artifact_id": arguments.get("artifact_id"),
+>>                                     "path": arguments.get("path", ""),
+>>                                     "offset": arguments.get("offset", 0),
+>>                                     "limit": arguments.get("limit", 100),
+>>                                     "max_bytes": arguments.get("max_bytes", 8192),
+>>                                 }
+>>                             kwargs = {"expected_revision": state_revision}
+>>                             if audit_event is not None:
+>>                                 kwargs["audit_event"] = audit_event
+>>                             state = self.task_state_store.record_step_progress(
+>>                                 task_id, step.step_id, event, **kwargs
+>>                             )
+>>                             state_revision = state.revision''',
+>> "ordinary_event_callback")
+>>
+>> # Resume: use persisted event stream, not run-local sequence.
+>> once("controller",
+>> '''                cumulative_failed = persisted_step["tool_calls_failed"]
+>>
+>>                 step_record.update({''',
+>> '''                cumulative_failed = persisted_step["tool_calls_failed"]
+>>                 persisted_evidence = persisted_step.get("evidence")
+>>                 persisted_events = (
+>>                     persisted_evidence.get("artifact_read_events")
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else None
+>>                 )
+>>                 failure_audit = _step_failure_audit(
+>>                     persisted_events, cumulative_failed
+>>                 )
+>>
+>>                 step_record.update({''',
+>> "resume_failure_audit")
+>>
+>> once("controller",
+>> '''                    "artifact_read_failures": [
 >>                         dict(item)
 >>                         for item in (
 >>                             getattr(result, "artifact_read_failures", ()) or ()
@@ -95,28 +379,32 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                     ],
 >>                 })
 >>
->>                 step_ok = (''',
->>     "resume_step_report",
->> )
+>>                 step_ok = (
+>>                     result.status == "model_completed"
+>>                     and cumulative_succeeded > 0
+>>                     and cumulative_failed == 0
+>>                     and bool(result.final_message)
+>>                 )''',
+>> '''                    "artifact_read_failures": [
+>>                         dict(item)
+>>                         for item in (
+>>                             getattr(result, "artifact_read_failures", ()) or ()
+>>                         )
+>>                     ],
+>>                     "artifact_read_events": list(failure_audit.get("events", [])),
+>>                     "artifact_read_failure_audit": failure_audit,
+>>                 })
 >>
->> # 3. Persist audit data for completed resume steps.
->> controller = replace_once(
->>     controller,
->>     '''                        "artifact_manifests": [
->>                             dict(item)
->>                             for item in (getattr(result, "artifact_manifests", ()) or ())
->>                         ],
->>                     }
->>                     latest = self.task_state_store.transition_step(''',
->>     '''                        "artifact_manifests": [
->>                             dict(item)
->>                             for item in (getattr(result, "artifact_manifests", ()) or ())
->>                         ],
->>                         "artifact_reads": [
->>                             dict(item)
->>                             for item in (getattr(result, "artifact_reads", ()) or ())
->>                         ],
->>                         "artifact_read_failures": [
+>>                 step_ok = (
+>>                     result.status == "model_completed"
+>>                     and cumulative_succeeded > 0
+>>                     and failure_audit["safe_to_complete"]
+>>                     and bool(result.final_message)
+>>                 )''',
+>> "resume_step_gate")
+>>
+>> once("controller",
+>> '''                        "artifact_read_failures": [
 >>                             dict(item)
 >>                             for item in (
 >>                                 getattr(result, "artifact_read_failures", ()) or ()
@@ -124,52 +412,70 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                         ],
 >>                     }
 >>                     latest = self.task_state_store.transition_step(''',
->>     "resume_step_evidence",
->> )
->>
->> # 4. Add current loop audit data to ordinary execution reports.
->> controller = replace_once(
->>     controller,
->>     '''                        "artifact_manifests": [
->>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
->>                         ],
->>                     })
->>                     total_tool_calls += result.tool_calls''',
->>     '''                        "artifact_manifests": [
->>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
->>                         ],
->>                         "artifact_reads": [
->>                             dict(item) for item in (getattr(result, 'artifact_reads', ()) or ())
->>                         ],
->>                         "artifact_read_failures": [
+>> '''                        "artifact_read_failures": [
 >>                             dict(item)
 >>                             for item in (
->>                                 getattr(result, 'artifact_read_failures', ()) or ()
+>>                                 getattr(result, "artifact_read_failures", ()) or ()
 >>                             )
 >>                         ],
->>                     })
->>                     total_tool_calls += result.tool_calls''',
->>     "ordinary_step_report",
->> )
+>>                         "artifact_read_events": list(failure_audit.get("events", [])),
+>>                         "artifact_read_failure_audit": failure_audit,
+>>                     }
+>>                     latest = self.task_state_store.transition_step(''',
+>> "resume_evidence_events")
 >>
->> # 5. Persist audit data for ordinary execution.
->> controller = replace_once(
->>     controller,
->>     '''                                    "artifact_manifests": [
->>                                         dict(item)
->>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
->>                                     ],
->>                                 },
->>                                 final_message=result.final_message,''',
->>     '''                                    "artifact_manifests": [
->>                                         dict(item)
->>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
->>                                     ],
->>                                     "artifact_reads": [
->>                                         dict(item)
->>                                         for item in (getattr(result, 'artifact_reads', ()) or ())
->>                                     ],
->>                                     "artifact_read_failures": [
+>> # Ordinary execution: load durable event history after loop completion.
+>> once("controller",
+>> '''                    total_tool_calls += result.tool_calls
+>>
+>>                     # A model's final text alone is not execution evidence.
+>>                     step_ok = (
+>>                         result.status == "model_completed"
+>>                         and result.tool_calls_succeeded > 0
+>>                         and result.tool_calls_failed == 0
+>>                         and bool(result.final_message)
+>>                     )''',
+>> '''                    total_tool_calls += result.tool_calls
+>>
+>>                     if persisted:
+>>                         audit_state = self.task_state_store.load(task_id)
+>>                         audit_step = next(
+>>                             item for item in audit_state.steps
+>>                             if item["step_id"] == step.step_id
+>>                         )
+>>                         audit_evidence = audit_step.get("evidence")
+>>                         read_events = (
+>>                             audit_evidence.get("artifact_read_events")
+>>                             if isinstance(audit_evidence, Mapping)
+>>                             else None
+>>                         )
+>>                     else:
+>>                         read_events = [
+>>                             dict(item) for item in (
+>>                                 getattr(result, "artifact_read_events", ()) or ()
+>>                             )
+>>                         ]
+>>                     failure_audit = _step_failure_audit(
+>>                         read_events, result.tool_calls_failed
+>>                     )
+>>                     step_record["artifact_read_events"] = list(
+>>                         failure_audit.get("events", [])
+>>                     )
+>>                     step_record["artifact_read_failure_audit"] = failure_audit
+>>
+>>                     # Raw failure counters remain unchanged. Only proven later
+>>                     # same-artifact read recovery can remove a read failure
+>>                     # from the step-blocking set.
+>>                     step_ok = (
+>>                         result.status == "model_completed"
+>>                         and result.tool_calls_succeeded > 0
+>>                         and failure_audit["safe_to_complete"]
+>>                         and bool(result.final_message)
+>>                     )''',
+>> "ordinary_step_gate")
+>>
+>> once("controller",
+>> '''                                    "artifact_read_failures": [
 >>                                         dict(item)
 >>                                         for item in (
 >>                                             getattr(result, 'artifact_read_failures', ()) or ()
@@ -177,175 +483,214 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                                     ],
 >>                                 },
 >>                                 final_message=result.final_message,''',
->>     "ordinary_step_evidence",
->> )
+>> '''                                    "artifact_read_failures": [
+>>                                         dict(item)
+>>                                         for item in (
+>>                                             getattr(result, 'artifact_read_failures', ()) or ()
+>>                                         )
+>>                                     ],
+>>                                     "artifact_read_events": list(
+>>                                         failure_audit.get("events", [])
+>>                                     ),
+>>                                     "artifact_read_failure_audit": failure_audit,
+>>                                 },
+>>                                 final_message=result.final_message,''',
+>> "ordinary_evidence_events")
 >>
->> # 6. Add regression tests using existing project fixtures.
->> if "def test_artifact_read_audit_is_reported_and_persisted(" in tests:
->>     raise RuntimeError("Audit regression test already exists.")
+>> # Expose durable events on ordinary step report.
+>> once("controller",
+>> '''                        "artifact_read_failures": [
+>>                             dict(item)
+>>                             for item in (
+>>                                 getattr(result, 'artifact_read_failures', ()) or ()
+>>                             )
+>>                         ],
+>>                     })
+>>                     total_tool_calls += result.tool_calls''',
+>> '''                        "artifact_read_failures": [
+>>                             dict(item)
+>>                             for item in (
+>>                                 getattr(result, 'artifact_read_failures', ()) or ()
+>>                             )
+>>                         ],
+>>                         "artifact_read_events": [
+>>                             dict(item) for item in (
+>>                                 getattr(result, "artifact_read_events", ()) or ()
+>>                             )
+>>                         ],
+>>                     })
+>>                     total_tool_calls += result.tool_calls''',
+>> "ordinary_report_events")
 >>
+>> # Completed steps restored from evidence keep the audit history.
+>> once("controller",
+>> '''                persisted_read_failures = (
+>>                     persisted_evidence.get("artifact_read_failures", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 reports.append({''',
+>> '''                persisted_read_failures = (
+>>                     persisted_evidence.get("artifact_read_failures", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 persisted_read_events = (
+>>                     persisted_evidence.get("artifact_read_events", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 reports.append({''',
+>> "resume_completed_events")
+>>
+>> once("controller",
+>> '''                    "artifact_read_failures": list(persisted_read_failures),
+>>                 })''',
+>> '''                    "artifact_read_failures": list(persisted_read_failures),
+>>                     "artifact_read_events": list(persisted_read_events),
+>>                 })''',
+>> "resume_completed_report_events")
+>>
+>> # Regression coverage for ordering, artifact isolation, missing IDs and request identity.
+>> tests = src["tests"]
+>> if "test_artifact_read_event_resolution_is_ordered_and_fail_closed" in tests:
+>>     raise RuntimeError("Regression tests already present.")
 >> tests += '''
 >>
->> def test_artifact_read_audit_is_reported_and_persisted(tmp_path):
->>     reads = ({
->>         "tool_call_id": "read-success-1",
->>         "artifact_id": "artifact-normal",
->>         "path": "structuredContent",
->>         "offset": 0,
->>         "collection_complete": None,
->>     },)
->>     failures = ({
->>         "tool_call_id": "read-failure-1",
->>         "artifact_id": "artifact-normal",
->>         "path": "structuredContent.content",
->>         "error_type": "KeyError",
->>         "error_message": "field not found",
->>         "repeated_failure_blocked": False,
->>     },)
->>
->>     result = FakeResult()
->>     result.artifact_reads = reads
->>     result.artifact_read_failures = failures
->>
->>     store = TaskStateStore(tmp_path)
->>     instance, _ = controller(
->>         result=result,
->>         task_state_store=store,
->>     )
->>     report = run(
->>         instance.run(make_task(), task_id="artifact-audit-normal")
+>> def test_artifact_read_event_resolution_is_ordered_and_fail_closed():
+>>     from rigby2d_agent.execution_controller import (
+>>         _summarize_artifact_read_events,
+>>         _step_failure_audit,
 >>     )
 >>
->>     persisted = store.load("artifact-audit-normal")
->>     step = next(
->>         item for item in persisted.steps
->>         if item["step_id"] == "inspect"
->>     )
+>>     def event(seq, kind, artifact, path="root"):
+>>         return {
+>>             "audit_sequence": seq,
+>>             "event_type": kind,
+>>             "artifact_id": artifact,
+>>             "path": path,
+>>             "offset": 0,
+>>             "limit": 100,
+>>             "max_bytes": 8192,
+>>         }
 >>
->>     assert report.steps[0]["artifact_reads"] == list(reads)
->>     assert report.steps[0]["artifact_read_failures"] == list(failures)
->>     assert step["evidence"]["artifact_reads"] == list(reads)
->>     assert step["evidence"]["artifact_read_failures"] == list(failures)
+>>     resolved = _step_failure_audit([
+>>         event(1, "read_failure", "a", "missing"),
+>>         event(2, "read_success", "a", "root"),
+>>     ], 1)
+>>     assert resolved["safe_to_complete"] is True
+>>     assert resolved["read_failure_count"] == 1
+>>     assert resolved["resolved_count"] == 1
+>>     assert resolved["failures"][0]["same_request_retried_successfully"] is False
 >>
+>>     reverse = _step_failure_audit([
+>>         event(1, "read_success", "a"),
+>>         event(2, "read_failure", "a"),
+>>     ], 1)
+>>     assert reverse["safe_to_complete"] is False
+>>     assert reverse["unresolved_count"] == 1
 >>
->> def test_resume_artifact_read_audit_is_reported_and_persisted(tmp_path):
->>     reads = ({
->>         "tool_call_id": "resume-read-success",
->>         "artifact_id": "artifact-resume",
->>         "path": "structuredContent",
->>         "offset": 0,
->>         "collection_complete": None,
->>     },)
->>     failures = ({
->>         "tool_call_id": "resume-read-failure",
->>         "artifact_id": "artifact-resume",
->>         "path": "structuredContent.content",
->>         "error_type": "KeyError",
->>         "error_message": "field not found",
->>         "repeated_failure_blocked": False,
->>     },)
+>>     different = _step_failure_audit([
+>>         event(1, "read_failure", "a"),
+>>         event(2, "read_success", "b"),
+>>     ], 1)
+>>     assert different["safe_to_complete"] is False
 >>
->>     task, plan, store, task_id, state = (
->>         _make_interrupted_resume_task(tmp_path)
->>     )
->>     state = _authorize_resume(store, task_id, state)
+>>     missing = _step_failure_audit([
+>>         event(1, "read_failure", None),
+>>         event(2, "read_success", "a"),
+>>     ], 1)
+>>     assert missing["safe_to_complete"] is False
 >>
->>     result = FakeResult()
->>     result.artifact_reads = reads
->>     result.artifact_read_failures = failures
+>>     non_read = _step_failure_audit([
+>>         event(1, "read_failure", "a"),
+>>         event(2, "read_success", "a"),
+>>     ], 2)
+>>     assert non_read["safe_to_complete"] is False
+>>     assert non_read["non_read_failures"] == 1
 >>
->>     instance, loops = _resume_controller(store, result)
->>     report = run(instance.resume(task_id))
+>>     repeated = _step_failure_audit([
+>>         event(1, "read_failure", "a"),
+>>         event(2, "read_failure", "a"),
+>>         event(3, "read_success", "a"),
+>>     ], 2)
+>>     assert repeated["safe_to_complete"] is True
+>>     assert repeated["resolved_count"] == 2
 >>
->>     persisted = store.load(task_id)
->>     second = next(
->>         item for item in persisted.steps
->>         if item["step_id"] == "second"
->>     )
->>     second_report = next(
->>         item for item in report.steps
->>         if item["step_id"] == "second"
->>     )
->>
->>     assert second_report["artifact_reads"] == list(reads)
->>     assert second_report["artifact_read_failures"] == list(failures)
->>     assert second["evidence"]["artifact_reads"] == list(reads)
->>     assert second["evidence"]["artifact_read_failures"] == list(failures)
->>     assert len(loops) == 1
+>>     invalid = _step_failure_audit(None, 1)
+>>     assert invalid["safe_to_complete"] is False
 >> '''
 >>
->> # Parse and validate before any backup or write.
->> ast.parse(controller, filename=str(cp))
->> ast.parse(tests, filename=str(tp))
+>> src["tests"] = tests
+>>
+>> # Validate every modified source before touching disk.
+>> for key, content in src.items():
+>>     ast.parse(content, filename=str(files[key]))
 >>
 >> backup_dir = root / "backups"
 >> backup_dir.mkdir(exist_ok=True)
->> bc = backup_dir / "execution_controller.py.artifact_audit.bak"
->> bt = backup_dir / "test_execution_controller.py.artifact_audit.bak"
+>> backups = {}
+>> for key, path in files.items():
+>>     backup = backup_dir / (path.name + ".artifact_event_v1.bak")
+>>     if backup.exists():
+>>         raise RuntimeError("BACKUP_EXISTS: " + str(backup))
+>>     backups[key] = backup
 >>
->> if bc.exists() or bt.exists():
->>     raise RuntimeError("Backup already exists; refusing to overwrite.")
->>
->> shutil.copy2(cp, bc)
->> shutil.copy2(tp, bt)
+>> for key, path in files.items():
+>>     shutil.copy2(path, backups[key])
 >>
 >> temps = []
 >> try:
->>     for target, content in ((cp, controller), (tp, tests)):
+>>     for key, path in files.items():
 >>         fd, name = tempfile.mkstemp(
->>             prefix=target.name + ".",
->>             suffix=".tmp",
->>             dir=str(target.parent),
+>>             prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
 >>         )
 >>         temp = Path(name)
->>         temps.append(temp)
->>         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
->>             f.write(content)
->>             f.flush()
->>             os.fsync(f.fileno())
+>>         temps.append((temp, path))
+>>         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+>>             handle.write(src[key])
+>>             handle.flush()
+>>             os.fsync(handle.fileno())
 >>
->>     os.replace(str(temps[0]), str(cp))
->>     os.replace(str(temps[1]), str(tp))
+>>     for temp, path in temps:
+>>         os.replace(str(temp), str(path))
 >>
->>     ast.parse(cp.read_text(encoding="utf-8"))
->>     ast.parse(tp.read_text(encoding="utf-8"))
+>>     for key, path in files.items():
+>>         ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 >>
 >>     py = sys.executable
->>     compile_run = subprocess.run(
->>         [py, "-m", "py_compile", str(cp), str(tp)],
+>>     compile_result = subprocess.run(
+>>         [py, "-m", "py_compile"] + [str(files[k]) for k in files],
 >>         cwd=str(root),
 >>     )
->>     if compile_run.returncode != 0:
->>         raise RuntimeError(
->>             f"PY_COMPILE_FAILED exit={compile_run.returncode}"
->>         )
+>>     if compile_result.returncode:
+>>         raise RuntimeError(f"COMPILE_FAILED={compile_result.returncode}")
 >>
->>     test_run = subprocess.run(
->>         [
->>             py, "-m", "pytest", "-q",
->>             "tests/test_execution_controller.py",
->>             "tests/test_tool_execution_loop.py",
->>         ],
+>>     test_result = subprocess.run(
+>>         [py, "-m", "pytest", "-q",
+>>          "tests/test_task_state.py",
+>>          "tests/test_tool_execution_loop.py",
+>>          "tests/test_execution_controller.py"],
 >>         cwd=str(root),
 >>     )
->>     if test_run.returncode != 0:
->>         raise RuntimeError(f"PYTEST_FAILED exit={test_run.returncode}")
+>>     if test_result.returncode:
+>>         raise RuntimeError(f"PYTEST_FAILED={test_result.returncode}")
 >>
 >> except Exception:
->>     shutil.copy2(bc, cp)
->>     shutil.copy2(bt, tp)
+>>     for key, path in files.items():
+>>         shutil.copy2(backups[key], path)
 >>     raise
 >> finally:
->>     for temp in temps:
+>>     for temp, _ in temps:
 >>         try:
 >>             if temp.exists():
 >>                 temp.unlink()
 >>         except OSError:
 >>             pass
 >>
->> print("ARTIFACT_READ_AUDIT_CONTROLLER_PATCH_PASS")
->> print("BACKUP=" + str(bc))
->> print("BACKUP=" + str(bt))
+>> print("ARTIFACT_READ_EVENT_STREAM_PATCH_PASS")
+>> for key, path in backups.items():
+>>     print("BACKUP=" + str(path))
 >> '@
 PS D:\AIProjects\Rigby2D-Agent>
 PS D:\AIProjects\Rigby2D-Agent> $Patch | & $Python -
@@ -353,13 +698,541 @@ D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306
 The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
 
   warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
-............................................................................                                                   [100%]
-76 passed in 12.32s
-ARTIFACT_READ_AUDIT_CONTROLLER_PATCH_PASS
-BACKUP=D:\AIProjects\Rigby2D-Agent\backups\execution_controller.py.artifact_audit.bak
-BACKUP=D:\AIProjects\Rigby2D-Agent\backups\test_execution_controller.py.artifact_audit.bak
+......................................................................................................................FF..F... [ 90%]
+..F..F.FF..FF.                                                                                                                 [100%]
+============================================================= FAILURES ==============================================================
+________________________________ test_resume_preserves_completed_steps_and_cumulative_unknown_calls _________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_resume_preserves_complete0')
+
+    def test_resume_preserves_completed_steps_and_cumulative_unknown_calls(tmp_path):
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        instance, loops = _resume_controller(store, FakeResult())
+        report = run(instance.resume(task_id))
+
+        persisted = store.load(task_id)
+        first = next(item for item in persisted.steps if item["step_id"] == "first")
+        second = next(item for item in persisted.steps if item["step_id"] == "second")
+
+>       assert report.status == "needs_review", report.errors
+E       AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+E       assert 'blocked' == 'needs_review'
+E
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:621: AssertionError
+___________________________________ test_resume_restores_completed_step_manifests_into_next_step ____________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_resume_restores_completed0')
+
+    def test_resume_restores_completed_step_manifests_into_next_step(tmp_path):
+        manifest = {
+            "artifact_id": "persisted-before-interruption",
+            "task_id": "resume-controller-test",
+            "step_id": "first",
+            "tool_name": "inspect_project",
+            "sha256": "b" * 64,
+        }
+
+        task, plan, store, task_id, state = _make_interrupted_resume_task(
+            tmp_path,
+            artifact_manifests=[manifest],
+        )
+        state = _authorize_resume(store, task_id, state)
+
+        instance, loops = _resume_controller(store, FakeResult())
+        report = run(instance.resume(task_id))
+
+>       assert report.execution_status == "execution_completed"
+E       AssertionError: assert 'resume_step_failed' == 'execution_completed'
+E
+E         - execution_completed
+E         + resume_step_failed
+
+tests\test_execution_controller.py:657: AssertionError
+________________________________ test_concurrent_resume_is_rejected_without_corrupting_active_resume ________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_concurrent_resume_is_reje0')
+
+    def test_concurrent_resume_is_rejected_without_corrupting_active_resume(tmp_path):
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        loops = []
+
+        class BlockingResumeLoop:
+            def __init__(self, options):
+                self.options = options
+
+            async def run(self, task, system_prompt):
+                callback = self.options["event_callback"]
+                marker = object()
+
+                await callback("started", marker)
+                entered.set()
+
+                await release.wait()
+
+                await callback("succeeded", marker)
+                return FakeResult()
+
+        def factory(**options):
+            loop = BlockingResumeLoop(options)
+            loops.append(loop)
+            return loop
+
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+        )
+
+        async def exercise():
+            first_resume = asyncio.create_task(instance.resume(task_id))
+
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=5)
+
+                with pytest.raises(
+                    ExecutionControllerError,
+                    match="already active",
+                ):
+                    await instance.resume(task_id)
+
+                persisted = store.load(task_id)
+
+                assert persisted.status == "executing"
+                assert persisted.execution_status == "manual_resume_authorized"
+
+                second = next(
+                    item for item in persisted.steps
+                    if item["step_id"] == "second"
+                )
+
+                assert second["status"] == "running"
+                assert len(loops) == 1
+
+            finally:
+                release.set()
+
+            return await asyncio.wait_for(first_resume, timeout=10)
+
+        report = run(exercise())
+
+        persisted = store.load(task_id)
+        second = next(
+            item for item in persisted.steps
+            if item["step_id"] == "second"
+        )
+
+>       assert report.status == "needs_review", report.errors
+E       AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+E       assert 'blocked' == 'needs_review'
+E
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:789: AssertionError
+____________________________ test_resume_claims_pending_handoff_and_injects_context_after_authorization _____________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_resume_claims_pending_han0')
+
+    def test_resume_claims_pending_handoff_and_injects_context_after_authorization(
+        tmp_path,
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import (
+            ModelEscalationHandoffStore,
+        )
+
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        handoff_store = ModelEscalationHandoffStore(tmp_path / "handoffs")
+        request = ModelEscalationRequest(
+            reason="Local model cannot resolve the remaining dependency.",
+            unresolved_problem="The resumed step needs a cloud continuation.",
+            attempted_approaches=("Inspected the local dependency graph.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete; do not replay it.",
+        )
+        handoff_store.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+
+        class RestorableSession:
+            def __init__(self):
+                self.escalated = False
+                self.request = None
+
+            def validate_escalation_restore(self):
+                return True
+
+            def restore_escalation(
+                self, request, *, phase, task_id=None, request_id=None
+            ):
+                self.escalated = True
+                self.request = request
+                self.phase = phase
+                self.task_id = task_id
+                self.request_id = request_id
+                return True
+
+        session = RestorableSession()
+        prompts = []
+
+        class CapturingLoop:
+            def __init__(self, options):
+                self.options = options
+
+            async def run(self, task, system_prompt):
+                prompts.append(system_prompt)
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await callback("succeeded", marker)
+                return FakeResult()
+
+        def factory(**options):
+            return CapturingLoop(options)
+
+        instance, _ = controller(
+            factory=factory,
+            task_state_store=store,
+            handoff_store=handoff_store,
+        )
+        instance._create_escalation_session = lambda: session
+
+        report = run(instance.resume(task_id))
+
+        claimed = handoff_store.load(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+        )
+
+>       assert report.status == "needs_review", report.errors
+E       AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+E       assert 'blocked' == 'needs_review'
+E
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:1109: AssertionError
+____________________________________ test_c3_resume_renews_long_running_handoff_and_completes_it ____________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_c3_resume_renews_long_run0')
+
+    def test_c3_resume_renews_long_running_handoff_and_completes_it(tmp_path):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        handoffs = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires cloud continuation.",
+            unresolved_problem="The resumed operation is still running.",
+            attempted_approaches=("Local inspection was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoffs.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+
+        class BlockingLoop:
+            def __init__(self, options):
+                self.options = options
+
+            async def run(self, task, system_prompt):
+                callback = self.options["event_callback"]
+                marker = object()
+                await callback("started", marker)
+                await asyncio.sleep(2.0)
+                await callback("succeeded", marker)
+                return FakeResult()
+
+        instance, _ = controller(
+            factory=lambda **options: BlockingLoop(options),
+            task_state_store=store,
+            handoff_store=handoffs,
+        )
+        session = _install_c3_restorable_session(instance)
+
+        report = run(instance.resume(task_id))
+        persisted = handoffs.load(
+            task_id=task_id, step_id="second", plan_revision=plan.revision
+        )
+
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:1290: AssertionError
+_______________________________ test_v33d_handoff_completion_failure_requires_manual_reauthorization ________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_v33d_handoff_completion_f0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000026506AD1730>
+
+    def test_v33d_handoff_completion_failure_requires_manual_reauthorization(
+        tmp_path, monkeypatch
+    ):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        handoffs = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="Local execution requires continuation.",
+            unresolved_problem="The handoff terminal write may fail.",
+            attempted_approaches=("Local execution was attempted.",),
+            remaining_objective="Complete the second step.",
+            context_summary="The first step is already complete.",
+        )
+        handoffs.create(
+            task_id=task_id,
+            step_id="second",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+
+        def fail_complete(**kwargs):
+            raise OSError("injected handoff completion failure")
+
+        monkeypatch.setattr(handoffs, "complete", fail_complete)
+
+        class ImmediateLoop:
+            def __init__(self, options):
+                self.options = options
+
+            async def run(self, task, system_prompt):
+                marker = object()
+                await self.options["event_callback"]("started", marker)
+                await self.options["event_callback"]("succeeded", marker)
+                return FakeResult()
+
+        instance, _ = controller(
+            factory=lambda **options: ImmediateLoop(options),
+            task_state_store=store,
+            handoff_store=handoffs,
+        )
+        _install_c3_restorable_session(instance)
+
+        report = run(instance.resume(task_id))
+        persisted = store.load(task_id)
+        second = next(item for item in persisted.steps if item["step_id"] == "second")
+        handoff = handoffs.load(
+            task_id=task_id, step_id="second", plan_revision=plan.revision
+        )
+
+        assert report.status == "blocked"
+>       assert second["status"] == "completed"
+E       AssertionError: assert 'failed' == 'completed'
+E
+E         - completed
+E         + failed
+
+tests\test_execution_controller.py:1418: AssertionError
+___________________________________ test_v33d_completed_step_handoff_is_reconciled_without_replay ___________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_v33d_completed_step_hando0')
+
+    def test_v33d_completed_step_handoff_is_reconciled_without_replay(tmp_path):
+        from rigby2d_agent.model_escalation import ModelEscalationRequest
+        from rigby2d_agent.model_escalation_handoff import ModelEscalationHandoffStore
+
+        task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+        state = _authorize_resume(store, task_id, state)
+
+        handoffs = ModelEscalationHandoffStore(
+            tmp_path / "handoffs", lease_seconds=5
+        )
+        request = ModelEscalationRequest(
+            reason="A completed step has an unfinished handoff record.",
+            unresolved_problem="The prior process stopped after TaskState persistence.",
+            attempted_approaches=("The step completion was durably recorded.",),
+            remaining_objective="Continue with the next incomplete step.",
+            context_summary="The first step must not be replayed.",
+        )
+        handoffs.create(
+            task_id=task_id,
+            step_id="first",
+            plan_revision=plan.revision,
+            source_task_revision=state.revision,
+            request=request,
+            phase="execution",
+        )
+
+        loop_calls = []
+
+        class CountingLoop:
+            def __init__(self, options):
+                self.options = options
+
+            async def run(self, task, system_prompt):
+                loop_calls.append(system_prompt)
+                marker = object()
+                await self.options["event_callback"]("started", marker)
+                await self.options["event_callback"]("succeeded", marker)
+                return FakeResult()
+
+        instance, _ = controller(
+            factory=lambda **options: CountingLoop(options),
+            task_state_store=store,
+            handoff_store=handoffs,
+        )
+        session = _install_c3_restorable_session(instance)
+
+        report = run(instance.resume(task_id))
+        persisted_handoff = handoffs.load(
+            task_id=task_id, step_id="first", plan_revision=plan.revision
+        )
+
+>       assert report.status == "needs_review"
+E       AssertionError: assert 'blocked' == 'needs_review'
+E
+E         - needs_review
+E         + blocked
+
+tests\test_execution_controller.py:1486: AssertionError
+________________________________________ test_artifact_read_audit_is_reported_and_persisted _________________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_artifact_read_audit_is_re0')
+
+    def test_artifact_read_audit_is_reported_and_persisted(tmp_path):
+        reads = ({
+            "tool_call_id": "read-success-1",
+            "artifact_id": "artifact-normal",
+            "path": "structuredContent",
+            "offset": 0,
+            "collection_complete": None,
+        },)
+        failures = ({
+            "tool_call_id": "read-failure-1",
+            "artifact_id": "artifact-normal",
+            "path": "structuredContent.content",
+            "error_type": "KeyError",
+            "error_message": "field not found",
+            "repeated_failure_blocked": False,
+        },)
+
+        result = FakeResult()
+        result.artifact_reads = reads
+        result.artifact_read_failures = failures
+
+        store = TaskStateStore(tmp_path)
+        instance, _ = controller(
+            result=result,
+            task_state_store=store,
+        )
+        report = run(
+            instance.run(make_task(), task_id="artifact-audit-normal")
+        )
+
+        persisted = store.load("artifact-audit-normal")
+        step = next(
+            item for item in persisted.steps
+            if item["step_id"] == "inspect"
+        )
+
+        assert report.steps[0]["artifact_reads"] == list(reads)
+        assert report.steps[0]["artifact_read_failures"] == list(failures)
+>       assert step["evidence"]["artifact_reads"] == list(reads)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests\test_execution_controller.py:1623: TypeError
+_____________________________________ test_resume_artifact_read_audit_is_reported_and_persisted _____________________________________
+
+tmp_path = WindowsPath('C:/Users/z1752/AppData/Local/Temp/pytest-of-z1752/pytest-224/test_resume_artifact_read_audi0')
+
+    def test_resume_artifact_read_audit_is_reported_and_persisted(tmp_path):
+        reads = ({
+            "tool_call_id": "resume-read-success",
+            "artifact_id": "artifact-resume",
+            "path": "structuredContent",
+            "offset": 0,
+            "collection_complete": None,
+        },)
+        failures = ({
+            "tool_call_id": "resume-read-failure",
+            "artifact_id": "artifact-resume",
+            "path": "structuredContent.content",
+            "error_type": "KeyError",
+            "error_message": "field not found",
+            "repeated_failure_blocked": False,
+        },)
+
+        task, plan, store, task_id, state = (
+            _make_interrupted_resume_task(tmp_path)
+        )
+        state = _authorize_resume(store, task_id, state)
+
+        result = FakeResult()
+        result.artifact_reads = reads
+        result.artifact_read_failures = failures
+
+        instance, loops = _resume_controller(store, result)
+        report = run(instance.resume(task_id))
+
+        persisted = store.load(task_id)
+        second = next(
+            item for item in persisted.steps
+            if item["step_id"] == "second"
+        )
+        second_report = next(
+            item for item in report.steps
+            if item["step_id"] == "second"
+        )
+
+        assert second_report["artifact_reads"] == list(reads)
+        assert second_report["artifact_read_failures"] == list(failures)
+>       assert second["evidence"]["artifact_reads"] == list(reads)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+tests\test_execution_controller.py:1668: TypeError
+====================================================== short test summary info ======================================================
+FAILED tests/test_execution_controller.py::test_resume_preserves_completed_steps_and_cumulative_unknown_calls - AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+FAILED tests/test_execution_controller.py::test_resume_restores_completed_step_manifests_into_next_step - AssertionError: assert 'resume_step_failed' == 'execution_completed'
+FAILED tests/test_execution_controller.py::test_concurrent_resume_is_rejected_without_corrupting_active_resume - AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+FAILED tests/test_execution_controller.py::test_resume_claims_pending_handoff_and_injects_context_after_authorization - AssertionError: ('Resumed step second did not produce sufficient evidence.',)
+FAILED tests/test_execution_controller.py::test_c3_resume_renews_long_running_handoff_and_completes_it - AssertionError: assert 'blocked' == 'needs_review'
+FAILED tests/test_execution_controller.py::test_v33d_handoff_completion_failure_requires_manual_reauthorization - AssertionError: assert 'failed' == 'completed'
+FAILED tests/test_execution_controller.py::test_v33d_completed_step_handoff_is_reconciled_without_replay - AssertionError: assert 'blocked' == 'needs_review'
+FAILED tests/test_execution_controller.py::test_artifact_read_audit_is_reported_and_persisted - TypeError: 'NoneType' object is not subscriptable
+FAILED tests/test_execution_controller.py::test_resume_artifact_read_audit_is_reported_and_persisted - TypeError: 'NoneType' object is not subscriptable
+9 failed, 131 passed in 18.61s
+Traceback (most recent call last):
+  File "<stdin>", line 671, in <module>
+RuntimeError: PYTEST_FAILED=1
 PS D:\AIProjects\Rigby2D-Agent> $PatchExitCode = $LASTEXITCODE
 PS D:\AIProjects\Rigby2D-Agent> if ($PatchExitCode -ne 0) {
 >>     throw "补丁、编译或测试失败，Python exit code=$PatchExitCode"
 >> }
-PS D:\AIProjects\Rigby2D-Agent>
