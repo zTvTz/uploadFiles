@@ -1,483 +1,337 @@
 PS D:\AIProjects\Rigby2D-Agent> $ErrorActionPreference = "Stop"
 PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
-PS D:\AIProjects\Rigby2D-Agent> $Python = Join-Path (Get-Location) ".venv\Scripts\python.exe"
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> @'
->> from pathlib import Path
+PS D:\AIProjects\Rigby2D-Agent> $Python = Join-Path (Get-Location) ".venv\Scripts\python.exe"
+PS D:\AIProjects\Rigby2D-Agent> if (-not (Test-Path -LiteralPath $Python)) {
+>>     throw "项目虚拟环境 Python 不存在：$Python"
+>> }
+PS D:\AIProjects\Rigby2D-Agent>
+PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >> import ast
 >> import os
 >> import shutil
 >> import subprocess
 >> import sys
 >> import tempfile
->> import time
+>> from pathlib import Path
 >>
 >> root = Path.cwd()
->> source_path = root / "src/rigby2d_agent/tool_execution_loop.py"
->> test_path = root / "tests/test_tool_execution_loop.py"
->> source = source_path.read_text(encoding="utf-8-sig")
->> tests = test_path.read_text(encoding="utf-8-sig")
+>> controller_path = root / "src/rigby2d_agent/execution_controller.py"
+>> tests_path = root / "tests/test_execution_controller.py"
 >>
->> patches = [
->>     (source_path, source, [
->>         (
->> '''    artifact_manifests: tuple[Mapping[str, Any], ...] = ()
+>> if not controller_path.is_file() or not tests_path.is_file():
+>>     raise SystemExit("Required project files are missing.")
 >>
->>     @property
->> ''',
->> '''    artifact_manifests: tuple[Mapping[str, Any], ...] = ()
->>     artifact_reads: tuple[Mapping[str, Any], ...] = ()
->>     artifact_read_failures: tuple[Mapping[str, Any], ...] = ()
+>> controller = controller_path.read_text(encoding="utf-8")
+>> tests = tests_path.read_text(encoding="utf-8")
 >>
->>     @property
->> '''
->>         ),
->>         (
->> '''        self.step_id = step_id
->>         self._artifact_manifests = []
+>> changes = []
 >>
->>         self.tools = tuple(
->> ''',
->> '''        self.step_id = step_id
->>         self._artifact_manifests = []
->>         self._artifact_reads = []
->>         self._artifact_read_failures = []
->>
->>         self.tools = tuple(
->> '''
->>         ),
->>         (
->> '''    def _result(
->>         self,
->>         status: str,
->> ''',
->> '''    def _record_artifact_read_failure(
->>         self,
->>         tool_call,
->>         error,
->>         *,
->>         repeated: bool = False,
->>     ) -> None:
->>         arguments = tool_call.arguments
->>         if not isinstance(arguments, Mapping):
->>             arguments = {}
->>
->>         artifact_id = arguments.get("artifact_id")
->>         self._artifact_read_failures.append({
->>             "tool_call_id": tool_call.id,
->>             "artifact_id": artifact_id if isinstance(artifact_id, str) else None,
->>             "path": arguments.get("path", ""),
->>             "offset": arguments.get("offset", 0),
->>             "limit": arguments.get("limit", 100),
->>             "max_bytes": arguments.get("max_bytes", 8192),
->>             "error_type": type(error).__name__,
->>             "error_message": str(error),
->>             "repeated_failure_blocked": repeated,
->>         })
->>
->>     def _artifact_reads_snapshot(self):
->>         records = [dict(item) for item in self._artifact_reads]
->>         groups = {}
->>
->>         for index, record in enumerate(records):
->>             stored = record.get("stored_result")
->>             if not isinstance(stored, Mapping):
->>                 record["collection_complete"] = None
->>                 continue
->>
->>             required = ("total", "offset", "returned", "has_more")
->>             if all(key in stored for key in required):
->>                 key = (
->>                     record.get("artifact_id"),
->>                     record.get("path"),
->>                     stored.get("total"),
->>                 )
->>                 groups.setdefault(key, []).append(index)
->>                 record["collection_complete"] = False
->>             else:
->>                 # A successful field read is not proof that an entire
->>                 # collection or task-level requirement has been verified.
->>                 record["collection_complete"] = None
->>
->>         for indexes in groups.values():
->>             pages = sorted(
->>                 (
->>                     (records[index]["stored_result"], index)
->>                     for index in indexes
->>                 ),
->>                 key=lambda item: item[0].get("offset", -1),
->>             )
->>
->>             first = pages[0][0]
->>             total = first.get("total")
->>             cursor = 0
->>             valid = (
->>                 isinstance(total, int)
->>                 and not isinstance(total, bool)
->>                 and total >= 0
->>             )
->>
->>             for page, _ in pages:
->>                 offset = page.get("offset")
->>                 returned = page.get("returned")
->>                 has_more = page.get("has_more")
->>                 next_offset = page.get("next_offset")
->>
->>                 if (
->>                     not isinstance(offset, int)
->>                     or isinstance(offset, bool)
->>                     or not isinstance(returned, int)
->>                     or isinstance(returned, bool)
->>                     or returned < 0
->>                     or offset != cursor
->>                     or page.get("total") != total
->>                     or not isinstance(has_more, bool)
->>                 ):
->>                     valid = False
->>                     break
->>
->>                 cursor = offset + returned
->>
->>                 if has_more:
->>                     if next_offset != cursor or cursor >= total:
->>                         valid = False
->>                         break
->>                 elif cursor != total:
->>                     valid = False
->>                     break
->>
->>             complete = valid and cursor == total
->>             for _, index in pages:
->>                 records[index]["collection_complete"] = complete
->>
->>         return tuple(records)
->>
->>     def _result(
->>         self,
->>         status: str,
->> '''
->>         ),
->>         (
->> '''            artifact_manifests=tuple(
->>                 dict(item) for item in self._artifact_manifests
->>             ),
+>> def replace_once(source, old, new, label):
+>>     count = source.count(old)
+>>     if count != 1:
+>>         raise RuntimeError(
+>>             f"ANCHOR_CHECK_FAILED {label}: expected 1 occurrence, got {count}"
 >>         )
->> ''',
->> '''            artifact_manifests=tuple(
->>                 dict(item) for item in self._artifact_manifests
->>             ),
->>             artifact_reads=self._artifact_reads_snapshot(),
->>             artifact_read_failures=tuple(
->>                 dict(item) for item in self._artifact_read_failures
->>             ),
->>         )
->> '''
->>         ),
->>         (
->> '''        self._artifact_manifests = []
->>         rounds = 0
->> ''',
->> '''        self._artifact_manifests = []
->>         self._artifact_reads = []
->>         self._artifact_read_failures = []
->>         rounds = 0
->> '''
->>         ),
->>         (
->> '''                if fingerprint in failed_fingerprints:
->>                     failed += 1
->> ''',
->> '''                if fingerprint in failed_fingerprints:
->>                     if tool_call.name == "read_tool_result":
->>                         self._record_artifact_read_failure(
->>                             tool_call,
->>                             RuntimeError("Repeated read request was blocked."),
->>                             repeated=True,
+>>     return source.replace(old, new, 1)
+>>
+>> # Resume: restore audit data from already-completed steps into report fields.
+>> old = '''                    "evidence": record["evidence"],
+>>                     "artifact_manifests": list(persisted_manifests),
+>>                 })'''
+>> new = '''                    "evidence": record["evidence"],
+>>                     "artifact_manifests": list(persisted_manifests),
+>>                     "artifact_reads": list(
+>>                         persisted_evidence.get("artifact_reads", [])
+>>                         if isinstance(persisted_evidence, Mapping)
+>>                         else []
+>>                     ),
+>>                     "artifact_read_failures": list(
+>>                         persisted_evidence.get("artifact_read_failures", [])
+>>                         if isinstance(persisted_evidence, Mapping)
+>>                         else []
+>>                     ),
+>>                 })'''
+>> controller = replace_once(controller, old, new, "resume_completed_report")
+>>
+>> # Resume: include the current loop's audit records in the step report.
+>> old = '''                    "artifact_manifests": [
+>>                         dict(item)
+>>                         for item in (getattr(result, "artifact_manifests", ()) or ())
+>>                     ],
+>>                 })
+>>
+>>                 step_ok = ('''
+>> new = '''                    "artifact_manifests": [
+>>                         dict(item)
+>>                         for item in (getattr(result, "artifact_manifests", ()) or ())
+>>                     ],
+>>                     "artifact_reads": [
+>>                         dict(item)
+>>                         for item in (getattr(result, "artifact_reads", ()) or ())
+>>                     ],
+>>                     "artifact_read_failures": [
+>>                         dict(item)
+>>                         for item in (
+>>                             getattr(result, "artifact_read_failures", ()) or ()
 >>                         )
->>                     failed += 1
->> '''
->>         ),
->>         (
->> '''                        payload = {
->>                             "ok": True,
->>                             "stored_result": self.tool_result_store.read(
->>                                 self.task_id,
->>                                 artifact_id,
->>                                 path=arguments.get("path", ""),
->>                                 offset=arguments.get("offset", 0),
->>                                 limit=arguments.get("limit", 100),
->>                                 max_bytes=arguments.get("max_bytes", 8192),
->>                             ),
->>                         }
->> ''',
->> '''                        read_path = arguments.get("path", "")
->>                         read_offset = arguments.get("offset", 0)
->>                         read_limit = arguments.get("limit", 100)
->>                         read_max_bytes = arguments.get("max_bytes", 8192)
+>>                     ],
+>>                 })
 >>
->>                         stored_result = self.tool_result_store.read(
->>                             self.task_id,
->>                             artifact_id,
->>                             path=read_path,
->>                             offset=read_offset,
->>                             limit=read_limit,
->>                             max_bytes=read_max_bytes,
->>                         )
+>>                 step_ok = ('''
+>> controller = replace_once(controller, old, new, "resume_step_report")
 >>
->>                         self._artifact_reads.append({
->>                             "tool_call_id": tool_call.id,
->>                             "artifact_id": artifact_id,
->>                             "path": read_path,
->>                             "offset": read_offset,
->>                             "limit": read_limit,
->>                             "max_bytes": read_max_bytes,
->>                             "stored_result": (
->>                                 dict(stored_result)
->>                                 if isinstance(stored_result, Mapping)
->>                                 else {"value": stored_result}
->>                             ),
->>                         })
+>> # Resume: persist the same audit records in TaskState evidence.
+>> old = '''                        "artifact_manifests": [
+>>                             dict(item)
+>>                             for item in (getattr(result, "artifact_manifests", ()) or ())
+>>                         ],
+>>                     }
+>>                     latest = self.task_state_store.transition_step('''
+>> new = '''                        "artifact_manifests": [
+>>                             dict(item)
+>>                             for item in (getattr(result, "artifact_manifests", ()) or ())
+>>                         ],
+>>                         "artifact_reads": [
+>>                             dict(item)
+>>                             for item in (getattr(result, "artifact_reads", ()) or ())
+>>                         ],
+>>                         "artifact_read_failures": [
+>>                             dict(item)
+>>                             for item in (
+>>                                 getattr(result, "artifact_read_failures", ()) or ()
+>>                             )
+>>                         ],
+>>                     }
+>>                     latest = self.task_state_store.transition_step('''
+>> controller = replace_once(controller, old, new, "resume_step_evidence")
 >>
->>                         payload = {
->>                             "ok": True,
->>                             "stored_result": stored_result,
->>                         }
->> '''
->>         ),
->>         (
->> '''                except ToolPermissionError as exc:
->>                     failed_fingerprints.add(fingerprint)
->> ''',
->> '''                except ToolPermissionError as exc:
->>                     if tool_call.name == "read_tool_result":
->>                         self._record_artifact_read_failure(tool_call, exc)
->>                     failed_fingerprints.add(fingerprint)
->> '''
->>         ),
->>         (
->> '''                except ToolValidationError as exc:
->>                     failed_fingerprints.add(fingerprint)
->> ''',
->> '''                except ToolValidationError as exc:
->>                     if tool_call.name == "read_tool_result":
->>                         self._record_artifact_read_failure(tool_call, exc)
->>                     failed_fingerprints.add(fingerprint)
->> '''
->>         ),
->>         (
->> '''                except Exception as exc:
->>                     failed_fingerprints.add(fingerprint)
->> ''',
->> '''                except Exception as exc:
->>                     if tool_call.name == "read_tool_result":
->>                         self._record_artifact_read_failure(tool_call, exc)
->>                     failed_fingerprints.add(fingerprint)
->> '''
->>         ),
->>     ]),
->>     (test_path, tests, [
->>         (
->> '''    assert store.read_count == 2
->>     assert llm.requests[-1].tools == ()
->> ''',
->> '''    assert store.read_count == 2
->>     assert llm.requests[-1].tools == ()
+>> # Ordinary execution: include audit records in the step report.
+>> old = '''                        "artifact_manifests": [
+>>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
+>>                         ],
+>>                     })
+>>                     total_tool_calls += result.tool_calls'''
+>> new = '''                        "artifact_manifests": [
+>>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
+>>                         ],
+>>                         "artifact_reads": [
+>>                             dict(item) for item in (getattr(result, 'artifact_reads', ()) or ())
+>>                         ],
+>>                         "artifact_read_failures": [
+>>                             dict(item)
+>>                             for item in (
+>>                                 getattr(result, 'artifact_read_failures', ()) or ()
+>>                             )
+>>                         ],
+>>                     })
+>>                     total_tool_calls += result.tool_calls'''
+>> controller = replace_once(controller, old, new, "ordinary_step_report")
 >>
->>     assert len(result.artifact_read_failures) == 1
->>     assert result.artifact_read_failures[0]["path"] == "structuredContent.content"
->>     assert result.artifact_read_failures[0]["repeated_failure_blocked"] is False
+>> # Ordinary execution: persist audit records in TaskState evidence.
+>> old = '''                                    "artifact_manifests": [
+>>                                         dict(item)
+>>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
+>>                                     ],
+>>                                 },
+>>                                 final_message=result.final_message,'''
+>> new = '''                                    "artifact_manifests": [
+>>                                         dict(item)
+>>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
+>>                                     ],
+>>                                     "artifact_reads": [
+>>                                         dict(item)
+>>                                         for item in (getattr(result, 'artifact_reads', ()) or ())
+>>                                     ],
+>>                                     "artifact_read_failures": [
+>>                                         dict(item)
+>>                                         for item in (
+>>                                             getattr(result, 'artifact_read_failures', ()) or ()
+>>                                         )
+>>                                     ],
+>>                                 },
+>>                                 final_message=result.final_message,'''
+>> controller = replace_once(controller, old, new, "ordinary_step_evidence")
 >>
->>     assert len(result.artifact_reads) == 1
->>     assert result.artifact_reads[0]["path"] == "structuredContent"
->>     assert result.artifact_reads[0]["artifact_id"] == "a" * 64
->> '''
->>         ),
->>     ])
->> ]
+>> # Add regression tests for normal persistence and resume persistence.
+>> test_addition = '''
 >>
->> # 全部锚点预检；任何一个不唯一都在备份和写入前终止。
->> for path, content, replacements in patches:
->>     for old, new in replacements:
->>         count = content.count(old)
->>         if count != 1:
->>             raise RuntimeError(
->>                 f"ANCHOR_CHECK_FAILED {path.name}: expected 1, got {count}: {old[:90]!r}"
->>             )
+>> def test_artifact_read_audit_is_reported_and_persisted(tmp_path):
+>>     from rigby2d_agent.task_state import TaskStateStore
 >>
->> updated = {}
->> for path, content, replacements in patches:
->>     for old, new in replacements:
->>         content = content.replace(old, new, 1)
->>     updated[path] = content
+>>     reads = ({
+>>         "tool_call_id": "read-success-1",
+>>         "artifact_id": "artifact-normal",
+>>         "path": "structuredContent",
+>>         "offset": 0,
+>>         "stored_result": {"value": {"name": "Character"}},
+>>         "collection_complete": None,
+>>     },)
+>>     failures = ({
+>>         "tool_call_id": "read-failure-1",
+>>         "artifact_id": "artifact-normal",
+>>         "path": "structuredContent.content",
+>>         "error_type": "KeyError",
+>>         "error_message": "field not found",
+>>         "repeated_failure_blocked": False,
+>>     },)
 >>
->> updated[test_path] += '''
+>>     result = FakeResult()
+>>     result.artifact_reads = reads
+>>     result.artifact_read_failures = failures
 >>
->> @pytest.mark.asyncio
->> async def test_artifact_read_audit_requires_contiguous_pages():
->>     class PaginatedStore:
->>         def put(self, **kwargs):
->>             return {
->>                 "artifact_id": "c" * 64,
->>                 "task_id": kwargs["task_id"],
->>                 "step_id": kwargs["step_id"],
->>                 "tool_call_id": kwargs["tool_call_id"],
->>                 "tool_name": kwargs["tool_name"],
->>                 "sha256": "d" * 64,
->>                 "size_bytes": 128,
->>                 "top_level_keys": ["items"],
->>             }
+>>     store = TaskStateStore(tmp_path)
+>>     instance, _ = controller(result=result, task_state_store=store)
+>>     report = run(instance.run(make_task(), task_id="artifact-audit-normal"))
 >>
->>         def read(self, task_id, artifact_id, **kwargs):
->>             offset = kwargs["offset"]
->>             if offset == 0:
->>                 return {
->>                     "artifact_id": artifact_id,
->>                     "path": "items",
->>                     "total": 2,
->>                     "offset": 0,
->>                     "limit": 1,
->>                     "returned": 1,
->>                     "next_offset": 1,
->>                     "has_more": True,
->>                     "items": ["first"],
->>                 }
->>             return {
->>                 "artifact_id": artifact_id,
->>                 "path": "items",
->>                 "total": 2,
->>                 "offset": 1,
->>                 "limit": 1,
->>                 "returned": 1,
->>                 "next_offset": None,
->>                 "has_more": False,
->>                 "items": ["second"],
->>             }
+>>     persisted = store.load("artifact-audit-normal")
+>>     step = next(item for item in persisted.steps if item["step_id"] == "inspect")
 >>
->>     store = PaginatedStore()
->>     first = ToolCall(
->>         id="page_1",
->>         name="read_tool_result",
->>         arguments={
->>             "artifact_id": "c" * 64,
->>             "path": "items",
->>             "offset": 0,
->>             "limit": 1,
->>         },
->>     )
->>     second = ToolCall(
->>         id="page_2",
->>         name="read_tool_result",
->>         arguments={
->>             "artifact_id": "c" * 64,
->>             "path": "items",
->>             "offset": 1,
->>             "limit": 1,
->>         },
+>>     assert report.steps[0]["artifact_reads"] == list(reads)
+>>     assert report.steps[0]["artifact_read_failures"] == list(failures)
+>>     assert step["evidence"]["artifact_reads"] == list(reads)
+>>     assert step["evidence"]["artifact_read_failures"] == list(failures)
+>>
+>>
+>> def test_resume_artifact_read_audit_is_reported_and_persisted(tmp_path):
+>>     reads = ({
+>>         "tool_call_id": "resume-read-success",
+>>         "artifact_id": "artifact-resume",
+>>         "path": "structuredContent",
+>>         "offset": 0,
+>>         "stored_result": {"value": {"name": "Character"}},
+>>         "collection_complete": None,
+>>     },)
+>>     failures = ({
+>>         "tool_call_id": "resume-read-failure",
+>>         "artifact_id": "artifact-resume",
+>>         "path": "structuredContent.content",
+>>         "error_type": "KeyError",
+>>         "error_message": "field not found",
+>>         "repeated_failure_blocked": False,
+>>     },)
+>>
+>>     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+>>     state = _authorize_resume(store, task_id, state)
+>>
+>>     result = FakeResult()
+>>     result.artifact_reads = reads
+>>     result.artifact_read_failures = failures
+>>
+>>     instance, loops = _resume_controller(store, result)
+>>     report = run(instance.resume(task_id))
+>>
+>>     persisted = store.load(task_id)
+>>     second = next(item for item in persisted.steps if item["step_id"] == "second")
+>>
+>>     second_report = next(
+>>         item for item in report.steps if item["step_id"] == "second"
 >>     )
 >>
->>     llm = FakeLLM([
->>         assistant_tool(call("inspect_once")),
->>         assistant_tool(first),
->>         assistant_tool(second),
->>         assistant_final("Both pages were retrieved."),
->>     ])
->>     loop = ToolExecutionLoop(
->>         llm,
->>         FakeMCP(),
->>         retrieval(),
->>         task_id="pagination-audit-task",
->>         step_id="inspect",
->>         tool_result_store=store,
->>     )
->>
->>     result = await loop.run("Read all items.", "Expert.")
->>
->>     assert len(result.artifact_reads) == 2
->>     assert all(
->>         item["collection_complete"] is True
->>         for item in result.artifact_reads
->>     )
->>     assert result.artifact_read_failures == ()
+>>     assert second_report["artifact_reads"] == list(reads)
+>>     assert second_report["artifact_read_failures"] == list(failures)
+>>     assert second["evidence"]["artifact_reads"] == list(reads)
+>>     assert second["evidence"]["artifact_read_failures"] == list(failures)
+>>     assert len(loops) == 1
 >> '''
 >>
->> for path, content in updated.items():
->>     ast.parse(content, filename=str(path))
+>> if "def test_artifact_read_audit_is_reported_and_persisted(" in tests:
+>>     raise RuntimeError("Regression test already exists; refusing duplicate insertion.")
+>> tests = tests.rstrip() + test_addition + "\\n"
 >>
->> stamp = time.strftime("%Y%m%d-%H%M%S")
->> backups = {
->>     path: path.with_name(path.name + f".{stamp}.bak")
->>     for path in updated
->> }
->> temps = {}
->> replaced = []
+>> # Validate all generated Python before touching the working files.
+>> ast.parse(controller, filename=str(controller_path))
+>> ast.parse(tests, filename=str(tests_path))
 >>
+>> # Back up both files only after every anchor and syntax check passed.
+>> backup_dir = root / "backups"
+>> backup_dir.mkdir(exist_ok=True)
+>> backup_controller = backup_dir / "execution_controller.py.artifact_audit.bak"
+>> backup_tests = backup_dir / "test_execution_controller.py.artifact_audit.bak"
+>>
+>> if backup_controller.exists() or backup_tests.exists():
+>>     raise RuntimeError("A patch backup already exists; refusing to overwrite it.")
+>>
+>> shutil.copy2(controller_path, backup_controller)
+>> shutil.copy2(tests_path, backup_tests)
+>>
+>> temp_paths = []
 >> try:
->>     for path, content in updated.items():
+>>     for target, content in (
+>>         (controller_path, controller),
+>>         (tests_path, tests),
+>>     ):
 >>         fd, name = tempfile.mkstemp(
->>             prefix=path.name + ".",
+>>             prefix=target.name + ".",
 >>             suffix=".tmp",
->>             dir=str(path.parent),
+>>             dir=str(target.parent),
 >>         )
->>         temps[path] = Path(name)
+>>         temp = Path(name)
+>>         temp_paths.append(temp)
 >>         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
 >>             stream.write(content)
 >>             stream.flush()
 >>             os.fsync(stream.fileno())
 >>
->>     for path, backup in backups.items():
->>         shutil.copy2(path, backup)
+>>     os.replace(str(temp_paths[0]), str(controller_path))
+>>     os.replace(str(temp_paths[1]), str(tests_path))
 >>
->>     for path in updated:
->>         os.replace(temps[path], path)
->>         replaced.append(path)
+>>     # Re-read and parse the installed files.
+>>     ast.parse(controller_path.read_text(encoding="utf-8"))
+>>     ast.parse(tests_path.read_text(encoding="utf-8"))
 >>
->> except Exception:
->>     for path in reversed(replaced):
->>         shutil.copy2(backups[path], path)
->>     raise
->> finally:
->>     for temp in temps.values():
->>         try:
->>             temp.unlink(missing_ok=True)
->>         except OSError:
->>             pass
->>
->> print("PATCH_APPLIED=True")
->> for path, backup in backups.items():
->>     print(f"BACKUP_{path.name}={backup}")
->>
->> commands = [
->>     [sys.executable, "-m", "py_compile",
->>      str(source_path), str(test_path)],
->>     [sys.executable, "-m", "pytest", "-q",
->>      str(test_path)],
->> ]
->>
->> for command in commands:
->>     print("RUNNING:", " ".join(command))
->>     completed = subprocess.run(command, cwd=root)
->>     if completed.returncode != 0:
+>>     py = Path(sys.executable)
+>>     compile_result = subprocess.run(
+>>         [str(py), "-m", "py_compile",
+>>          str(controller_path), str(tests_path)],
+>>         cwd=str(root),
+>>     )
+>>     if compile_result.returncode != 0:
 >>         raise RuntimeError(
->>             f"VALIDATION_FAILED exit={completed.returncode}: {' '.join(command)}"
+>>             f"PY_COMPILE_FAILED exit={compile_result.returncode}"
 >>         )
 >>
->> print("ARTIFACT_READ_AUDIT_PATCH_PASS")
->> '@ | & $Python -
-PATCH_APPLIED=True
-BACKUP_tool_execution_loop.py=D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py.20270102-140739.bak
-BACKUP_test_tool_execution_loop.py=D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py.20270102-140739.bak
-RUNNING: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m py_compile D:\AIProjects\Rigby2D-Agent\src\rigby2d_agent\tool_execution_loop.py D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py
-RUNNING: D:\AIProjects\Rigby2D-Agent\.venv\Scripts\python.exe -m pytest -q D:\AIProjects\Rigby2D-Agent\tests\test_tool_execution_loop.py
-D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
-The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
-
-  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
-......................................                                                                                         [100%]
-38 passed in 2.17s
-ARTIFACT_READ_AUDIT_PATCH_PASS
+>>     test_result = subprocess.run(
+>>         [str(py), "-m", "pytest", "-q",
+>>          "tests/test_execution_controller.py",
+>>          "tests/test_tool_execution_loop.py"],
+>>         cwd=str(root),
+>>     )
+>>     if test_result.returncode != 0:
+>>         raise RuntimeError(
+>>             f"PYTEST_FAILED exit={test_result.returncode}"
+>>         )
+>>
+>> except Exception:
+>>     shutil.copy2(backup_controller, controller_path)
+>>     shutil.copy2(backup_tests, tests_path)
+>>     raise
+>> finally:
+>>     for temp in temp_paths:
+>>         try:
+>>             temp.unlink(missing_ok=True)
+>>         except Exception:
+>>             pass
+>>
+>> print("ARTIFACT_READ_AUDIT_CONTROLLER_PATCH_PASS")
+>> print("BACKUP=" + str(backup_controller))
+>> print("BACKUP=" + str(backup_tests))
+>> '@
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> $ExitCode = $LASTEXITCODE
-PS D:\AIProjects\Rigby2D-Agent> if ($ExitCode -ne 0) {
->>     throw "PATCH_OR_VALIDATION_FAILED: $ExitCode"
+PS D:\AIProjects\Rigby2D-Agent> & $Python -c $Patch
+  File "<string>", line 14
+    raise SystemExit(Required
+                    ^
+SyntaxError: '(' was never closed
+PS D:\AIProjects\Rigby2D-Agent> $PatchExitCode = $LASTEXITCODE
+PS D:\AIProjects\Rigby2D-Agent> if ($PatchExitCode -ne 0) {
+>>     throw "补丁、编译或测试失败，Python exit code=$PatchExitCode"
 >> }
+补丁、编译或测试失败，Python exit code=1
+所在位置 行:2 字符: 5
++     throw "补丁、编译或测试失败，Python exit code=$PatchExitCode"
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (补丁、编译或测试失败，Python exit code=1:String) [], RuntimeException
+    + FullyQualifiedErrorId : 补丁、编译或测试失败，Python exit code=1
+
 PS D:\AIProjects\Rigby2D-Agent>
