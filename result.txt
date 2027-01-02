@@ -3,7 +3,7 @@ PS D:\AIProjects\Rigby2D-Agent> Set-Location "D:\AIProjects\Rigby2D-Agent"
 PS D:\AIProjects\Rigby2D-Agent>
 PS D:\AIProjects\Rigby2D-Agent> $Python = Join-Path (Get-Location) ".venv\Scripts\python.exe"
 PS D:\AIProjects\Rigby2D-Agent> if (-not (Test-Path -LiteralPath $Python)) {
->>     throw "项目虚拟环境 Python 不存在：$Python"
+>>     throw "Python不存在：$Python"
 >> }
 PS D:\AIProjects\Rigby2D-Agent>
 PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
@@ -16,53 +16,70 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >> from pathlib import Path
 >>
 >> root = Path.cwd()
->> controller_path = root / "src/rigby2d_agent/execution_controller.py"
->> tests_path = root / "tests/test_execution_controller.py"
+>> cp = root / "src/rigby2d_agent/execution_controller.py"
+>> tp = root / "tests/test_execution_controller.py"
 >>
->> if not controller_path.is_file() or not tests_path.is_file():
->>     raise SystemExit("Required project files are missing.")
->>
->> controller = controller_path.read_text(encoding="utf-8")
->> tests = tests_path.read_text(encoding="utf-8")
->>
->> changes = []
+>> controller = cp.read_text(encoding="utf-8")
+>> tests = tp.read_text(encoding="utf-8")
 >>
 >> def replace_once(source, old, new, label):
 >>     count = source.count(old)
 >>     if count != 1:
 >>         raise RuntimeError(
->>             f"ANCHOR_CHECK_FAILED {label}: expected 1 occurrence, got {count}"
+>>             f"ANCHOR_CHECK_FAILED {label}: expected 1, got {count}"
 >>         )
 >>     return source.replace(old, new, 1)
 >>
->> # Resume: restore audit data from already-completed steps into report fields.
->> old = '''                    "evidence": record["evidence"],
->>                     "artifact_manifests": list(persisted_manifests),
->>                 })'''
->> new = '''                    "evidence": record["evidence"],
->>                     "artifact_manifests": list(persisted_manifests),
->>                     "artifact_reads": list(
->>                         persisted_evidence.get("artifact_reads", [])
->>                         if isinstance(persisted_evidence, Mapping)
->>                         else []
->>                     ),
->>                     "artifact_read_failures": list(
->>                         persisted_evidence.get("artifact_read_failures", [])
->>                         if isinstance(persisted_evidence, Mapping)
->>                         else []
->>                     ),
->>                 })'''
->> controller = replace_once(controller, old, new, "resume_completed_report")
+>> # 1. Restore persisted audit data for completed steps on resume.
+>> controller = replace_once(
+>>     controller,
+>>     '''                persisted_manifests = (
+>>                     persisted_evidence.get("artifact_manifests", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 reports.append({''',
+>>     '''                persisted_manifests = (
+>>                     persisted_evidence.get("artifact_manifests", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 persisted_reads = (
+>>                     persisted_evidence.get("artifact_reads", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 persisted_read_failures = (
+>>                     persisted_evidence.get("artifact_read_failures", [])
+>>                     if isinstance(persisted_evidence, Mapping)
+>>                     else []
+>>                 )
+>>                 reports.append({''',
+>>     "resume_persisted_audit_load",
+>> )
 >>
->> # Resume: include the current loop's audit records in the step report.
->> old = '''                    "artifact_manifests": [
+>> controller = replace_once(
+>>     controller,
+>>     '''                    "artifact_manifests": list(persisted_manifests),
+>>                 })''',
+>>     '''                    "artifact_manifests": list(persisted_manifests),
+>>                     "artifact_reads": list(persisted_reads),
+>>                     "artifact_read_failures": list(persisted_read_failures),
+>>                 })''',
+>>     "resume_completed_report",
+>> )
+>>
+>> # 2. Add current loop audit data to the resume report.
+>> controller = replace_once(
+>>     controller,
+>>     '''                    "artifact_manifests": [
 >>                         dict(item)
 >>                         for item in (getattr(result, "artifact_manifests", ()) or ())
 >>                     ],
 >>                 })
 >>
->>                 step_ok = ('''
->> new = '''                    "artifact_manifests": [
+>>                 step_ok = (''',
+>>     '''                    "artifact_manifests": [
 >>                         dict(item)
 >>                         for item in (getattr(result, "artifact_manifests", ()) or ())
 >>                     ],
@@ -78,17 +95,20 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                     ],
 >>                 })
 >>
->>                 step_ok = ('''
->> controller = replace_once(controller, old, new, "resume_step_report")
+>>                 step_ok = (''',
+>>     "resume_step_report",
+>> )
 >>
->> # Resume: persist the same audit records in TaskState evidence.
->> old = '''                        "artifact_manifests": [
+>> # 3. Persist audit data for completed resume steps.
+>> controller = replace_once(
+>>     controller,
+>>     '''                        "artifact_manifests": [
 >>                             dict(item)
 >>                             for item in (getattr(result, "artifact_manifests", ()) or ())
 >>                         ],
 >>                     }
->>                     latest = self.task_state_store.transition_step('''
->> new = '''                        "artifact_manifests": [
+>>                     latest = self.task_state_store.transition_step(''',
+>>     '''                        "artifact_manifests": [
 >>                             dict(item)
 >>                             for item in (getattr(result, "artifact_manifests", ()) or ())
 >>                         ],
@@ -103,16 +123,19 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                             )
 >>                         ],
 >>                     }
->>                     latest = self.task_state_store.transition_step('''
->> controller = replace_once(controller, old, new, "resume_step_evidence")
+>>                     latest = self.task_state_store.transition_step(''',
+>>     "resume_step_evidence",
+>> )
 >>
->> # Ordinary execution: include audit records in the step report.
->> old = '''                        "artifact_manifests": [
+>> # 4. Add current loop audit data to ordinary execution reports.
+>> controller = replace_once(
+>>     controller,
+>>     '''                        "artifact_manifests": [
 >>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
 >>                         ],
 >>                     })
->>                     total_tool_calls += result.tool_calls'''
->> new = '''                        "artifact_manifests": [
+>>                     total_tool_calls += result.tool_calls''',
+>>     '''                        "artifact_manifests": [
 >>                             dict(item) for item in (getattr(result, 'artifact_manifests', ()) or ())
 >>                         ],
 >>                         "artifact_reads": [
@@ -125,17 +148,20 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                             )
 >>                         ],
 >>                     })
->>                     total_tool_calls += result.tool_calls'''
->> controller = replace_once(controller, old, new, "ordinary_step_report")
+>>                     total_tool_calls += result.tool_calls''',
+>>     "ordinary_step_report",
+>> )
 >>
->> # Ordinary execution: persist audit records in TaskState evidence.
->> old = '''                                    "artifact_manifests": [
+>> # 5. Persist audit data for ordinary execution.
+>> controller = replace_once(
+>>     controller,
+>>     '''                                    "artifact_manifests": [
 >>                                         dict(item)
 >>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
 >>                                     ],
 >>                                 },
->>                                 final_message=result.final_message,'''
->> new = '''                                    "artifact_manifests": [
+>>                                 final_message=result.final_message,''',
+>>     '''                                    "artifact_manifests": [
 >>                                         dict(item)
 >>                                         for item in (getattr(result, 'artifact_manifests', ()) or ())
 >>                                     ],
@@ -150,21 +176,22 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>                                         )
 >>                                     ],
 >>                                 },
->>                                 final_message=result.final_message,'''
->> controller = replace_once(controller, old, new, "ordinary_step_evidence")
+>>                                 final_message=result.final_message,''',
+>>     "ordinary_step_evidence",
+>> )
 >>
->> # Add regression tests for normal persistence and resume persistence.
->> test_addition = '''
+>> # 6. Add regression tests using existing project fixtures.
+>> if "def test_artifact_read_audit_is_reported_and_persisted(" in tests:
+>>     raise RuntimeError("Audit regression test already exists.")
+>>
+>> tests += '''
 >>
 >> def test_artifact_read_audit_is_reported_and_persisted(tmp_path):
->>     from rigby2d_agent.task_state import TaskStateStore
->>
 >>     reads = ({
 >>         "tool_call_id": "read-success-1",
 >>         "artifact_id": "artifact-normal",
 >>         "path": "structuredContent",
 >>         "offset": 0,
->>         "stored_result": {"value": {"name": "Character"}},
 >>         "collection_complete": None,
 >>     },)
 >>     failures = ({
@@ -181,11 +208,19 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>     result.artifact_read_failures = failures
 >>
 >>     store = TaskStateStore(tmp_path)
->>     instance, _ = controller(result=result, task_state_store=store)
->>     report = run(instance.run(make_task(), task_id="artifact-audit-normal"))
+>>     instance, _ = controller(
+>>         result=result,
+>>         task_state_store=store,
+>>     )
+>>     report = run(
+>>         instance.run(make_task(), task_id="artifact-audit-normal")
+>>     )
 >>
 >>     persisted = store.load("artifact-audit-normal")
->>     step = next(item for item in persisted.steps if item["step_id"] == "inspect")
+>>     step = next(
+>>         item for item in persisted.steps
+>>         if item["step_id"] == "inspect"
+>>     )
 >>
 >>     assert report.steps[0]["artifact_reads"] == list(reads)
 >>     assert report.steps[0]["artifact_read_failures"] == list(failures)
@@ -199,7 +234,6 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>         "artifact_id": "artifact-resume",
 >>         "path": "structuredContent",
 >>         "offset": 0,
->>         "stored_result": {"value": {"name": "Character"}},
 >>         "collection_complete": None,
 >>     },)
 >>     failures = ({
@@ -211,7 +245,9 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>         "repeated_failure_blocked": False,
 >>     },)
 >>
->>     task, plan, store, task_id, state = _make_interrupted_resume_task(tmp_path)
+>>     task, plan, store, task_id, state = (
+>>         _make_interrupted_resume_task(tmp_path)
+>>     )
 >>     state = _authorize_resume(store, task_id, state)
 >>
 >>     result = FakeResult()
@@ -222,10 +258,13 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>     report = run(instance.resume(task_id))
 >>
 >>     persisted = store.load(task_id)
->>     second = next(item for item in persisted.steps if item["step_id"] == "second")
->>
+>>     second = next(
+>>         item for item in persisted.steps
+>>         if item["step_id"] == "second"
+>>     )
 >>     second_report = next(
->>         item for item in report.steps if item["step_id"] == "second"
+>>         item for item in report.steps
+>>         if item["step_id"] == "second"
 >>     )
 >>
 >>     assert second_report["artifact_reads"] == list(reads)
@@ -235,103 +274,92 @@ PS D:\AIProjects\Rigby2D-Agent> $Patch = @'
 >>     assert len(loops) == 1
 >> '''
 >>
->> if "def test_artifact_read_audit_is_reported_and_persisted(" in tests:
->>     raise RuntimeError("Regression test already exists; refusing duplicate insertion.")
->> tests = tests.rstrip() + test_addition + "\\n"
+>> # Parse and validate before any backup or write.
+>> ast.parse(controller, filename=str(cp))
+>> ast.parse(tests, filename=str(tp))
 >>
->> # Validate all generated Python before touching the working files.
->> ast.parse(controller, filename=str(controller_path))
->> ast.parse(tests, filename=str(tests_path))
->>
->> # Back up both files only after every anchor and syntax check passed.
 >> backup_dir = root / "backups"
 >> backup_dir.mkdir(exist_ok=True)
->> backup_controller = backup_dir / "execution_controller.py.artifact_audit.bak"
->> backup_tests = backup_dir / "test_execution_controller.py.artifact_audit.bak"
+>> bc = backup_dir / "execution_controller.py.artifact_audit.bak"
+>> bt = backup_dir / "test_execution_controller.py.artifact_audit.bak"
 >>
->> if backup_controller.exists() or backup_tests.exists():
->>     raise RuntimeError("A patch backup already exists; refusing to overwrite it.")
+>> if bc.exists() or bt.exists():
+>>     raise RuntimeError("Backup already exists; refusing to overwrite.")
 >>
->> shutil.copy2(controller_path, backup_controller)
->> shutil.copy2(tests_path, backup_tests)
+>> shutil.copy2(cp, bc)
+>> shutil.copy2(tp, bt)
 >>
->> temp_paths = []
+>> temps = []
 >> try:
->>     for target, content in (
->>         (controller_path, controller),
->>         (tests_path, tests),
->>     ):
+>>     for target, content in ((cp, controller), (tp, tests)):
 >>         fd, name = tempfile.mkstemp(
 >>             prefix=target.name + ".",
 >>             suffix=".tmp",
 >>             dir=str(target.parent),
 >>         )
 >>         temp = Path(name)
->>         temp_paths.append(temp)
->>         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
->>             stream.write(content)
->>             stream.flush()
->>             os.fsync(stream.fileno())
+>>         temps.append(temp)
+>>         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+>>             f.write(content)
+>>             f.flush()
+>>             os.fsync(f.fileno())
 >>
->>     os.replace(str(temp_paths[0]), str(controller_path))
->>     os.replace(str(temp_paths[1]), str(tests_path))
+>>     os.replace(str(temps[0]), str(cp))
+>>     os.replace(str(temps[1]), str(tp))
 >>
->>     # Re-read and parse the installed files.
->>     ast.parse(controller_path.read_text(encoding="utf-8"))
->>     ast.parse(tests_path.read_text(encoding="utf-8"))
+>>     ast.parse(cp.read_text(encoding="utf-8"))
+>>     ast.parse(tp.read_text(encoding="utf-8"))
 >>
->>     py = Path(sys.executable)
->>     compile_result = subprocess.run(
->>         [str(py), "-m", "py_compile",
->>          str(controller_path), str(tests_path)],
+>>     py = sys.executable
+>>     compile_run = subprocess.run(
+>>         [py, "-m", "py_compile", str(cp), str(tp)],
 >>         cwd=str(root),
 >>     )
->>     if compile_result.returncode != 0:
+>>     if compile_run.returncode != 0:
 >>         raise RuntimeError(
->>             f"PY_COMPILE_FAILED exit={compile_result.returncode}"
+>>             f"PY_COMPILE_FAILED exit={compile_run.returncode}"
 >>         )
 >>
->>     test_result = subprocess.run(
->>         [str(py), "-m", "pytest", "-q",
->>          "tests/test_execution_controller.py",
->>          "tests/test_tool_execution_loop.py"],
+>>     test_run = subprocess.run(
+>>         [
+>>             py, "-m", "pytest", "-q",
+>>             "tests/test_execution_controller.py",
+>>             "tests/test_tool_execution_loop.py",
+>>         ],
 >>         cwd=str(root),
 >>     )
->>     if test_result.returncode != 0:
->>         raise RuntimeError(
->>             f"PYTEST_FAILED exit={test_result.returncode}"
->>         )
+>>     if test_run.returncode != 0:
+>>         raise RuntimeError(f"PYTEST_FAILED exit={test_run.returncode}")
 >>
 >> except Exception:
->>     shutil.copy2(backup_controller, controller_path)
->>     shutil.copy2(backup_tests, tests_path)
+>>     shutil.copy2(bc, cp)
+>>     shutil.copy2(bt, tp)
 >>     raise
 >> finally:
->>     for temp in temp_paths:
+>>     for temp in temps:
 >>         try:
->>             temp.unlink(missing_ok=True)
->>         except Exception:
+>>             if temp.exists():
+>>                 temp.unlink()
+>>         except OSError:
 >>             pass
 >>
 >> print("ARTIFACT_READ_AUDIT_CONTROLLER_PATCH_PASS")
->> print("BACKUP=" + str(backup_controller))
->> print("BACKUP=" + str(backup_tests))
+>> print("BACKUP=" + str(bc))
+>> print("BACKUP=" + str(bt))
 >> '@
 PS D:\AIProjects\Rigby2D-Agent>
-PS D:\AIProjects\Rigby2D-Agent> & $Python -c $Patch
-  File "<string>", line 14
-    raise SystemExit(Required
-                    ^
-SyntaxError: '(' was never closed
+PS D:\AIProjects\Rigby2D-Agent> $Patch | & $Python -
+D:\AIProjects\Rigby2D-Agent\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+............................................................................                                                   [100%]
+76 passed in 12.32s
+ARTIFACT_READ_AUDIT_CONTROLLER_PATCH_PASS
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\execution_controller.py.artifact_audit.bak
+BACKUP=D:\AIProjects\Rigby2D-Agent\backups\test_execution_controller.py.artifact_audit.bak
 PS D:\AIProjects\Rigby2D-Agent> $PatchExitCode = $LASTEXITCODE
 PS D:\AIProjects\Rigby2D-Agent> if ($PatchExitCode -ne 0) {
 >>     throw "补丁、编译或测试失败，Python exit code=$PatchExitCode"
 >> }
-补丁、编译或测试失败，Python exit code=1
-所在位置 行:2 字符: 5
-+     throw "补丁、编译或测试失败，Python exit code=$PatchExitCode"
-+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (补丁、编译或测试失败，Python exit code=1:String) [], RuntimeException
-    + FullyQualifiedErrorId : 补丁、编译或测试失败，Python exit code=1
-
 PS D:\AIProjects\Rigby2D-Agent>
